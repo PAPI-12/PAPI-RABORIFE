@@ -714,11 +714,19 @@ const Hero: React.FC = () => {
     // The cursor left the browser window altogether (no pointermove ever
     // reports that): same squeegee-off-the-edge exit, instead of a ring
     // left hanging mid-hero.
+    //
+    // This must be `pointerleave` on the document ROOT. The previous
+    // `pointerout` + null-relatedTarget test also fired whenever the element
+    // under a stationary cursor was removed or rearranged — the split-flap
+    // intro, the physics letters shoving glyphs around — so the ring kept
+    // flying to the wall and teleporting back in the MIDDLE of the hero:
+    // the cursor bouncing all over instead of following the mouse.
+    // `pointerleave` on <html> fires only for a genuine window exit.
     const onWindowOut = (e: PointerEvent) => {
-      if (e.relatedTarget || e.pointerType === 'touch') return;
+      if (e.pointerType === 'touch') return;
       beginExit(e.clientX - boxLeft, e.clientY - boxTop);
     };
-    document.addEventListener('pointerout', onWindowOut, { passive: true });
+    document.documentElement.addEventListener('pointerleave', onWindowOut, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
 
     // Critically-damped-ish spring: fast enough to feel attached to the
@@ -807,7 +815,7 @@ const Hero: React.FC = () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('pointermove', onPointerMove);
-      document.removeEventListener('pointerout', onWindowOut);
+      document.documentElement.removeEventListener('pointerleave', onWindowOut);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('pageshow', onVisible);
       canvas.removeEventListener('contextrestored', onVisible);
