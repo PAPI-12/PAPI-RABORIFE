@@ -35,10 +35,12 @@ const coverOf = (img: HTMLImageElement, boxW: number, boxH: number): Cover | nul
 };
 
 /** The stud, in normalised photograph coordinates: the centre of his lobe.
-    Measured against the original 1920×1353 plate. The lobe is the fleshy
-    lower part of the ear — above the jaw, below the tragus. */
-const EAR_U = 740 / 1920;
-const EAR_V = 680 / 1353;
+    Measured against the shipped 1920×1353 plate — re-measured when the
+    hi-res plate replaced the original, which shifted the ear ~10 px left
+    and ~25 px up and left the cross hanging off the lobe. The lobe is the
+    fleshy lower part of the ear — above the jaw, below the tragus. */
+const EAR_U = 747 / 1920;
+const EAR_V = 653 / 1353;
 
 const RING_WORD = 'CULTURE LED CREATIVE';
 /**
@@ -862,7 +864,7 @@ const Hero: React.FC = () => {
             <img
               ref={paneImgRef}
               src="/images/hero-rain-pane-1920.webp"
-              srcSet="/images/hero-rain-pane-1280.webp 1280w, /images/hero-rain-pane-1920.webp 1920w"
+              srcSet="/images/hero-rain-pane-1280.webp 1280w, /images/hero-rain-pane-1920.webp 1920w, /images/hero-rain-pane-2560.webp 2559w"
               sizes="max(100vw, 142svh, 767px)"
               alt=""
               aria-hidden
