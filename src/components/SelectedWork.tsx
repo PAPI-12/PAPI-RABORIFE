@@ -59,11 +59,9 @@ const SelectedWork: React.FC<{
   matrixHandoffRef: React.RefObject<MatrixHandoff>;
 }> = ({ projects, matrixHandoffRef }) => {
   const rootRef = useRef<HTMLElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cardRefs = useRef<Array<HTMLElement | null>>([]);
   const titleRefs = useRef<Array<HTMLElement | null>>([]);
-  const dotRefs = useRef<Array<HTMLElement | null>>([]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -79,51 +77,9 @@ const SelectedWork: React.FC<{
         if (t) t.textContent = projects[i]?.title ?? '';
       });
     }
-    /* Reduced motion: no rain, no cutting, no carousel — the cards sit in a
-       plain static grid (handled by CSS) so nothing keeps moving on its own. */
-    if (reduce) {
-      cardRefs.current.forEach((c, i) => c?.setAttribute('data-position', i === 0 ? 'center' : 'left'));
-    }
+    /* Reduced motion: no rain, no cutting. The work is simply there. */
     if (canvas) canvas.style.display = reduce ? 'none' : '';
     if (reduce) return;
-
-    /* ── The coverflow carousel ──────────────────────────────────────
-       Three fixed slots (centre / left / right); the projects take turns
-       occupying them. Only the `data-position` attribute changes — CSS
-       (see .wk-card[data-position]) interpolates the move, so cycling is a
-       single smooth transform, never a layout re-mount. */
-    const n = projects.length;
-    let centerIdx = 0;
-    let paused = false;
-
-    const applyPositions = () => {
-      cardRefs.current.forEach((card, i) => {
-        if (!card) return;
-        const rel = (i - centerIdx + n) % n;
-        card.setAttribute('data-position', rel === 0 ? 'center' : rel === 1 ? 'right' : 'left');
-      });
-      dotRefs.current.forEach((dot, i) => {
-        dot?.setAttribute('data-active', i === centerIdx ? '1' : '0');
-      });
-    };
-    applyPositions();
-
-    const AUTO_MS = 4200;
-    let autoTimer = 0;
-    if (n > 1) {
-      autoTimer = window.setInterval(() => {
-        if (paused || document.hidden) return;
-        centerIdx = (centerIdx + 1) % n;
-        applyPositions();
-      }, AUTO_MS);
-    }
-    const pause = () => { paused = true; };
-    const resume = () => { paused = false; };
-    const stage = stageRef.current;
-    stage?.addEventListener('pointerenter', pause);
-    stage?.addEventListener('pointerleave', resume);
-    stage?.addEventListener('focusin', pause);
-    stage?.addEventListener('focusout', resume);
 
     /* ── The title decode ───────────────────────────────────────────── */
 
@@ -318,11 +274,6 @@ const SelectedWork: React.FC<{
       io.disconnect();
       window.clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
-      window.clearInterval(autoTimer);
-      stage?.removeEventListener('pointerenter', pause);
-      stage?.removeEventListener('pointerleave', resume);
-      stage?.removeEventListener('focusin', pause);
-      stage?.removeEventListener('focusout', resume);
     };
   }, [projects, matrixHandoffRef]);
 
@@ -355,14 +306,13 @@ const SelectedWork: React.FC<{
           <CTAButton to="/work" className="self-start md:self-auto">VIEW ALL PROJECTS</CTAButton>
         </div>
 
-        <div ref={stageRef} className="wk-stage">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6">
           {projects.map((project, index) => (
             <article
               key={project.link}
               ref={(el) => { cardRefs.current[index] = el; }}
               data-open="0"
-              data-position={index === 0 ? 'center' : index === 1 ? 'right' : 'left'}
-              className="wk-card group aspect-[4/5] rounded-2xl"
+              className="wk-card group relative aspect-[4/5] rounded-2xl"
               style={{ ['--wk-delay' as string]: `${index * 40}ms` }}
             >
               {/* The hairline the card is cut out of. */}
@@ -390,18 +340,6 @@ const SelectedWork: React.FC<{
                 </div>
               </Link>
             </article>
-          ))}
-        </div>
-
-        <div className="wk-dots" role="presentation">
-          {projects.map((project, index) => (
-            <span
-              key={project.link}
-              ref={(el) => { dotRefs.current[index] = el; }}
-              aria-hidden
-              data-active={index === 0 ? '1' : '0'}
-              className="wk-dot"
-            />
           ))}
         </div>
       </div>

@@ -1,14 +1,66 @@
 import React, { useLayoutEffect, useRef } from 'react';
 
+/**
+ * Each skill is a spread in a book of the work — the picture is evidence of
+ * the practice, not decoration. `work` labels the spread (FIG. 0n — WORK),
+ * `image` / `image2x` are the standard and high-density plates (true pixel
+ * widths `w` / `w2x`; tools/wid/build-wid-plates.py makes the 2× ones), and `focus`
+ * is the object-position that keeps the subject in frame on every aspect.
+ */
 const SKILLS = [
-  { title: 'UX/UI DESIGN', note: 'interfaces with instinct', color: '#f5f3ee' },
-  { title: 'ART DIRECTION', note: 'visual systems with attitude', color: '#d7ff4f' },
-  { title: 'CINEMATOGRAPHY', note: 'motion shaped by feeling', color: '#d7c4aa' },
-  { title: 'GRAPHIC DESIGN', note: 'culture-led systems & print', color: '#d7ff4f' },
-  { title: 'AI CREATIVE', note: 'future-facing image craft', color: '#f5f3ee' },
+  { title: 'UX/UI DESIGN', note: 'interfaces with instinct', color: '#f5f3ee', image: '/images/tau-hero-phones.webp', image2x: '/images/wid/tau-hero-phones-2x.webp', w: 1800, h: 982, w2x: 3200, work: 'TAU FOODS', focus: '50% 42%' },
+  { title: 'ART DIRECTION', note: 'visual systems with attitude', color: '#d7ff4f', image: '/images/cornetto-truck.webp', image2x: '/images/wid/cornetto-truck-2x.webp', w: 1500, h: 1000, w2x: 3000, work: 'CORNETTO', focus: '50% 56%' },
+  { title: 'CINEMATOGRAPHY', note: 'motion shaped by feeling', color: '#d7c4aa', image: '/images/11-the-throne.webp', image2x: '/images/wid/11-the-throne-2x.webp', w: 1800, h: 866, w2x: 3200, work: 'LOUIS VUITTON', focus: '46% 50%' },
+  { title: 'GRAPHIC DESIGN', note: 'culture-led systems & print', color: '#d7ff4f', image: '/images/hero-collage.webp', image2x: '/images/wid/hero-collage-2x.webp', w: 1600, h: 1067, w2x: 3200, work: 'VODACOM', focus: '52% 50%' },
+  { title: 'AI CREATIVE', note: 'future-facing image craft', color: '#f5f3ee', image: '/images/audi-03.webp', image2x: '/images/wid/audi-03-2x.webp', w: 1800, h: 1008, w2x: 3200, work: 'AUDI', focus: '56% 38%' },
 ];
 
+/* ── The book of work (Home) ──────────────────────────────────────────
+   The stage is a book. Each skill is a full-bleed spread of the work behind
+   it; between skills the page CLOSES — the right-hand leaf turns over on the
+   centre spine, carrying the current picture away and laying the next one
+   down on its back — so every skill change is a page turn, not a cross-fade.
+   A black cover opens as the section slides into place, and a black back
+   cover closes after AI CREATIVE, so ART COMES 1ST stands on clean black.
+   Every leaf rides the SAME scroll-driven `front` as the titles — no timers,
+   no second clock — so the turn can never drift from the type, at any speed
+   or in either direction. */
+/** A turn starts this far past a skill… */
+const TURN_FROM = 0.16;
+/** …and lays the next page flat this far past it (in skills). */
+const TURN_TO = 0.84;
+/** The cover opens over this slice of the section sliding into place. */
+const COVER_FROM = 0.42;
+const COVER_TO = 0.96;
+
 const N = SKILLS.length;
+
+/**
+ * One spread's artwork at full stage size. The flat page and both faces of
+ * the leaves render this same art (a leaf face shows one half of it), so a
+ * turning half always meets its flat partner exactly.
+ */
+const SpreadArt: React.FC<{ index: number }> = ({ index }) => {
+  const skill = SKILLS[index];
+  return (
+    <div className="wid-art" style={{ transform: `translate3d(0, calc(var(--wd${index}, 0) * 1%), 0) scale(1.07)` }}>
+      <img
+        src={skill.image}
+        srcSet={`${skill.image} ${skill.w}w, ${skill.image2x} ${skill.w2x}w`}
+        // object-fit: cover at scale(1.07): on tall screens the picture is
+        // sized by the HEIGHT, so the width it needs is aspect × 107vh.
+        sizes={`max(107vw, ${Math.ceil((skill.w / skill.h) * 107)}vh)`}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        style={{ objectPosition: skill.focus }}
+      />
+      <span className="wid-art-tag">FIG. 0{index + 1} — {skill.work}</span>
+    </div>
+  );
+};
+
 const LAST = N - 1;
 
 /**
@@ -182,21 +234,21 @@ const WhatIDo: React.FC<{
   const bootTagRef = useRef<HTMLParagraphElement>(null);
   const lineRefs = useRef<Array<HTMLElement | null>>([]);
   const guideRef = useRef<HTMLDivElement>(null);
-  // The stick figure that looks up as the practice glides past, grips the
-  // rope as the machine wakes, and leaps down following the code once it
-  // surges. Home only — see the `machineMode` guard around its JSX.
-  const figureRef = useRef<HTMLDivElement>(null);
-  const armDownRef = useRef<SVGPathElement>(null);
-  const armUpRef = useRef<SVGPathElement>(null);
-  const legsStandRef = useRef<SVGGElement>(null);
-  const legsCrouchRef = useRef<SVGGElement>(null);
-  const headRef = useRef<SVGGElement>(null);
-  const ropeRef = useRef<SVGLineElement>(null);
   // About-only: the hero→practice wipe's origin line (a vertical hairline
   // struck where the hero headline begins), plus the skill stack container
   // that is revealed through the growing opening.
   const revealLineRef = useRef<HTMLDivElement>(null);
   const stackRef = useRef<HTMLDivElement>(null);
+  // Home-only book of work (see TURN_* above).
+  const mediaRef = useRef<HTMLDivElement>(null);
+  const pageRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const leafRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const leafFrontShadeRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const leafBackShadeRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const castLeftRef = useRef<HTMLDivElement>(null);
+  const castRightRef = useRef<HTMLDivElement>(null);
+  const gutterRef = useRef<HTMLDivElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
 
   // Variant-resolved choreography values, captured by the effects below.
   const SCREENS = machineMode ? SCREENS_HOME : SCREENS_ABOUT;
@@ -247,6 +299,9 @@ const WhatIDo: React.FC<{
      * once, when the section re-enters the viewport from below after the act.
      */
     let compact = false;
+    // How far the stage has slid into place (0 = just below the fold, 1 =
+    // pinned). Drives the book's cover; written by frame().
+    let entryT = 0;
 
     /**
      * The pin's height is measured and written in pixels. Pure-CSS svh
@@ -351,19 +406,6 @@ const WhatIDo: React.FC<{
       disarmLock();
       if (initRef.current) { initRef.current.dataset.txt = ''; initRef.current.style.opacity = '0'; }
       lineRefs.current.forEach((el) => { if (el) { el.dataset.txt = ''; el.style.visibility = 'hidden'; } });
-      // Figure back to its resting look-up pose: arm down, rope hidden,
-      // no leap offset — a reset mid-act must never leave him stuck
-      // mid-jump or gripping a rope that no longer exists.
-      if (figureRef.current) {
-        figureRef.current.style.transform = 'translate3d(0, 0, 0)';
-        figureRef.current.style.opacity = '1';
-      }
-      if (armDownRef.current) armDownRef.current.style.opacity = '1';
-      if (armUpRef.current) armUpRef.current.style.opacity = '0';
-      if (legsStandRef.current) legsStandRef.current.style.opacity = '1';
-      if (legsCrouchRef.current) legsCrouchRef.current.style.opacity = '0';
-      if (headRef.current) headRef.current.style.transform = 'rotate(0deg)';
-      if (ropeRef.current) ropeRef.current.style.strokeDashoffset = '1';
     };
 
     const consumeRain = () => {
@@ -392,6 +434,21 @@ const WhatIDo: React.FC<{
       if (compact) return;
       compact = true;
       consumeRain();
+
+      /**
+       * NOTHING MAY JUMP. When the collapse happens with the section above
+       * (or around) the viewport — i.e. the visitor is down in Selected Work
+       * or Clients and nudges back up — removing ~7 screens of runway above
+       * them used to shrink the document under their feet, and the browser
+       * clamped them to the very bottom of the home page. Measure the height
+       * that is about to disappear and take exactly that much off the scroll
+       * offset in the same task, before anything is painted, so whatever is
+       * on screen stays pixel-for-pixel where it was.
+       */
+      const beforeRect = root.getBoundingClientRect();
+      const beforeTop = beforeRect.top;
+      const beforeHeight = beforeRect.height;
+      const beforeScroll = window.scrollY;
 
       // Collapse the spacer so the section is only as tall as the skills.
       root.style.height = 'auto';
@@ -428,10 +485,25 @@ const WhatIDo: React.FC<{
       notes.forEach((nEl) => { if (nEl) nEl.style.visibility = 'hidden'; });
       if (cueRef.current) cueRef.current.style.visibility = 'hidden';
       if (guideRef.current) guideRef.current.style.visibility = 'hidden';
-      if (figureRef.current) figureRef.current.style.visibility = 'hidden';
       if (termRef.current) termRef.current.style.visibility = 'hidden';
       if (initRef.current) initRef.current.style.opacity = '0';
       if (headerRef.current) headerRef.current.style.opacity = '1';
+      if (mediaRef.current) mediaRef.current.style.display = 'none';
+
+      // Only content ABOVE the viewport moves anything on screen. A section
+      // entered from below collapses out of sight and needs no correction.
+      const removed = beforeHeight - root.getBoundingClientRect().height;
+      if (beforeTop < 0 && removed > 0) {
+        const target = Math.max(0, beforeScroll - removed);
+        const html = document.documentElement;
+        const prevBehavior = html.style.scrollBehavior;
+        html.style.scrollBehavior = 'auto';
+        window.scrollTo(0, target);
+        html.style.scrollBehavior = prevBehavior;
+        // Let an in-flight eased wheel glide continue from the corrected
+        // offset instead of fighting it (see useSmoothScroll).
+        window.dispatchEvent(new CustomEvent('papi:scroll-shift', { detail: target - beforeScroll }));
+      }
     };
 
     /* ── Stack painting ─────────────────────────────────────────────── */
@@ -697,6 +769,82 @@ const WhatIDo: React.FC<{
         }
       }
 
+      /* ── The book: one leaf turning at a time ──────────────────────── */
+      if (machineMode) {
+        // Leaf j turns page j-1 over to page j. Page -1 is the black front
+        // cover, page N the black back cover.
+        let moving = -1;
+        let movingT = 0;
+        let settled = -1;
+        for (let j = 0; j <= N; j++) {
+          const t = j === 0
+            ? smoothstep((entryT - COVER_FROM) / (COVER_TO - COVER_FROM))
+            : smoothstep((front - (j - 1) - TURN_FROM) / (TURN_TO - TURN_FROM));
+          if (t >= 1) settled = j;
+          else if (t > 0 && moving < 0) { moving = j; movingT = t; }
+        }
+        const leftPage = moving >= 0 ? moving - 1 : settled;
+        const rightPage = moving >= 0 ? moving : settled;
+        // The scrim only exists over a picture — never over the matrix rain
+        // or the machine's terminal on the black stage behind the covers.
+        const anyPage = (leftPage >= 0 && leftPage < N) || (rightPage >= 0 && rightPage < N);
+        const scrim = scrimRef.current;
+        if (scrim) scrim.style.visibility = anyPage ? 'visible' : 'hidden';
+        for (let i = 0; i < N; i++) {
+          const page = pageRefs.current[i];
+          if (!page) continue;
+          const left = i === leftPage;
+          const right = i === rightPage;
+          if (!left && !right) {
+            if (page.style.visibility !== 'hidden') page.style.visibility = 'hidden';
+            continue;
+          }
+          page.style.visibility = 'visible';
+          // Both halves of the same page = the whole page, unclipped (no seam).
+          page.style.clipPath = left && right ? 'none' : left ? 'inset(0 50% 0 0)' : 'inset(0 0 0 50%)';
+          // A slow drift through each spread: the picture moves less than the
+          // type, which is what gives the stack its depth. Every copy of a
+          // page (flat or on a leaf) reads the same variable, so the halves
+          // always meet exactly.
+          const d = Math.max(-1.6, Math.min(1.6, front - i));
+          mediaRef.current?.style.setProperty(`--wd${i}`, (-d * 1.6).toFixed(3));
+        }
+        const angle = movingT * 180;
+        const rad = (angle * Math.PI) / 180;
+        for (let j = 0; j <= N; j++) {
+          const leaf = leafRefs.current[j];
+          if (!leaf) continue;
+          if (j !== moving) {
+            if (leaf.style.visibility !== 'hidden') leaf.style.visibility = 'hidden';
+            continue;
+          }
+          leaf.style.visibility = 'visible';
+          leaf.style.transform = `rotateY(${(-angle).toFixed(2)}deg)`;
+          // Light falls from the front: the leaf darkens as it turns edge-on.
+          const fs = leafFrontShadeRefs.current[j];
+          const bs = leafBackShadeRefs.current[j];
+          if (fs) fs.style.opacity = angle < 90 ? (0.9 * Math.pow(angle / 90, 1.1)).toFixed(3) : '0.9';
+          if (bs) bs.style.opacity = angle > 90 ? (0.9 * Math.pow((180 - angle) / 90, 1.1)).toFixed(3) : '0.9';
+        }
+        // The lifted leaf shades the page beneath it, from the spine out —
+        // wide while it is low, narrowing to the gutter as it stands up.
+        const castR = castRightRef.current;
+        const castL = castLeftRef.current;
+        if (castR) {
+          const o = moving >= 0 && angle < 90 ? 0.72 * (1 - angle / 90) * smoothstep(angle / 14) : 0;
+          castR.style.opacity = o.toFixed(3);
+          if (o > 0) castR.style.setProperty('--reach', `${(12 + 88 * Math.cos(rad)).toFixed(1)}%`);
+        }
+        if (castL) {
+          const o = moving >= 0 && angle > 90 ? 0.72 * ((angle - 90) / 90) * (1 - smoothstep((angle - 164) / 16)) : 0;
+          castL.style.opacity = o.toFixed(3);
+          if (o > 0) castL.style.setProperty('--reach', `${(12 + 88 * Math.abs(Math.cos(rad))).toFixed(1)}%`);
+        }
+        if (gutterRef.current) {
+          gutterRef.current.style.opacity = moving >= 0 ? (Math.sin(movingT * Math.PI) * 0.9).toFixed(3) : '0';
+        }
+      }
+
       // Bottom copy follows the front card, with real breathing room.
       for (let i = 0; i < N; i++) {
         const note = notes[i];
@@ -840,37 +988,6 @@ const WhatIDo: React.FC<{
         guideRef.current.style.opacity = g.toFixed(3);
         guideRef.current.style.visibility = g > 0.01 ? 'visible' : 'hidden';
       }
-
-      /* ── The figure ──────────────────────────────────────────────────
-         Looks up through the glide, raises an arm and grips the rope as
-         ART COMES 1ST encodes and holds that grip through the whole
-         machine act (he is "pulling" the transmission down the whole
-         time it plays), then leaps down — following the code — as the
-         surge fires and the section hands off to Selected Work. */
-      if (machineMode && figureRef.current) {
-        // Grip builds with the encode and is held through the boot + the
-        // robot's lines; it only lets go once the surge (the leap) begins.
-        const gripT = Math.max(codeT, actT > 0 ? 1 : 0) * (1 - surgeT);
-        const jumpT = Math.max(surgeT, spentZone);
-
-        if (armDownRef.current) armDownRef.current.style.opacity = (1 - gripT).toFixed(3);
-        if (armUpRef.current) armUpRef.current.style.opacity = gripT.toFixed(3);
-        if (ropeRef.current) {
-          ropeRef.current.style.strokeDashoffset = (1 - gripT).toFixed(3);
-          ropeRef.current.style.opacity = gripT > 0.01 ? '1' : '0';
-        }
-        if (headRef.current) {
-          // A small look-up tilt that deepens as he takes hold of the rope.
-          headRef.current.style.transform = `rotate(${(-6 - gripT * 8).toFixed(1)}deg)`;
-        }
-        if (legsStandRef.current) legsStandRef.current.style.opacity = (1 - jumpT).toFixed(3);
-        if (legsCrouchRef.current) legsCrouchRef.current.style.opacity = jumpT.toFixed(3);
-
-        figureRef.current.style.visibility = 'visible';
-        figureRef.current.style.transform =
-          `translate3d(0, ${(jumpT * 130).toFixed(1)}px, 0) rotate(${(jumpT * 9).toFixed(1)}deg)`;
-        figureRef.current.style.opacity = Math.max(0, 1 - jumpT * 1.3).toFixed(3);
-      }
     };
 
     /* ── Matrix rain ────────────────────────────────────────────────── */
@@ -938,6 +1055,13 @@ const WhatIDo: React.FC<{
       const travel = rect.height - vh;
       const p = travel > 0 ? clamp01(-rect.top / travel) : 0;
       const stageVisible = rect.bottom > 0 && rect.top < vh;
+      // The book's cover opens as the stage slides into place, before the
+      // pin's own progress has started to move.
+      const entry = clamp01(1 - rect.top / vh);
+      if (machineMode && Math.abs(entry - entryT) > 0.0005) {
+        entryT = entry;
+        lastProgress = -1;
+      }
 
       // One-shot reveal latch. Crossing into the machine phase commits the
       // matrix to this visit: once it is true it stays true, so the code keeps
@@ -1060,7 +1184,7 @@ const WhatIDo: React.FC<{
       notes.forEach((nEl) => { if (nEl) nEl.style.visibility = 'hidden'; });
       if (cueRef.current) cueRef.current.style.visibility = 'hidden';
       if (guideRef.current) guideRef.current.style.visibility = 'hidden';
-      if (figureRef.current) figureRef.current.style.visibility = 'hidden';
+      if (mediaRef.current) mediaRef.current.style.display = 'none';
       // Terminal moves into normal flow beneath the list; leaving it
       // absolutely centred would stack it straight on top of the skills.
       if (termRef.current) {
@@ -1209,6 +1333,48 @@ const WhatIDo: React.FC<{
             <span ref={counterRef} className="text-[#d7ff4f]">01</span> — 0{N}
           </p>
         </div>
+
+        {/* The book of work — Home only. Below the type (z-5 under the
+            stack's z-10), so the ghosted skills stacked behind the front
+            title still read over the picture. Driven by paint(). */}
+        {machineMode && (
+          <div ref={mediaRef} aria-hidden className="wid-media wid-book pointer-events-none absolute inset-0 z-[5]">
+            {SKILLS.map((skill, i) => (
+              <div
+                key={skill.image}
+                ref={(el) => { pageRefs.current[i] = el; }}
+                className="wid-page"
+                style={{ visibility: 'hidden' }}
+              >
+                <SpreadArt index={i} />
+              </div>
+            ))}
+            <div ref={castLeftRef} className="wid-cast wid-cast--left" style={{ opacity: 0 }} />
+            <div ref={castRightRef} className="wid-cast wid-cast--right" style={{ opacity: 0 }} />
+            {/* Leaf j turns page j-1 over onto page j: its front is the right
+                half of the page being closed, its back the left half of the
+                page being opened (black for the covers). */}
+            {Array.from({ length: N + 1 }, (_, j) => (
+              <div
+                key={`leaf-${j}`}
+                ref={(el) => { leafRefs.current[j] = el; }}
+                className={`wid-leaf${j === 0 || j === N ? ' wid-leaf--cover' : ''}`}
+                style={{ visibility: 'hidden' }}
+              >
+                <div className="wid-face wid-face--front">
+                  {j > 0 && <div className="wid-face-art wid-face-art--right"><SpreadArt index={j - 1} /></div>}
+                  <div ref={(el) => { leafFrontShadeRefs.current[j] = el; }} className="wid-face-shade" style={{ opacity: 0 }} />
+                </div>
+                <div className="wid-face wid-face--back">
+                  {j < N && <div className="wid-face-art wid-face-art--left"><SpreadArt index={j} /></div>}
+                  <div ref={(el) => { leafBackShadeRefs.current[j] = el; }} className="wid-face-shade" style={{ opacity: 0.9 }} />
+                </div>
+              </div>
+            ))}
+            <div ref={gutterRef} className="wid-gutter" style={{ opacity: 0 }} />
+            <div ref={scrimRef} className="wid-scrim" style={{ visibility: 'hidden' }} />
+          </div>
+        )}
 
         {/* Skill stack. Every card occupies the same centre point; depth is
             expressed purely through scale + opacity, so nothing reflows.
@@ -1377,82 +1543,9 @@ const WhatIDo: React.FC<{
           <span className="block h-px w-full bg-gradient-to-r from-transparent via-[#d7ff4f]/70 to-transparent" />
         </div>
 
-        {/* The figure: watches the practice glide past, takes hold of the
-            rope as the machine wakes and holds that grip through the whole
-            transmission, then lets go and leaps down — following the code —
-            as the surge fires. Home only; see WhatIDo.tsx `paint()` for the
-            pose math and `resetAct`/`enterCompact` for how it is retired. */}
-        {machineMode && (
-          <div
-            ref={figureRef}
-            aria-hidden
-            className="pointer-events-none absolute z-[16]"
-            style={{
-              right: 'clamp(14px, 5vw, 56px)',
-              bottom: 'clamp(10px, 4vh, 40px)',
-              width: 'clamp(64px, 8vw, 110px)',
-              transformBox: 'fill-box',
-              transformOrigin: 'center',
-            }}
-          >
-            <svg viewBox="0 0 100 220" fill="none" className="w-full h-auto overflow-visible">
-              {/* The rope, drawn from off the top of the stage down into his
-                  raised hand — grown via stroke-dashoffset, never re-pathed. */}
-              <line
-                ref={ropeRef}
-                x1="74" y1="0" x2="74" y2="60"
-                stroke="#d7ff4f"
-                strokeWidth="2"
-                strokeLinecap="round"
-                pathLength={1}
-                style={{ strokeDasharray: 1, strokeDashoffset: 1, opacity: 0, transition: 'stroke-dashoffset 60ms linear, opacity 200ms linear' }}
-              />
-              <g ref={headRef} style={{ transformBox: 'fill-box', transformOrigin: 'center', transition: 'transform 200ms linear' }}>
-                <circle cx="58" cy="82" r="11" stroke="#f5f3ee" strokeWidth="3.5" />
-              </g>
-              {/* Torso + standing leg (static — the counterbalance arm and the
-                  spine never change pose). */}
-              <path d="M58,93 L58,140" stroke="#f5f3ee" strokeWidth="3.5" strokeLinecap="round" />
-              <path d="M58,100 L44,115 L40,132" stroke="#f5f3ee" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-              {/* Resting arm — fades out as he takes hold of the rope. */}
-              <path
-                ref={armDownRef}
-                d="M58,100 L74,118 L70,135"
-                stroke="#f5f3ee"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                style={{ transition: 'opacity 200ms linear' }}
-              />
-              {/* Raised arm, gripping the rope — fades in over the resting one. */}
-              <path
-                ref={armUpRef}
-                d="M58,100 L70,80 L74,60"
-                stroke="#d7ff4f"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                style={{ opacity: 0, transition: 'opacity 200ms linear' }}
-              />
-              {/* Standing legs — the resting look-up pose. */}
-              <g ref={legsStandRef} style={{ transition: 'opacity 150ms linear' }}>
-                <path d="M58,140 L46,190 L38,195" stroke="#f5f3ee" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M58,140 L70,190 L78,195" stroke="#f5f3ee" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-              </g>
-              {/* Crouched legs — the anticipation/leap pose, crossfaded in as
-                  the surge fires so the jump reads as a single push-off. */}
-              <g ref={legsCrouchRef} style={{ opacity: 0, transition: 'opacity 150ms linear' }}>
-                <path d="M58,140 L50,166 L40,178" stroke="#f5f3ee" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M58,140 L68,166 L80,176" stroke="#f5f3ee" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-              </g>
-            </svg>
-          </div>
-        )}
-
       </div>
     </div>
   );
 };
-
 
 export default WhatIDo;

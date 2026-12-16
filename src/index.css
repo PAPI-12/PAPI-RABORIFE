@@ -125,6 +125,34 @@
 .splitflap-hero[data-flipping="true"] {
   animation-duration: 0.58s;
 }
+/* The About hero launches like a rocket rather than sliding away: it lifts
+   off gradually, creeps, and only then shoots out of frame. Three distinct
+   legs, each with its own timing, so it is a keyframe animation and not a
+   single transition curve. The last leg ends well past the top of the
+   viewport — the title has to be gone before the film rolls. */
+@keyframes hero-launch {
+  0%   { transform: translate3d(0, 0, 0);      opacity: 1; }
+  20%  { transform: translate3d(0, 0, 0);      opacity: 1;
+         animation-timing-function: cubic-bezier(0.25, 0.55, 0.45, 1); }
+  42%  { transform: translate3d(0, -6vh, 0);   opacity: 1;
+         animation-timing-function: linear; }
+  72%  { transform: translate3d(0, -10vh, 0);  opacity: 1;
+         animation-timing-function: cubic-bezier(0.7, 0, 0.85, 0.2); }
+  100% { transform: translate3d(0, -150vh, 0); opacity: 0; }
+}
+
+/* ...and it comes back down onto the closing frame once the film ends. */
+@keyframes hero-return {
+  0%   { transform: translate3d(0, -16vh, 0); opacity: 0; }
+  100% { transform: translate3d(0, 0, 0);     opacity: 1; }
+}
+
+/* The rocket noses pop out of the letters as the U and the P dock. */
+@keyframes nose-pop {
+  from { transform: scale(0.2); opacity: 0; }
+  to   { transform: scale(1);   opacity: 1; }
+}
+
 .hero-physics-letter {
   display: inline-block;
   pointer-events: none;
@@ -254,6 +282,168 @@ html {
   );
   box-shadow: 0 0 18px rgba(215, 255, 79, 0.55), 0 0 44px rgba(215, 255, 79, 0.28);
   transition: opacity 90ms linear;
+}
+
+/* ── What I Do: the book of work (Home) ────────────────────────────────
+   Every skill is a full-bleed spread; between skills the right-hand leaf
+   turns over on the centre spine like a page closing. All moving values
+   (visibility, clip, leaf angle, shade, cast shadows, drift) are written by
+   WhatIDo's paint() from scroll progress — nothing here animates on its own,
+   so the book can never fall out of step with the type. */
+.wid-book {
+  overflow: hidden;
+  perspective: max(1100px, 115vw);
+  perspective-origin: 50% 50%;
+}
+.wid-page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+/* The art is always laid out at full stage size, whether it is a flat page or
+   one half of it printed on a leaf — so object-fit crops identically and the
+   halves meet without a seam. */
+.wid-art {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.wid-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  /* Kept natural — only a gentle lift of contrast so the work reads crisp
+     under the scrim. */
+  filter: contrast(1.04) saturate(1.02);
+}
+.wid-art-tag {
+  position: absolute;
+  left: max(1rem, 3vw);
+  bottom: max(1.25rem, 4.2vh);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: rgba(245, 243, 238, 0.7);
+  white-space: nowrap;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6);
+}
+.wid-art-tag::before {
+  content: '';
+  display: inline-block;
+  width: 18px;
+  height: 1px;
+  margin-right: 10px;
+  vertical-align: middle;
+  background: #d7ff4f;
+}
+@media (min-width: 768px) {
+  .wid-art-tag { font-size: 10px; }
+}
+/* The leaf: the right half of the stage, hinged on the spine. */
+.wid-leaf {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 50%;
+  transform-origin: 0% 50%;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+.wid-face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #050505;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.wid-face--back { transform: rotateY(180deg); }
+/* Each face prints one half of a full-stage spread. */
+.wid-face-art {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 200%;
+}
+.wid-face-art--right { left: -100%; }
+.wid-face-art--left { left: 0; }
+/* Light falls from the front, so the leaf darkens as it turns edge-on — most
+   at the free edge, which is the part bending furthest from the light. */
+.wid-face-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.wid-face--front .wid-face-shade {
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.85) 70%, rgba(0, 0, 0, 0.95) 100%);
+}
+.wid-face--back .wid-face-shade {
+  background: linear-gradient(270deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.85) 70%, rgba(0, 0, 0, 0.95) 100%);
+}
+/* The page's paper edge catches the light while it turns. */
+.wid-face--front::after,
+.wid-face--back::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: linear-gradient(180deg, rgba(245, 243, 238, 0.12), rgba(245, 243, 238, 0.42) 50%, rgba(245, 243, 238, 0.12));
+}
+.wid-face--front::after { right: 0; }
+.wid-face--back::after { left: 0; }
+.wid-leaf--cover .wid-face--front::after,
+.wid-leaf--cover .wid-face--back::after {
+  background: linear-gradient(180deg, rgba(215, 255, 79, 0), rgba(215, 255, 79, 0.85) 50%, rgba(215, 255, 79, 0));
+  box-shadow: 0 0 14px rgba(215, 255, 79, 0.4);
+}
+/* The shadow the lifted leaf throws on the page beneath, from the spine. */
+.wid-cast {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  pointer-events: none;
+  will-change: opacity;
+}
+.wid-cast--right {
+  left: 50%;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.35) calc(var(--reach, 50%) * 0.55), rgba(0, 0, 0, 0) var(--reach, 50%));
+}
+.wid-cast--left {
+  left: 0;
+  background: linear-gradient(270deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.35) calc(var(--reach, 50%) * 0.55), rgba(0, 0, 0, 0) var(--reach, 50%));
+}
+/* The gutter: the fold in the binding shows only while a page is turning, so
+   a resting spread is one uninterrupted picture. */
+.wid-gutter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 14vw;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.32) 42%, rgba(0, 0, 0, 0.6) 50%, rgba(0, 0, 0, 0.32) 58%, rgba(0, 0, 0, 0) 100%);
+}
+/* Keeps the type legible over any spread: deeper at the top (header), the
+   bottom (caption) and the edges, lightest where the subject sits. */
+.wid-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 85% 75% at 50% 50%, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.62) 100%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.22) 26%, rgba(0, 0, 0, 0.3) 60%, rgba(0, 0, 0, 0.78) 100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wid-media { display: none; }
 }
 
 /* The incoming page is revealed through a quick, subtle lift. It deliberately
@@ -473,90 +663,11 @@ button:focus-visible { outline: 2px solid var(--text-lime); outline-offset: 2px;
   opacity: 0;
   transition:
     clip-path 760ms cubic-bezier(0.16, 0.84, 0.3, 1) var(--wk-delay, 0ms),
-    opacity 180ms linear var(--wk-delay, 0ms),
-    transform 900ms cubic-bezier(0.22, 1, 0.36, 1),
-    z-index 0s 450ms;
+    opacity 180ms linear var(--wk-delay, 0ms);
 }
 .wk-card[data-open='1'] {
   clip-path: inset(0 0 0 0 round 1rem);
   opacity: 1;
-}
-
-/* ── Selected Work: coverflow stage ─────────────────────────────────────
-   Three fixed slots — centre, left, right — that the three projects
-   continuously trade places between. Every card keeps the same box; only
-   `data-position` (set on an interval in SelectedWork.tsx) changes, so the
-   move between slots is a single interpolated transform, never a re-mount
-   or a layout jump. The image's own opacity carries the "in focus / not in
-   focus" read, kept separate from the reveal opacity above so the two never
-   fight over the same property. */
-.wk-stage {
-  position: relative;
-  height: clamp(340px, 44vw, 560px);
-}
-.wk-card {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: clamp(230px, 42vw, 400px);
-  z-index: 10;
-  transform: translate(-50%, -50%) translateX(0%) scale(0.78);
-}
-.wk-card[data-position='center'] {
-  z-index: 30;
-  transform: translate(-50%, -50%) translateX(0%) scale(1.05);
-}
-.wk-card[data-position='left'] {
-  z-index: 10;
-  transform: translate(-50%, -50%) translateX(-84%) scale(0.76);
-}
-.wk-card[data-position='right'] {
-  z-index: 10;
-  transform: translate(-50%, -50%) translateX(84%) scale(0.76);
-}
-.wk-card:not([data-position='center']) .wk-card-inner img {
-  opacity: 0.5;
-}
-
-/* A quiet row of dots below the stage, marking whose turn it is. */
-.wk-dots {
-  display: flex;
-  justify-content: center;
-  gap: 0.5rem;
-  margin-top: 1.75rem;
-}
-.wk-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(245, 243, 238, 0.25);
-  transition: background 500ms ease, transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.wk-dot[data-active='1'] {
-  background: #d7ff4f;
-  transform: scale(1.35);
-}
-
-@media (max-width: 639px) {
-  .wk-stage { height: clamp(300px, 78vw, 420px); }
-  .wk-card[data-position='left'] { transform: translate(-50%, -50%) translateX(-68%) scale(0.7); }
-  .wk-card[data-position='right'] { transform: translate(-50%, -50%) translateX(68%) scale(0.7); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wk-stage {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 1.25rem;
-    height: auto;
-  }
-  .wk-card {
-    position: static;
-    width: auto;
-    transform: none !important;
-  }
-  .wk-card:not([data-position='center']) .wk-card-inner img { opacity: 1; }
-  .wk-dots { display: none; }
 }
 
 /* The struck line. Sits at the card's centre, burns bright as the rectangle

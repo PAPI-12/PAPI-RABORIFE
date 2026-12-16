@@ -35,7 +35,7 @@ const Contact: React.FC = () => {
      * API path is only taken when an API is actually configured, or when we
      * are genuinely developing against the local one.
      */
-    const configuredApi = import.meta.env?.VITE_API_URL?.trim();
+    const configuredApi = ((import.meta as any).env?.VITE_API_URL as string | undefined)?.trim();
     const isLocalHost =
       typeof window !== 'undefined' &&
       /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
