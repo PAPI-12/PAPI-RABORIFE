@@ -37,15 +37,22 @@ The portrait master takes ~20 min on 2 CPUs; the strip ~7 min.
 
 ## 2. The rain pane — `build-rain-pane.py`
 
-`public/images/hero-rain-pane-{2560,1920,1280}.webp` is the new 2560 plate
-seen through rained-on glass, rendered optically: fogged glass with
-condensation, lens-like drops (inverted, sharper scene inside, refractive rim,
-glint, caustic), and runnels with cleared wet tracks. Run it **after** the
-photograph so the pane is built on the same plate.
+The pane (`public/images/hero-rain-pane-{1920,1280}.webp`) is generated, not
+painted or re-imagined: the original plate, softened and darkened to the
+graphite glass the hero has always worn, wearing the droplets and runnels
+lifted from a real rain-window photograph (`source/rain-window-1904.webp`).
+Only the water is taken from that source — its own subject, background and
+glass edges are masked out by fine-scale energy — so no borders and no
+second person come through with the rain. Because the pane is built on the
+original plate's geometry, the canvas draws it at the exact rectangle
+`object-fit: cover` gives the photograph, and the wipe reveals the face
+that was always underneath. Run it **after** the photograph so the pane is
+built on the same plate.
 
 ```bash
-python3 tools/hero/build-rain-pane.py               # writes all three tiers
-HERO_PREVIEW=/tmp/pane.png python3 tools/hero/build-rain-pane.py   # preview only
+pip install numpy opencv-python-headless
+python3 tools/hero/build-rain-pane.py          # writes both tiers
+HERO_DEBUG=1 python3 tools/hero/build-rain-pane.py   # + source/debug-water.png
 ```
 
 ## Budgets

@@ -862,7 +862,7 @@ const Hero: React.FC = () => {
             <img
               ref={paneImgRef}
               src="/images/hero-rain-pane-1920.webp"
-              srcSet="/images/hero-rain-pane-1280.webp 1280w, /images/hero-rain-pane-1920.webp 1920w, /images/hero-rain-pane-2560.webp 2559w"
+              srcSet="/images/hero-rain-pane-1280.webp 1280w, /images/hero-rain-pane-1920.webp 1920w"
               sizes="max(100vw, 142svh, 767px)"
               alt=""
               aria-hidden
