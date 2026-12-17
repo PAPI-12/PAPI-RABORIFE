@@ -298,6 +298,14 @@ const Hero: React.FC = () => {
     let vy = 0;
     let primed = false;
     let pointerSeen = false;
+    // Pointer history: the real client position (for re-anchoring targets
+    // when the hero moves under a stationary cursor) and a smoothed velocity
+    // (for the feed-forward that cancels the spring's ramp lag).
+    let lastClientX = -1;
+    let lastClientY = -1;
+    let lastMoveT = 0;
+    let mVelX = 0;
+    let mVelY = 0;
 
     let ctx: CanvasRenderingContext2D | null = null;
     let wiper: HeroWiper | null = null;
@@ -578,6 +586,9 @@ const Hero: React.FC = () => {
     const centre = () => {
       tx = boxW / 2;
       ty = boxH / 2;
+      // A retarget must not carry feed-forward momentum with it.
+      mVelX = 0;
+      mVelY = 0;
       if (!primed) {
         primed = true;
         cx = tx;
@@ -615,7 +626,17 @@ const Hero: React.FC = () => {
         syncBox();
         measureRing();
         paintPane();
-        centre();
+        if (!pointerSeen) {
+          centre();
+        } else if (lastClientX >= 0) {
+          // Keep the ring on the cursor through a resize instead of
+          // retargeting it to the centre and letting it swim across.
+          tx = lastClientX - boxLeft;
+          ty = lastClientY - boxTop;
+          primed = true;
+        } else {
+          primed = true;
+        }
       }, 140);
     };
     window.addEventListener('resize', onResize, { passive: true });
@@ -630,7 +651,30 @@ const Hero: React.FC = () => {
       requestAnimationFrame(() => {
         scrollTick = false;
         if (disposed) return;
+        const prevLeft = boxLeft;
+        const prevTop = boxTop;
         syncBox();
+        // The ring and the eraser live in hero-local pixels. When the hero
+        // moves under a stationary cursor, shift them by the same delta so
+        // the ring never slides off the mouse and then springs back — that
+        // slide-and-snap read as the ring jumping every time the page moved.
+        const dx = boxLeft - prevLeft;
+        const dy = boxTop - prevTop;
+        if ((dx !== 0 || dy !== 0) && pointerSeen) {
+          cx -= dx;
+          cy -= dy;
+        }
+        // Re-anchor the target to the cursor's real client position too:
+        // the same screen point is a different local point after a scroll.
+        if (pointerSeen && !exiting && lastClientX >= 0) {
+          const x = lastClientX - boxLeft;
+          const y = lastClientY - boxTop;
+          if (x < 0 || y < 0 || x > boxW || y > boxH) beginExit(x, y);
+          else {
+            tx = x;
+            ty = y;
+          }
+        }
         // RULE: scrolling down into the next section until the hero has
         // fully left the screen clears the rain for the rest of the visit.
         if (!memory.cleared && boxH >= 8 && boxTop + boxH <= 0) finishWipe(false);
@@ -681,10 +725,27 @@ const Hero: React.FC = () => {
       exitStarted = performance.now();
       tx = Math.max(0, Math.min(boxW, x));
       ty = Math.max(0, Math.min(boxH, y));
+      mVelX = 0;
+      mVelY = 0;
     };
 
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
+
+      // Smoothed cursor velocity from the real event stream (client space —
+      // translation-invariant, so scrolling cannot poison it). The frame
+      // loop aims the spring this far ahead of the target; see TAU below.
+      if (lastClientX >= 0) {
+        const dtm = Math.max((performance.now() - lastMoveT) / 1000, 0.004);
+        const rawVX = (e.clientX - lastClientX) / dtm;
+        const rawVY = (e.clientY - lastClientY) / dtm;
+        mVelX += (Math.max(-5000, Math.min(5000, rawVX)) - mVelX) * 0.35;
+        mVelY += (Math.max(-5000, Math.min(5000, rawVY)) - mVelY) * 0.35;
+      }
+      lastMoveT = performance.now();
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+
       const x = e.clientX - boxLeft;
       const y = e.clientY - boxTop;
 
@@ -695,7 +756,8 @@ const Hero: React.FC = () => {
         return;
       }
 
-      if (!pointerSeen) {
+      const first = !pointerSeen;
+      if (first) {
         // First frame back inside. Without this the ring would spring across
         // the whole hero from wherever it was parked, wiping a stripe of rain
         // on the way — the single ugliest thing the old build did.
@@ -709,6 +771,10 @@ const Hero: React.FC = () => {
       pointerSeen = true;
       tx = x;
       ty = y;
+      if (first) {
+        mVelX = 0;
+        mVelY = 0;
+      }
     };
 
     // The cursor left the browser window altogether (no pointermove ever
@@ -729,10 +795,14 @@ const Hero: React.FC = () => {
     document.documentElement.addEventListener('pointerleave', onWindowOut, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
 
-    // Critically-damped-ish spring: fast enough to feel attached to the
-    // cursor, soft enough to read as a physical object.
-    const STIFF = 300;
-    const DAMP = 30;
+    // Critically-damped spring (ζ = DAMP / 2√(STIFF·MASS) = 1.0, ω = 60 rad/s).
+    // The old 300/30 trailed a fast cursor by 250–750 px — measured in a
+    // real browser — so the ring whipped across the hero to catch up instead
+    // of following it. At 1800/60 the raw ramp lag is ~33 ms of travel, and
+    // the feed-forward below cancels even that. dt ≤ 0.032 stays inside the
+    // explicit-integration stability bound (2/ω = 33 ms).
+    const STIFF = 1800;
+    const DAMP = 60;
     const MASS = 0.5;
 
     // The hero keeps a per-frame spring + writes running the whole page life,
@@ -751,10 +821,29 @@ const Hero: React.FC = () => {
       const dt = lastT ? Math.min((now - lastT) / 1000, 0.032) : 1 / 60;
       lastT = now;
 
-      vx += ((-STIFF * (cx - tx) - DAMP * vx) / MASS) * dt;
-      vy += ((-STIFF * (cy - ty) - DAMP * vy) / MASS) * dt;
-      cx += vx * dt;
-      cy += vy * dt;
+      // Feed-forward: aim the spring exactly the distance it would lag a
+      // ramping target (τ = DAMP/STIFF) ahead of the cursor, so riding a
+      // fast sweep leaves the ring ON the mouse instead of trailing it and
+      // snapping back. Velocity decays the instant the mouse stops, so the
+      // aim falls back to the plain target with no visible overshoot.
+      const TAU = DAMP / STIFF;
+      mVelX *= Math.exp(-dt * 25);
+      mVelY *= Math.exp(-dt * 25);
+      const aimX = tx + Math.max(-120, Math.min(120, mVelX * TAU));
+      const aimY = ty + Math.max(-120, Math.min(120, mVelY * TAU));
+
+      // Four substeps keep the explicit integrator inside its stability
+      // bound even on a dropped frame: the damping term needs
+      // (DAMP/MASS)·h < 2, i.e. h < 16.7 ms — 32/4 = 8 ms with room to
+      // spare. A single step at the dt clamp diverges (measured: the ring
+      // slammed corner to corner).
+      const h = dt / 4;
+      for (let s = 0; s < 4; s++) {
+        vx += ((-STIFF * (cx - aimX) - DAMP * vx) / MASS) * h;
+        vy += ((-STIFF * (cy - aimY) - DAMP * vy) / MASS) * h;
+        cx += vx * h;
+        cy += vy * h;
+      }
 
       // Hard clamp: the ring can never leave the hero rectangle.
       const r = radius;
