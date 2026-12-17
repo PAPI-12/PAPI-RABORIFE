@@ -42,10 +42,10 @@ type Col = { x: number; y: number; speed: number; len: number; seed: number };
 
 const glyphFor = (n: number) => GLYPHS[Math.abs(n) % GLYPHS.length];
 
-/** Cards land one after another, not all at once. */
-const CARD_STAGGER_MS = 260;
+/** Cards land one after another — a tight 70ms cascade, not a trickle. */
+const CARD_STAGGER_MS = 70;
 /** How long a title takes to resolve out of noise. */
-const DECODE_MS = 620;
+const DECODE_MS = 500;
 
 /**
  * Only the card reveal is local. The rain's one-shot lifetime belongs to
@@ -313,7 +313,7 @@ const SelectedWork: React.FC<{
               ref={(el) => { cardRefs.current[index] = el; }}
               data-open="0"
               className="wk-card group relative aspect-[4/5] rounded-2xl"
-              style={{ ['--wk-delay' as string]: `${index * 40}ms` }}
+              style={{ ['--wk-delay' as string]: `${index * 70}ms` }}
             >
               {/* The hairline the card is cut out of. */}
               <span aria-hidden className="wk-card-strike" />
@@ -323,7 +323,7 @@ const SelectedWork: React.FC<{
                   alt={project.title}
                   loading="lazy"
                   decoding="async"
-                  className="h-full w-full object-cover grayscale brightness-50 transition-all duration-700 group-hover:grayscale-0 group-hover:brightness-75 group-hover:scale-105"
+                  className="h-full w-full object-cover grayscale brightness-50 transition-[filter,transform] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:grayscale-0 group-hover:brightness-75 group-hover:scale-105"
                 />
                 <span aria-hidden className="wk-card-scan" />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-transparent to-transparent" />

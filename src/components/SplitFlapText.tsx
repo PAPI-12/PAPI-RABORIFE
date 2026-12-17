@@ -14,7 +14,7 @@ const WIDTH: Record<string, number> = {
   '5': 0.62, '6': 0.62, '7': 0.6, '8': 0.62, '9': 0.62, '&': 0.92, '/': 0.42,
   ' ': 0.34,
 };
-const FACE_CLASS = 'absolute inset-0 flex items-center justify-center transition-colors duration-300';
+const FACE_CLASS = 'absolute inset-0 flex items-center justify-center transition-colors duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)]';
 
 const widthOf = (ch: string) => WIDTH[ch] ?? 0.62;
 const display = (ch: string) => (ch === ' ' ? '\u00A0' : ch);
@@ -187,7 +187,7 @@ const SplitFlapText: React.FC<Props> = ({
     <span
       ref={rootRef}
       className={className}
-      style={{ perspective: '600px', opacity: inView ? 1 : 0, transition: 'opacity 240ms ease' }}
+      style={{ perspective: '600px', opacity: inView ? 1 : 0, transition: 'opacity 250ms cubic-bezier(0.16, 1, 0.3, 1)' }}
       aria-label={target}
     >
       {Array.from(target).map((t, i) => (

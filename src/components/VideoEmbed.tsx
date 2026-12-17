@@ -118,7 +118,7 @@ const VideoEmbed: React.FC<Props> = ({
             src={poster || ladder[0]}
             alt=""
             aria-hidden
-            className="absolute inset-0 h-full w-full object-cover transition-transform duration-[900ms] group-hover:scale-[1.03]"
+            className="absolute inset-0 h-full w-full object-cover transition-transform duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
@@ -136,10 +136,10 @@ const VideoEmbed: React.FC<Props> = ({
           />
           <span
             aria-hidden
-            className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-black/25 transition-opacity duration-500 group-hover:opacity-80"
+            className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-black/25 transition-opacity duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:opacity-80"
           />
           <span className="relative z-10 flex flex-col items-center gap-3">
-            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-white/85 shadow-[0_10px_40px_rgba(0,0,0,0.45)] backdrop-blur-sm transition-all duration-300 group-hover:scale-110 group-hover:bg-white md:h-20 md:w-20">
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-white/85 shadow-[0_10px_40px_rgba(0,0,0,0.45)] backdrop-blur-sm transition-[transform,background-color] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110 group-hover:bg-white md:h-20 md:w-20">
               <svg viewBox="0 0 24 24" className="ml-1 h-6 w-6 fill-[#141210] md:h-7 md:w-7">
                 <path d="M8 5v14l11-7z" />
               </svg>

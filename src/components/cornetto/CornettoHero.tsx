@@ -20,7 +20,7 @@ export default function Hero() {
         width={1920}
         height={1080}
         onLoad={() => setLoaded(true)}
-        className={`absolute inset-0 h-full w-full object-cover object-[55%_50%] transition-opacity duration-700 ${loaded ? "opacity-[0.92]" : "opacity-0"}`}
+        className={`absolute inset-0 h-full w-full object-cover object-[55%_50%] transition-opacity duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${loaded ? "opacity-[0.92]" : "opacity-0"}`}
       />
 
       <div className="absolute inset-0 bg-gradient-to-r from-[#27143f]/95 via-[#563092]/72 to-[#563092]/28" />

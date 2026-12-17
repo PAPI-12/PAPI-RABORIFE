@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Play } from 'lucide-react';
 import { usePrototype } from './prototype/PrototypeContext';
+import { useCasenavHeight } from '../../hooks/useCasenavHeight';
 
 const links = [
   { href: '#tau-overview', label: 'Overview' },
@@ -13,8 +14,10 @@ const links = [
 
 const CaseNav: React.FC = () => {
   const { launch } = usePrototype();
+  const navRef = useRef<HTMLDivElement>(null);
+  useCasenavHeight(navRef);
   return (
-    <div className="sticky top-[64px] md:top-[76px] z-30 border-y border-[#243d2c] bg-[#0a0a0a]/95 backdrop-blur-xl">
+    <div ref={navRef} className="sticky top-[var(--nav-h)] z-30 border-y border-[#243d2c] bg-[#0a0a0a]/95 backdrop-blur-xl">
       <div className="mx-auto flex max-w-7xl items-center gap-5 overflow-x-auto px-5 py-3 lg:px-8">
         {links.map((link) => (
           <a

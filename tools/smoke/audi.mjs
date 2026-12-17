@@ -27,3 +27,8 @@ for (const phrase of ['The Bench', 'The Source', 'Woven', 'The Plinth', 'Planted
   if (!txt.includes(phrase)) console.log('  MISSING COPY:', phrase);
 }
 console.log('errors:', errors.length, errors.slice(0,3));
+// Lenis keeps a rAF loop alive for the life of the instance (exactly as it
+// must in a browser), so the jsdom window has to be closed explicitly or
+// this script would never drain and exit.
+window.close();
+process.exit(errors.length > 0 ? 1 : 0);

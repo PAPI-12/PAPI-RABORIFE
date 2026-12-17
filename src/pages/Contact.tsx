@@ -118,7 +118,7 @@ const Contact: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#000000] pt-24 md:pt-32">
       <section className="px-4 sm:px-6 lg:px-12 xl:px-24 py-6 md:py-16">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-[1600px] mx-auto">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="max-w-[1600px] mx-auto">
           <p className="text-[10px] md:text-xs font-bold tracking-[0.3em] uppercase mb-3 md:mb-4 text-[#8f8f88]">Get In Touch</p>
           <h1 className="text-[11vw] md:text-[6vw] font-display leading-[0.9] text-[#f5f3ee] max-w-4xl">LET'S CREATE<br /><span className="text-[#d7c4aa]">SOMETHING</span>{' '}<span className="text-[#d7ff4f]">GREAT</span></h1>
         </motion.div>
@@ -126,7 +126,7 @@ const Contact: React.FC = () => {
 
       <section className="px-4 sm:px-6 lg:px-12 xl:px-24 py-6 md:py-12">
         <div className="max-w-[1600px] mx-auto grid grid-cols-1 lg:grid-cols-2 gap-10 md:gap-16">
-          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 }}>
+          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.08, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}>
             <p className="hand-note text-[#d7c4aa] text-lg md:text-2xl mb-6 md:mb-8">Available for freelance projects and collaborations</p>
             <div className="space-y-5 md:space-y-6">
               <a href="mailto:papiraborife@gmail.com" className="flex items-center gap-4 group">
@@ -156,7 +156,7 @@ const Contact: React.FC = () => {
             </div>
           </motion.div>
 
-          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.3 }} className="bg-[#000000] p-5 md:p-10 rounded-2xl md:rounded-3xl">
+          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.16, duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="bg-[#000000] p-5 md:p-10 rounded-2xl md:rounded-3xl">
             <form onSubmit={handleSubmit} className="space-y-5 md:space-y-6" noValidate={false}>
               <input
                 type="text"

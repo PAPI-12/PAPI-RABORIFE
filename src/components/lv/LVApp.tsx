@@ -26,9 +26,10 @@ const ScrollProgress = () => {
 
   return (
     <div className="fixed top-0 left-0 right-0 z-50 h-[2px] bg-transparent">
+      {/* transform only — a width transition repaints the bar every frame */}
       <div
-        className="h-full bg-[#c9a86a] transition-[width] duration-100"
-        style={{ width: `${p}%` }}
+        className="h-full w-full origin-left bg-[#c9a86a] transition-transform duration-150 ease-linear"
+        style={{ transform: `scaleX(${p / 100})` }}
       />
     </div>
   );
@@ -114,7 +115,7 @@ const Lookbook = () => {
                 <img
                   src={portraitA.src}
                   alt={`${portraitA.title} — ${portraitA.subtitle}`}
-                  className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
+                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
                   loading="lazy"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-0 transition group-hover:opacity-100" />
@@ -139,7 +140,7 @@ const Lookbook = () => {
                 <img
                   src={portraitB.src}
                   alt={`${portraitB.title} — ${portraitB.subtitle}`}
-                  className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
+                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
                   loading="lazy"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-0 transition group-hover:opacity-100" />
@@ -164,7 +165,7 @@ const Lookbook = () => {
                 <img
                   src={horizontal.src}
                   alt={`${horizontal.title} — ${horizontal.subtitle}`}
-                  className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
+                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
                   loading="lazy"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-0 transition group-hover:opacity-100" />
@@ -223,6 +224,8 @@ const Lookbook = () => {
               <img loading="lazy" decoding="async"
                 src={gallery[active].src}
                 alt={gallery[active].title}
+                width={gallery[active].width}
+                height={gallery[active].height}
                 className="max-h-[80vh] w-full object-contain"
               />
             </div>

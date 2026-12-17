@@ -13,7 +13,7 @@ export default function Execution() {
               alt="Cornetto Culture app profile character"
               loading="lazy"
               decoding="async"
-              className="h-full w-full object-cover"
+              className="aspect-[900/1895] w-full object-cover"
             />
           </div>
           <div className="corn-pill-red absolute -bottom-4 -right-2 rounded-2xl px-4 py-3 md:right-8">

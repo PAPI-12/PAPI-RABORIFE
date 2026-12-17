@@ -1,7 +1,8 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, Link } from 'react-router-dom';
+import Lenis from 'lenis';
 import { MouseProvider } from './context/MouseContext';
-import { useSmoothScroll } from './hooks/useSmoothScroll';
+import { setSmoothScroller, getSmoothScroller } from './lib/smoothScroll';
 import Navbar from './components/Navbar';
 import CustomCursor from './components/CustomCursor';
 import Home from './pages/Home';
@@ -49,6 +50,10 @@ const ScrollToTop: React.FC = () => {
 
   useLayoutEffect(() => {
     const jump = () => {
+      // Kill any in-flight Lenis glide FIRST: its rAF loop would otherwise
+      // keep writing the previous page's offset for a frame or two after the
+      // jump — the residual inertia that made arrivals land mid-page.
+      getSmoothScroller()?.reset();
       const root = document.documentElement;
       const prev = root.style.scrollBehavior;
       root.style.scrollBehavior = 'auto';
@@ -165,7 +170,67 @@ const ScrollProgress: React.FC = () => {
 };
 
 const AppContent: React.FC = () => {
-  useSmoothScroll();
+  /**
+   * Inertial scrolling — Lenis, configured once here.
+   *
+   * Replaces the old hand-rolled wheel interceptor (hooks/useSmoothScroll),
+   * which fought every other scroll writer on the page. Lenis drives the
+   * real scroll position, so scroll events, IntersectionObservers, sticky
+   * headers and anchor jumps all keep working untouched; it only smooths
+   * the wheel/trackpad gesture itself.
+   *
+   *  - `lerp: 0.08` gives the weighted, gliding feel; `duration: 1.2` is
+   *    the ceiling for programmatic travels (route resets, anchor jumps).
+   *  - Reduced-motion visitors get native scrolling — no instance at all.
+   *  - Destroyed on unmount: listeners, rAF loop and root classes go with it.
+   */
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const lenis = new Lenis({ lerp: 0.08, duration: 1.2 });
+    setSmoothScroller(lenis);
+
+    let rafId = requestAnimationFrame(function raf(time: number) {
+      lenis.raf(time);
+      rafId = requestAnimationFrame(raf);
+    });
+
+    /**
+     * What I Do's compact collapse moves the document under the visitor's
+     * feet and announces it (see enterCompact). Re-sync the glide to the
+     * corrected offset in the same task, so an in-flight wheel animation
+     * can never pull the page back toward the pre-collapse position.
+     */
+    const onScrollShift = (e: Event) => {
+      const dy = Number((e as CustomEvent<number>).detail) || 0;
+      if (dy) lenis.reset();
+    };
+
+    /**
+     * In-page anchors (#section): reset the glide BEFORE the browser's
+     * native jump runs, so a click during an active glide can't double-scroll
+     * (instant jump, then a lagging glide back over it). The jump itself
+     * stays native and honours every element's scroll-margin-top.
+     */
+    const onAnchorClick = (e: MouseEvent) => {
+      const anchor = (e.target as HTMLElement | null)?.closest?.('a[href]');
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      const url = new URL(anchor.href, window.location.href);
+      if (url.pathname === window.location.pathname && url.hash) lenis.reset();
+    };
+
+    window.addEventListener('papi:scroll-shift', onScrollShift);
+    window.addEventListener('click', onAnchorClick, { capture: true, passive: true });
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('papi:scroll-shift', onScrollShift);
+      window.removeEventListener('click', onAnchorClick, { capture: true });
+      lenis.destroy();
+      setSmoothScroller(null);
+    };
+  }, []);
+
   useRoutePrefetch();
   const location = useLocation();
   /**
@@ -181,7 +246,12 @@ const AppContent: React.FC = () => {
       <ScrollProgress />
       <CustomCursor />
       <Navbar />
-      <main className="relative z-10">
+      {/* `relative` WITHOUT a z-index: page content must participate in the
+          root stacking context so full-screen layers inside the route (Audi
+          modals, LV lightbox, Tau prototype) can rise above the fixed navbar
+          and grain instead of being trapped underneath them by this wrapper's
+          old `z-10`. */}
+      <main className="relative">
         <Suspense fallback={<PageFallback />}>
           {/* Keyed on the path so every arrival replays the reveal: the new
               page's typography rises through the contracting matrix panel

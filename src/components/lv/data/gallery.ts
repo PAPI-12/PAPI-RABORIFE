@@ -1,6 +1,9 @@
 export interface GalleryImage {
   id: string;
   src: string;
+  /** Intrinsic pixel size — reserves the frame before the file loads (no CLS). */
+  width: number;
+  height: number;
   number: string;
   title: string;
   subtitle: string;
@@ -14,6 +17,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "01",
     src: "/images/01-the-outlaw.webp",
+    width: 1800,
+    height: 1008,
     number: "01",
     title: "The Outlaw",
     subtitle: "A throne reforged.",
@@ -24,6 +29,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "02",
     src: "/images/08-the-corral.webp",
+    width: 1800,
+    height: 1009,
     number: "02",
     title: "The Estate",
     subtitle: "A new frontier.",
@@ -34,6 +41,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "03",
     src: "/images/06-the-mountain-pass.webp",
+    width: 1500,
+    height: 1000,
     number: "03",
     title: "The Pass",
     subtitle: "Three riders cross the divide.",
@@ -44,6 +53,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "04",
     src: "/images/03-the-battlefield.webp",
+    width: 1800,
+    height: 1009,
     number: "04",
     title: "The Field",
     subtitle: "Battlefield to runway.",
@@ -54,6 +65,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "05",
     src: "/images/07-the-portrait.webp",
+    width: 1200,
+    height: 1696,
     number: "05",
     title: "The Portrait",
     subtitle: "A study in black.",
@@ -64,6 +77,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "06",
     src: "/images/10-the-storm.webp",
+    width: 1200,
+    height: 1696,
     number: "06",
     title: "The Storm",
     subtitle: "Charge through the rain.",
@@ -74,6 +89,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "07",
     src: "/images/05-the-zulu-plains.webp",
+    width: 1200,
+    height: 1800,
     number: "07",
     title: "The Plains",
     subtitle: "A crown reimagined.",
@@ -84,6 +101,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "08",
     src: "/images/02-the-ascent.webp",
+    width: 1500,
+    height: 1000,
     number: "08",
     title: "The Ascent",
     subtitle: "Sidesaddle to the summit.",
@@ -94,6 +113,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "09",
     src: "/images/04-the-bridle.webp",
+    width: 1500,
+    height: 1000,
     number: "09",
     title: "The Bridle",
     subtitle: "In the hand of couture.",
@@ -104,6 +125,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "10",
     src: "/images/09-the-dusk-ride.webp",
+    width: 1200,
+    height: 1696,
     number: "10",
     title: "The Dusk Ride",
     subtitle: "One rider, no witnesses.",
@@ -114,6 +137,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "11",
     src: "/images/11-the-throne.webp",
+    width: 1800,
+    height: 866,
     number: "11",
     title: "The Throne",
     subtitle: "Gold above the skyline.",
@@ -124,6 +149,8 @@ export const gallery: GalleryImage[] = [
   {
     id: "12",
     src: "/images/12-the-finale.webp",
+    width: 1200,
+    height: 1696,
     number: "12",
     title: "The Finale",
     subtitle: "The crew, one last time.",

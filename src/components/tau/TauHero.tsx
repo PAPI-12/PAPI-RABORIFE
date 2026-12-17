@@ -108,7 +108,7 @@ export default function Hero() {
                 Try Live Prototype
               </button>
               <a
-                href="#overview"
+                href="#tau-overview"
                 className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#1a4d2e] text-[#74c69d] border border-[#2d6a4f] font-semibold text-sm hover:bg-[#2d6a4f] transition-all group"
               >
                 View Case Study
@@ -124,7 +124,7 @@ export default function Hero() {
             <img loading="lazy" decoding="async"
               src="/images/tau-hero-phones.webp"
               alt="TAU FOODS mobile app screens"
-              className="w-full drop-shadow-2xl animate-tau-float rounded-2xl"
+              className="aspect-[1800/982] w-full drop-shadow-2xl animate-tau-float rounded-2xl"
             />
             {/* Floating price chip */}
             <div className="absolute -bottom-4 -left-4 px-4 py-2.5 rounded-2xl bg-[#162b1e] border border-[#2d6a4f] tau-card-glow">

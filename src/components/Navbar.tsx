@@ -1,14 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 
 import { useScrollLock } from '../hooks/useScrollLock';
+import { getSmoothScroller } from '../lib/smoothScroll';
 
 const Navbar: React.FC = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+  const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let ticking = false;
@@ -23,6 +25,29 @@ const Navbar: React.FC = () => {
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  /**
+   * Publish the navbar's LIVE height as `--nav-h`.
+   *
+   * The bar shrinks between its resting and scrolled states (and between
+   * breakpoints), so a hardcoded offset is always wrong somewhere. Every
+   * `scroll-margin-top` on the site and every sticky case-study sub-nav
+   * reads this variable, so anchor jumps land exactly under the bar that
+   * is actually on screen — never with a section title tucked behind it.
+   */
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const apply = () => root.style.setProperty('--nav-h', `${el.offsetHeight}px`);
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty('--nav-h');
+    };
   }, []);
 
   useEffect(() => { setIsMobileMenuOpen(false); }, [location]);
@@ -47,6 +72,9 @@ const Navbar: React.FC = () => {
     setIsMobileMenuOpen(false);
 
     const atHero = () => {
+      // Kill any in-flight glide first, so nothing can carry the old offset
+      // for a frame after the jump (see App.tsx's route reset).
+      getSmoothScroller()?.reset();
       window.scrollTo(0, 0);
       // Some browsers restore scroll asynchronously after a route swap.
       requestAnimationFrame(() => window.scrollTo(0, 0));
@@ -69,7 +97,7 @@ const Navbar: React.FC = () => {
   ];
   return (
     <>
-      <nav id="main-nav" className={`nav-drop fixed top-0 left-0 w-full z-[50] transition-all duration-300 ${isScrolled ? 'bg-[#000000]/95 backdrop-blur-md py-4' : 'bg-transparent py-6 md:py-8'}`}>
+      <nav ref={navRef} id="main-nav" className={`nav-drop fixed top-0 left-0 w-full z-[50] transition-[background-color,backdrop-filter,padding] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${isScrolled ? 'bg-[#000000]/95 backdrop-blur-md py-4' : 'bg-transparent py-6 md:py-8'}`}>
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-12 flex justify-between items-center">
           {/* Clicking the brand also re-arms the What I Do machine act — it is
               the explicit "play it again" affordance besides a page reload. */}
@@ -87,7 +115,7 @@ const Navbar: React.FC = () => {
           </Link>
           <div className="hidden md:flex items-center gap-8">
             {navLinks.map((link) => (
-              <Link key={link.path} to={link.path} className={`text-xs font-bold uppercase tracking-[0.2em] transition-colors ${location.pathname === link.path ? 'text-[#d7ff4f]' : 'text-[#8f8f88] hover:text-[#f5f3ee]'}`}>{link.label}</Link>
+              <Link key={link.path} to={link.path} className={`text-xs font-bold uppercase tracking-[0.2em] transition-colors duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${location.pathname === link.path ? 'text-[#d7ff4f]' : 'text-[#8f8f88] hover:text-[#f5f3ee]'}`}>{link.label}</Link>
             ))}
           </div>
           <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="md:hidden w-10 h-10 flex items-center justify-center text-[#f5f3ee] z-50" aria-label="Toggle menu">{isMobileMenuOpen ? <X size={24} /> : <Menu size={24} />}</button>
@@ -102,7 +130,7 @@ const Navbar: React.FC = () => {
       >
             <div className="flex flex-col gap-8">
               {navLinks.map((link, i) => (
-                <div key={link.path} className="mobile-menu-item" style={{ transitionDelay: `${0.08 + i * 0.06}s` }}>
+                <div key={link.path} className="mobile-menu-item" style={{ transitionDelay: `${0.06 + i * 0.06}s` }}>
                   <Link to={link.path} tabIndex={isMobileMenuOpen ? 0 : -1} className={`block text-4xl font-display ${location.pathname === link.path ? 'text-[#d7ff4f]' : 'text-[#f5f3ee]'}`}>{link.label}</Link>
                 </div>
               ))}

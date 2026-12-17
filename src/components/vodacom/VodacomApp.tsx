@@ -1,4 +1,5 @@
-import { useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
+import { useCasenavHeight } from "../../hooks/useCasenavHeight";
 import {
   TopHatIcon,
   ShoeIcon,
@@ -48,8 +49,10 @@ const AnnouncementBar = () => (
 
 const Nav = () => {
   const [open, setOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  useCasenavHeight(headerRef);
   return (
-    <header className="sticky top-[64px] md:top-[76px] z-30 bg-[#F4EBDC]/85 backdrop-blur border-b border-[#1B1210]/10">
+    <header ref={headerRef} className="sticky top-[var(--nav-h)] z-30 bg-[#F4EBDC]/85 backdrop-blur border-b border-[#1B1210]/10">
       <div className="max-w-[1400px] mx-auto flex items-center justify-between px-5 md:px-10 py-4">
         <a href="#vodacom-top" className="flex items-center gap-2">
           <span className="w-8 h-8 rounded-full bg-[#E60000] grid place-items-center">
@@ -326,7 +329,7 @@ const MagazineFeature = () => (
           <img loading="lazy" decoding="async"
             src="/images/monopoly-spread.webp"
             alt="Monopoly Magazine Print — Vodacom Ready Business double page spread"
-            className="w-full h-auto object-cover"
+            className="aspect-[1600/1067] w-full object-cover"
           />
           {/* corner tags */}
           <div className="absolute top-4 left-4 md:top-6 md:left-6 flex gap-2">
@@ -596,7 +599,7 @@ export default function App() {
   // animated `scrollTo(0, 0)` instead of jumping, and because the incoming
   // route is a Suspense fallback for a frame or two, the animation was
   // interrupted and left you part-way down a page you had just opened. It is
-  // gone; eased scrolling is the site's own useSmoothScroll, globally.
+  // gone; eased scrolling is the site's Lenis instance (App.tsx), globally.
 
   return (
     <div className="min-h-screen bg-[#F4EBDC] text-[#1B1210] font-sans">

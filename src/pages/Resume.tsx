@@ -119,7 +119,7 @@ const Resume: React.FC = () => {
                 <span className="w-8 h-[1px] bg-[#d7ff4f]" />
                 <p className="text-[10px] md:text-xs font-bold tracking-[0.3em] uppercase text-[#d7ff4f]">PHASE 01 — SUBJECT HISTORY</p>
               </div>
-              <motion.h2 initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.7 }} className="font-display text-[9vw] md:text-[3.6vw] leading-[0.92] text-[#f5f3ee]">
+              <motion.h2 initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.08 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="font-display text-[9vw] md:text-[3.6vw] leading-[0.92] text-[#f5f3ee]">
                 A SELECTIVELY SKILLED <span className="text-[#d7ff4f]">PRODUCT DESIGNER</span> & ART DIRECTOR.
               </motion.h2>
               <p className="mt-5 md:mt-6 text-sm md:text-base text-[#8f8f88] max-w-xl leading-relaxed">
@@ -134,7 +134,7 @@ const Resume: React.FC = () => {
               </div>
               <div className="border-t border-white/10">
                 {experience.map((job, i) => (
-                  <motion.div key={job.company} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.06 }} className="group grid grid-cols-1 md:grid-cols-[130px_1fr] gap-1 md:gap-8 py-6 md:py-8 border-b border-white/10">
+                  <motion.div key={job.company} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.08 }} transition={{ delay: i * 0.06, duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="group grid grid-cols-1 md:grid-cols-[130px_1fr] gap-1 md:gap-8 py-6 md:py-8 border-b border-white/10">
                     <span className="font-mono text-[10px] md:text-xs text-[#d7ff4f] uppercase tracking-[0.1em] md:pt-1">{job.range}</span>
                     <div>
                       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-2">
@@ -155,7 +155,7 @@ const Resume: React.FC = () => {
               </div>
               <div className="space-y-6 md:space-y-8">
                 {education.map((edu, i) => (
-                  <motion.div key={edu.level} initial={{ opacity: 0, x: -20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.08 }} className="border-b border-white/10 pb-6 md:pb-8">
+                  <motion.div key={edu.level} initial={{ opacity: 0, x: -20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true, amount: 0.08 }} transition={{ delay: i * 0.08, duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="border-b border-white/10 pb-6 md:pb-8">
                     <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-[#d7ff4f] mb-2 md:mb-3">{edu.level}</p>
                     <h3 className="font-display text-lg sm:text-2xl md:text-3xl leading-tight text-[#f5f3ee]">{edu.places.join(' / ')}</h3>
                   </motion.div>

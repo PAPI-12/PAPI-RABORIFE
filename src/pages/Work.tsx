@@ -135,29 +135,29 @@ const FeaturedProject: React.FC<{ project: Project; reverse?: boolean }> = ({ pr
     <motion.article
       initial={{ opacity: 0, y: 40 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      transition={{ duration: 0.7 }}
+      viewport={{ once: true, amount: 0.08 }}
+      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
       className="group relative grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-10 items-center"
     >
       <Wrapper
         {...linkProps}
         className={`col-span-1 lg:col-span-7 ${reverse ? 'lg:order-2' : ''} block relative aspect-[16/10] md:aspect-[16/9] overflow-hidden rounded-2xl md:rounded-[2.5rem]`}
       >
-        <img loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={posterFallback} src={project.image} alt={project.title} className="w-full h-full object-cover grayscale brightness-[0.5] group-hover:grayscale-0 group-hover:brightness-[0.65] group-hover:scale-[1.04] transition-all duration-[900ms]" />
+        <img loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={posterFallback} src={project.image} alt={project.title} className="w-full h-full object-cover grayscale brightness-[0.5] group-hover:grayscale-0 group-hover:brightness-[0.65] group-hover:scale-[1.04] transition-[filter,transform] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)]" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#000000]/80 via-transparent to-transparent" />
         <div className="absolute bottom-4 right-4 md:bottom-5 md:right-5 text-[9px] md:text-[10px] font-black tracking-[0.3em] text-white/50 uppercase">{project.year}</div>
       </Wrapper>
 
       <div className={`col-span-1 lg:col-span-5 ${reverse ? 'lg:order-1 lg:text-right' : ''}`}>
         <p className="hand-note text-[#d7ff4f] text-xl md:text-3xl mb-3 md:mb-4 rotate-[-4deg] inline-block">{project.subtitle}</p>
-        <h3 className="font-display text-[11vw] md:text-[5.5vw] leading-[0.88] text-[#f5f3ee] group-hover:text-[#d7c4aa] transition-colors">{project.title}</h3>
+        <h3 className="font-display text-[11vw] md:text-[5.5vw] leading-[0.88] text-[#f5f3ee] group-hover:text-[#d7c4aa] transition-colors duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)]">{project.title}</h3>
         <p className="mt-3 md:mt-4 text-[10px] md:text-sm font-bold uppercase tracking-[0.25em] text-[#8f8f88]">{project.category}</p>
         <div className={`mt-4 md:mt-6 flex flex-wrap gap-2 ${reverse ? 'lg:justify-end' : ''}`}>
           {project.tags.map((t) => (<span key={t} className="px-3 py-1 text-[9px] font-black uppercase tracking-[0.15em] border border-white/15 rounded-full text-[#d0d0c8]">{t}</span>))}
         </div>
         <Wrapper {...linkProps} className="inline-flex items-center gap-3 mt-6 md:mt-8 text-[10px] md:text-xs font-black uppercase tracking-[0.3em] text-[#d7ff4f] group/btn hover:text-white transition-colors">
           View Project
-          <span className="w-8 h-[1px] bg-[#d7ff4f] group-hover/btn:w-12 group-hover/btn:bg-white transition-all" />
+          <span className="w-12 h-[1px] origin-left scale-x-[0.667] bg-[#d7ff4f] group-hover/btn:scale-x-100 group-hover/btn:bg-white transition-[transform,background-color] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)]" />
         </Wrapper>
       </div>
     </motion.article>
@@ -171,7 +171,7 @@ const Work: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#000000] pt-24 md:pt-32 pb-20">
       <section className="px-4 sm:px-6 lg:px-12 xl:px-24 mb-14 md:mb-24">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-[1600px] mx-auto">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="max-w-[1600px] mx-auto">
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-6 md:gap-8 mb-8 md:mb-10">
             <div>
               <p className="text-[10px] md:text-xs font-bold tracking-[0.4em] uppercase mb-4 md:mb-6 text-[#8f8f88]">Archive / 2015–2024</p>
@@ -190,7 +190,7 @@ const Work: React.FC = () => {
               <button
                 key={f}
                 onClick={() => setActiveFilter(f)}
-                className={`px-3 md:px-4 py-2 text-[9px] md:text-xs font-black uppercase tracking-[0.2em] rounded-full transition-all duration-300 ${activeFilter === f ? 'bg-[#d7ff4f] text-[#000000]' : 'border border-white/10 text-[#8f8f88] hover:border-[#d7c4aa] hover:text-[#d7c4aa]'}`}
+                className={`px-3 md:px-4 py-2 text-[9px] md:text-xs font-black uppercase tracking-[0.2em] rounded-full transition-[background-color,border-color,color] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${activeFilter === f ? 'bg-[#d7ff4f] text-[#000000]' : 'border border-white/10 text-[#8f8f88] hover:border-[#d7c4aa] hover:text-[#d7c4aa]'}`}
               >
                 {f}
               </button>
@@ -225,7 +225,7 @@ const Work: React.FC = () => {
 
       <section className="px-4 sm:px-6 lg:px-12 xl:px-24 mt-20 md:mt-32">
         <div className="max-w-[1600px] mx-auto">
-          <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="border-t border-white/10 pt-14 md:pt-24 text-center">
+          <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.08 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="border-t border-white/10 pt-14 md:pt-24 text-center">
             <p className="hand-note text-[#d7c4aa] text-2xl md:text-4xl mb-5 md:mb-6 rotate-[-3deg]">have a project in mind?</p>
             <h2 className="font-display text-[13vw] md:text-[8vw] leading-[0.85] text-[#f5f3ee] mb-8 md:mb-10">LET'S BUILD<br /><span className="text-[#d7ff4f]">SOMETHING DOPE.</span></h2>
             <CTAButton to="/contact">Start a Project</CTAButton>
