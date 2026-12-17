@@ -15,127 +15,81 @@
    oblique — another "wrong font in Safari" trap. */
 
 /* Anton — /work/nandos display */
-@import '@fontsource/anton/latin-400.css';
-@import '@fontsource/anton/latin-ext-400.css';
+@import '@fontsource/anton/400.css';
 
 /* Archivo — /work/nandos body */
-@import '@fontsource/archivo/latin-400.css';
-@import '@fontsource/archivo/latin-500.css';
-@import '@fontsource/archivo/latin-600.css';
-@import '@fontsource/archivo/latin-700.css';
-@import '@fontsource/archivo/latin-800.css';
-@import '@fontsource/archivo/latin-900.css';
-@import '@fontsource/archivo/latin-ext-400.css';
-@import '@fontsource/archivo/latin-ext-500.css';
-@import '@fontsource/archivo/latin-ext-600.css';
-@import '@fontsource/archivo/latin-ext-700.css';
-@import '@fontsource/archivo/latin-ext-800.css';
-@import '@fontsource/archivo/latin-ext-900.css';
+@import '@fontsource/archivo/400.css';
+@import '@fontsource/archivo/500.css';
+@import '@fontsource/archivo/600.css';
+@import '@fontsource/archivo/700.css';
+@import '@fontsource/archivo/800.css';
+@import '@fontsource/archivo/900.css';
 
 /* Baloo 2 — /work/cornetto rounded */
-@import '@fontsource/baloo-2/latin-400.css';
-@import '@fontsource/baloo-2/latin-500.css';
-@import '@fontsource/baloo-2/latin-600.css';
-@import '@fontsource/baloo-2/latin-700.css';
-@import '@fontsource/baloo-2/latin-800.css';
-@import '@fontsource/baloo-2/latin-ext-400.css';
-@import '@fontsource/baloo-2/latin-ext-500.css';
-@import '@fontsource/baloo-2/latin-ext-600.css';
-@import '@fontsource/baloo-2/latin-ext-700.css';
-@import '@fontsource/baloo-2/latin-ext-800.css';
+@import '@fontsource/baloo-2/400.css';
+@import '@fontsource/baloo-2/500.css';
+@import '@fontsource/baloo-2/600.css';
+@import '@fontsource/baloo-2/700.css';
+@import '@fontsource/baloo-2/800.css';
 
 /* Bebas Neue — /work/louis-vuitton display */
-@import '@fontsource/bebas-neue/latin-400.css';
-@import '@fontsource/bebas-neue/latin-ext-400.css';
+@import '@fontsource/bebas-neue/400.css';
 
 /* Bodoni Moda — /work/audi serif display */
-@import '@fontsource/bodoni-moda/latin-400.css';
-@import '@fontsource/bodoni-moda/latin-500.css';
-@import '@fontsource/bodoni-moda/latin-700.css';
-@import '@fontsource/bodoni-moda/latin-900.css';
-@import '@fontsource/bodoni-moda/latin-ext-400.css';
-@import '@fontsource/bodoni-moda/latin-ext-500.css';
-@import '@fontsource/bodoni-moda/latin-ext-700.css';
-@import '@fontsource/bodoni-moda/latin-ext-900.css';
+@import '@fontsource/bodoni-moda/400.css';
+@import '@fontsource/bodoni-moda/500.css';
+@import '@fontsource/bodoni-moda/700.css';
+@import '@fontsource/bodoni-moda/900.css';
 
 /* Bowlby One SC — /work/cornetto display */
-@import '@fontsource/bowlby-one-sc/latin-400.css';
-@import '@fontsource/bowlby-one-sc/latin-ext-400.css';
+@import '@fontsource/bowlby-one-sc/400.css';
 
 /* Cormorant Garamond — /work/louis-vuitton serif (incl. italic) */
-@import '@fontsource/cormorant-garamond/latin-400.css';
-@import '@fontsource/cormorant-garamond/latin-500.css';
-@import '@fontsource/cormorant-garamond/latin-400-italic.css';
-@import '@fontsource/cormorant-garamond/latin-ext-400.css';
-@import '@fontsource/cormorant-garamond/latin-ext-500.css';
-@import '@fontsource/cormorant-garamond/latin-ext-400-italic.css';
+@import '@fontsource/cormorant-garamond/400.css';
+@import '@fontsource/cormorant-garamond/500.css';
+@import '@fontsource/cormorant-garamond/400-italic.css';
 
 /* DM Sans — /work/audi body */
-@import '@fontsource/dm-sans/latin-300.css';
-@import '@fontsource/dm-sans/latin-400.css';
-@import '@fontsource/dm-sans/latin-500.css';
-@import '@fontsource/dm-sans/latin-ext-300.css';
-@import '@fontsource/dm-sans/latin-ext-400.css';
-@import '@fontsource/dm-sans/latin-ext-500.css';
+@import '@fontsource/dm-sans/300.css';
+@import '@fontsource/dm-sans/400.css';
+@import '@fontsource/dm-sans/500.css';
 
 /* Fraunces — /work/vodacom serif */
-@import '@fontsource/fraunces/latin-400.css';
-@import '@fontsource/fraunces/latin-500.css';
-@import '@fontsource/fraunces/latin-700.css';
-@import '@fontsource/fraunces/latin-900.css';
-@import '@fontsource/fraunces/latin-ext-400.css';
-@import '@fontsource/fraunces/latin-ext-500.css';
-@import '@fontsource/fraunces/latin-ext-700.css';
-@import '@fontsource/fraunces/latin-ext-900.css';
+@import '@fontsource/fraunces/400.css';
+@import '@fontsource/fraunces/500.css';
+@import '@fontsource/fraunces/700.css';
+@import '@fontsource/fraunces/900.css';
 
 /* Instrument Serif — /work/sars + /work/joshua (regular AND italic;
    the pages set `italic` and previously had no italic face to use) */
-@import '@fontsource/instrument-serif/latin-400.css';
-@import '@fontsource/instrument-serif/latin-400-italic.css';
-@import '@fontsource/instrument-serif/latin-ext-400.css';
-@import '@fontsource/instrument-serif/latin-ext-400-italic.css';
+@import '@fontsource/instrument-serif/400.css';
+@import '@fontsource/instrument-serif/400-italic.css';
 
 /* Lora — /work/audi serif body (incl. italic) */
-@import '@fontsource/lora/latin-400.css';
-@import '@fontsource/lora/latin-500.css';
-@import '@fontsource/lora/latin-400-italic.css';
-@import '@fontsource/lora/latin-ext-400.css';
-@import '@fontsource/lora/latin-ext-500.css';
-@import '@fontsource/lora/latin-ext-400-italic.css';
+@import '@fontsource/lora/400.css';
+@import '@fontsource/lora/500.css';
+@import '@fontsource/lora/400-italic.css';
 
 /* Nunito Sans — /work/cornetto body */
-@import '@fontsource/nunito-sans/latin-400.css';
-@import '@fontsource/nunito-sans/latin-600.css';
-@import '@fontsource/nunito-sans/latin-700.css';
-@import '@fontsource/nunito-sans/latin-800.css';
-@import '@fontsource/nunito-sans/latin-900.css';
-@import '@fontsource/nunito-sans/latin-ext-400.css';
-@import '@fontsource/nunito-sans/latin-ext-600.css';
-@import '@fontsource/nunito-sans/latin-ext-700.css';
-@import '@fontsource/nunito-sans/latin-ext-800.css';
-@import '@fontsource/nunito-sans/latin-ext-900.css';
+@import '@fontsource/nunito-sans/400.css';
+@import '@fontsource/nunito-sans/600.css';
+@import '@fontsource/nunito-sans/700.css';
+@import '@fontsource/nunito-sans/800.css';
+@import '@fontsource/nunito-sans/900.css';
 
 /* Permanent Marker — /work/cornetto hand notes (latin only) */
-@import '@fontsource/permanent-marker/latin-400.css';
+@import '@fontsource/permanent-marker/400.css';
 
 /* Rubik Mono One — /work/vodacom monopoly board */
-@import '@fontsource/rubik-mono-one/latin-400.css';
-@import '@fontsource/rubik-mono-one/latin-ext-400.css';
+@import '@fontsource/rubik-mono-one/400.css';
 
 /* Space Grotesk — /work/vodacom display */
-@import '@fontsource/space-grotesk/latin-300.css';
-@import '@fontsource/space-grotesk/latin-400.css';
-@import '@fontsource/space-grotesk/latin-500.css';
-@import '@fontsource/space-grotesk/latin-600.css';
-@import '@fontsource/space-grotesk/latin-700.css';
-@import '@fontsource/space-grotesk/latin-ext-300.css';
-@import '@fontsource/space-grotesk/latin-ext-400.css';
-@import '@fontsource/space-grotesk/latin-ext-500.css';
-@import '@fontsource/space-grotesk/latin-ext-600.css';
-@import '@fontsource/space-grotesk/latin-ext-700.css';
+@import '@fontsource/space-grotesk/300.css';
+@import '@fontsource/space-grotesk/400.css';
+@import '@fontsource/space-grotesk/500.css';
+@import '@fontsource/space-grotesk/600.css';
+@import '@fontsource/space-grotesk/700.css';
 
 /* Space Mono — /work/nandos code */
-@import '@fontsource/space-mono/latin-400.css';
-@import '@fontsource/space-mono/latin-700.css';
-@import '@fontsource/space-mono/latin-ext-400.css';
-@import '@fontsource/space-mono/latin-ext-700.css';
+@import '@fontsource/space-mono/400.css';
+@import '@fontsource/space-mono/700.css';

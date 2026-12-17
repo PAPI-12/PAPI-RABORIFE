@@ -1,9 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useMouse } from '../context/MouseContext';
 
-const RING_STIFF = 420;
-const RING_DAMP = 32;
-const RING_MASS = 0.35;
+/* The lime circle's ring runs the SAME spring as the hero's orbiting label
+   (Hero.tsx frame loop: STIFF 300 / DAMP 30 / MASS 0.5). Both chase the
+   same mouse; when their springs differed (420/32/0.35 here vs 300/30/0.5
+   there) the circle led the orbit while moving and drifted out of it — the
+   two cursors visibly fighting each other over the hero. */
+const RING_STIFF = 300;
+const RING_DAMP = 30;
+const RING_MASS = 0.5;
 const DOT_STIFF = 1000;
 const DOT_DAMP = 50;
 const DOT_MASS = 0.1;
@@ -31,9 +36,20 @@ const CustomCursor: React.FC = () => {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    setEnabled(
-      window.matchMedia('(pointer: fine)').matches && window.matchMedia('(hover: hover)').matches,
-    );
+    // Re-evaluate on media changes, not once at mount: a page loaded while a
+    // query was false (hybrid laptops, docking, remote desktops) must gain
+    // the circle the moment the environment becomes eligible — otherwise the
+    // site cursor never appears at all.
+    const fine = window.matchMedia('(pointer: fine)');
+    const hover = window.matchMedia('(hover: hover)');
+    const evaluate = () => setEnabled(fine.matches && hover.matches);
+    evaluate();
+    fine.addEventListener('change', evaluate);
+    hover.addEventListener('change', evaluate);
+    return () => {
+      fine.removeEventListener('change', evaluate);
+      hover.removeEventListener('change', evaluate);
+    };
   }, []);
 
   useEffect(() => {

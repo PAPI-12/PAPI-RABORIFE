@@ -39,11 +39,15 @@ OUT = os.path.join(ROOT, 'public', 'images')
 ORIGINAL = os.path.join(OUT, 'hero-landscape-2560.webp')
 RAIN = os.path.join(SRC, 'rain-window-1904.webp')
 
-# The pane is generated at the 1920 tier — the droplets land at ~1:1 — and
-# downsampled for 1280. Wider screens upscale the 1920 pane in the browser;
-# the sharp photograph underneath still ships its native 2560 tier.
-TIERS = ((1920, 1353), (1280, 902))
-BUDGET = 200 * 1024  # every hero WebP stays under 200 KB
+# Three tiers, the top one native so Retina/4K screens never upscale the
+# glass: the 2559-wide plate (file named 2560, matching the photograph's
+# convention) carries the droplets at their true size, 1920/1280 are
+# downsampled from it. The fogged base is always the shipped photograph at
+# the tier's own resolution, so the pane and the picture under it share one
+# grade at every size.
+TIERS = ((2559, 1803, 2560), (1920, 1353, 1920), (1280, 902, 1280))
+BUDGET = 200 * 1024       # every hero WebP stays under 200 KB …
+BUDGET_TOP = 460 * 1024   # … except the native top tier, smoke's pane budget
 
 # ── The glass ──────────────────────────────────────────────────────────
 # Wet-glass softening of the photograph, in pixels at the 1920 tier.
@@ -164,14 +168,14 @@ def build_pane(original: np.ndarray, water: np.ndarray, w: int, h: int) -> np.nd
     return np.clip(glass + relief * WATER_GAIN, 0, 255)
 
 
-def encode(path: str, img: np.ndarray) -> int:
+def encode(path: str, img: np.ndarray, budget: int) -> int:
     im = img.astype(np.uint8)
     for q in range(84, 40, -2):
         ok, buf = cv2.imencode('.webp', im, [cv2.IMWRITE_WEBP_QUALITY, q])
-        if ok and len(buf) <= BUDGET:
+        if ok and len(buf) <= budget:
             buf.tofile(path)
             return q
-    sys.exit(f'{path}: cannot fit under {BUDGET} bytes')
+    sys.exit(f'{path}: cannot fit under {budget} bytes')
 
 
 def main() -> None:
@@ -181,10 +185,11 @@ def main() -> None:
         cv2.imwrite(os.path.join(SRC, 'debug-water.png'),
                     np.clip(128 + water * 1.2, 0, 255).astype(np.uint8))
 
-    for w, h in TIERS:
+    for w, h, name in TIERS:
         pane = build_pane(original, water, w, h)
-        path = os.path.join(OUT, f'hero-rain-pane-{w}.webp')
-        q = encode(path, pane)
+        path = os.path.join(OUT, f'hero-rain-pane-{name}.webp')
+        budget = BUDGET_TOP if name == 2560 else BUDGET
+        q = encode(path, pane, budget)
         print(f'{os.path.relpath(path, ROOT)}  {w}x{h}  q={q}  {os.path.getsize(path) / 1024:.1f} KB')
 
 

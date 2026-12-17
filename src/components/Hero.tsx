@@ -35,10 +35,12 @@ const coverOf = (img: HTMLImageElement, boxW: number, boxH: number): Cover | nul
 };
 
 /** The stud, in normalised photograph coordinates: the centre of his lobe.
-    Measured against the original 1920×1353 plate. The lobe is the fleshy
-    lower part of the ear — above the jaw, below the tragus. */
-const EAR_U = 740 / 1920;
-const EAR_V = 680 / 1353;
+    Measured against the shipped 1920×1353 plate — re-measured when the
+    hi-res plate replaced the original, which shifted the ear ~10 px left
+    and ~25 px up and left the cross hanging off the lobe. The lobe is the
+    fleshy lower part of the ear — above the jaw, below the tragus. */
+const EAR_U = 747 / 1920;
+const EAR_V = 653 / 1353;
 
 const RING_WORD = 'CULTURE LED CREATIVE';
 /**
@@ -712,11 +714,19 @@ const Hero: React.FC = () => {
     // The cursor left the browser window altogether (no pointermove ever
     // reports that): same squeegee-off-the-edge exit, instead of a ring
     // left hanging mid-hero.
+    //
+    // This must be `pointerleave` on the document ROOT. The previous
+    // `pointerout` + null-relatedTarget test also fired whenever the element
+    // under a stationary cursor was removed or rearranged — the split-flap
+    // intro, the physics letters shoving glyphs around — so the ring kept
+    // flying to the wall and teleporting back in the MIDDLE of the hero:
+    // the cursor bouncing all over instead of following the mouse.
+    // `pointerleave` on <html> fires only for a genuine window exit.
     const onWindowOut = (e: PointerEvent) => {
-      if (e.relatedTarget || e.pointerType === 'touch') return;
+      if (e.pointerType === 'touch') return;
       beginExit(e.clientX - boxLeft, e.clientY - boxTop);
     };
-    document.addEventListener('pointerout', onWindowOut, { passive: true });
+    document.documentElement.addEventListener('pointerleave', onWindowOut, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
 
     // Critically-damped-ish spring: fast enough to feel attached to the
@@ -805,7 +815,7 @@ const Hero: React.FC = () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('pointermove', onPointerMove);
-      document.removeEventListener('pointerout', onWindowOut);
+      document.documentElement.removeEventListener('pointerleave', onWindowOut);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('pageshow', onVisible);
       canvas.removeEventListener('contextrestored', onVisible);
@@ -862,7 +872,7 @@ const Hero: React.FC = () => {
             <img
               ref={paneImgRef}
               src="/images/hero-rain-pane-1920.webp"
-              srcSet="/images/hero-rain-pane-1280.webp 1280w, /images/hero-rain-pane-1920.webp 1920w"
+              srcSet="/images/hero-rain-pane-1280.webp 1280w, /images/hero-rain-pane-1920.webp 1920w, /images/hero-rain-pane-2560.webp 2559w"
               sizes="max(100vw, 142svh, 767px)"
               alt=""
               aria-hidden

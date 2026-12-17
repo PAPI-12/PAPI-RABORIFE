@@ -39,8 +39,13 @@ export const MouseProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia('(pointer: fine)').matches) return;
+    if (typeof window === 'undefined') return;
 
+    // Always listen — no one-shot `pointer: fine` gate. The listener only
+    // writes a ref (never re-renders), so it is free on every device, and a
+    // gate evaluated once at mount left `position` frozen at (0,0) for any
+    // visit whose media query read false at that instant: the site circle
+    // then parked in the corner and never followed the mouse.
     const handleMouseMove = (e: MouseEvent) => {
       position.current.x = e.clientX;
       position.current.y = e.clientY;

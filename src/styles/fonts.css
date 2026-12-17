@@ -1,51 +1,25 @@
-/* Core UI fonts — SELF-HOSTED (Inter, Caveat, JetBrains Mono).
-   ────────────────────────────────────────────────────────────────
-   These were previously loaded from fonts.googleapis.com through the
-   `media="print" onload="this.media='all'"` idiom. That trick is
-   JavaScript-dependent and unreliable in Safari/WebKit: if the onload
-   handler never flips the media (documented WebKit behaviour around
-   non-matching-media stylesheets — see WebKit bug 39455 — plus reports
-   of the event not firing for cached sheets on iOS), the sheet stays
-   print-only on screen and EVERY @font-face rule in it is dead. The
-   page then silently renders in the system stack — Safari's SF
-   Pro/Helvetica — while Chrome, where the handler does run, shows
-   Inter. "Different fonts in Safari, perfect in Chrome" is exactly
-   what that failure looks like.
+/* Core UI fonts, loaded eagerly with the first stylesheet.
+   Self-hosted via @fontsource — no third-party request at runtime.
 
-   Google's CSS is also User-Agent-tailored, so Safari and Chrome can
-   be handed different subsets than each other, and any content blocker
-   or network that refuses Google domains takes the whole type system
-   with it.
+   Each weight imports fontsource's *ranged* file (`400.css`), which declares
+   one @font-face per subset WITH its unicode-range — the same mechanism
+   Google Fonts uses, so the browser picks the right subset per character and
+   downloads only what the page needs.
 
-   So the fonts now ship from this origin: plain @font-face, no JS, no
-   third party, byte-identical files in every browser. Vite emits the
-   woff2 files into /assets (immutable cache) and `font-display: swap`
-   keeps first paint on the metric-similar system stack declared in
-   index.html until the real faces arrive.
+   Do NOT switch these back to `latin-<w>.css` + `latin-ext-<w>.css`: those
+   subset files carry NO unicode-range, so both faces claim every codepoint,
+   the later declaration wins, and basic Latin glyphs missing from the
+   latin-ext file fall back to system fonts — that is exactly how Safari
+   ended up rendering the wrong typeface. */
+@import '@fontsource/caveat/600.css';
+@import '@fontsource/caveat/700.css';
 
-   Weight/style coverage mirrors the old Google request exactly
-   (Inter 400–900, Caveat 600/700, JetBrains Mono 400/700), latin +
-   latin-ext, so no glyph that used to render in a webfont falls back. */
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
+@import '@fontsource/inter/800.css';
+@import '@fontsource/inter/900.css';
 
-@import '@fontsource/caveat/latin-600.css';
-@import '@fontsource/caveat/latin-700.css';
-@import '@fontsource/caveat/latin-ext-600.css';
-@import '@fontsource/caveat/latin-ext-700.css';
-
-@import '@fontsource/inter/latin-400.css';
-@import '@fontsource/inter/latin-500.css';
-@import '@fontsource/inter/latin-600.css';
-@import '@fontsource/inter/latin-700.css';
-@import '@fontsource/inter/latin-800.css';
-@import '@fontsource/inter/latin-900.css';
-@import '@fontsource/inter/latin-ext-400.css';
-@import '@fontsource/inter/latin-ext-500.css';
-@import '@fontsource/inter/latin-ext-600.css';
-@import '@fontsource/inter/latin-ext-700.css';
-@import '@fontsource/inter/latin-ext-800.css';
-@import '@fontsource/inter/latin-ext-900.css';
-
-@import '@fontsource/jetbrains-mono/latin-400.css';
-@import '@fontsource/jetbrains-mono/latin-700.css';
-@import '@fontsource/jetbrains-mono/latin-ext-400.css';
-@import '@fontsource/jetbrains-mono/latin-ext-700.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/700.css';
