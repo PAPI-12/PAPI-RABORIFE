@@ -37,28 +37,22 @@ The portrait master takes ~20 min on 2 CPUs; the strip ~7 min.
 
 ## 2. The steam pane — `build-rain-pane.py`
 
-The pane (`public/images/hero-rain-pane-{2560,1920,1280}.webp`) is generated, not
-painted or re-imagined: the original plate, softened under an even milky
-steam blanket — shadows lifted, contrast eased, highlights left where they
-are, a linear transfer calibrated against the chosen reference
-(`source/steam-blanket-reference.jpg`, the option picked from the generated
-previews) so the pane carries the photograph's own
-tonality the way fogged glass does — plus fine seeded condensation mist and
-the droplets and runnels lifted from a real rain-window photograph
-(`source/rain-window-1904.webp`).
-Only the water is taken from that source — its own subject, background and
-glass edges are masked out by fine-scale energy — so no borders and no
-second person come through with the rain. Because the pane is built on the
-original plate's geometry, the canvas draws it at the exact rectangle
-`object-fit: cover` gives the photograph, and the wipe reveals the face
-that was always underneath. The top tier (2559 px wide) ships natively so
-Retina/4K screens get the droplets at full resolution instead of an upscaled
-1920. Run it **after** the photograph so the pane is built on the same plate.
+The pane (`public/images/hero-rain-pane-{2560,1920,1280}.webp`) **is the
+picked glass**: `source/steam-blanket-reference.jpg` — the option chosen
+from the generated previews — cover-fitted to each tier of the original
+plate's geometry. No re-grade, no added texture, no approximation: the fog,
+mist, droplets and runnels are the picked image's own pixels, so the glass
+on screen is exactly the glass that was chosen. The source is 1904 px wide:
+the top tier re-samples it to 2559 (the same ceiling the rain-window water
+layer always had), the lower tiers are true downsamples. Because the pane
+is fitted to the plate's geometry, the canvas draws it at the exact
+rectangle `object-fit: cover` gives the photograph, and the wipe reveals
+the face that was always underneath. Run it **after** the photograph so
+the pane is built on the same plate.
 
 ```bash
 pip install numpy opencv-python-headless
 python3 tools/hero/build-rain-pane.py          # writes all three tiers
-HERO_DEBUG=1 python3 tools/hero/build-rain-pane.py   # + source/debug-water.png
 ```
 
 ## Budgets
