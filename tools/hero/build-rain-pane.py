@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """
-Build the hero's erasable rain pane from the ORIGINAL photograph.
+Build the hero's erasable steam pane from the ORIGINAL photograph.
 
     public/images/hero-rain-pane-1920.webp   (1920 x 1353)
     public/images/hero-rain-pane-1280.webp   (1280 x  902)
 
-The pane is the real portrait seen through a rained-on window: the original
-plate (`hero-landscape-2560.webp`), softened and darkened to graphite glass,
-with the droplets and runnels of a real rain-window photograph laid over it.
-Nothing else is painted. The pane shares the original plate's geometry, so
-when the canvas is wiped the sharp photograph underneath lines up with the
-droplet blur it replaces, pixel for pixel.
+The pane is the real portrait seen through steamed glass: the original
+plate (`hero-landscape-2560.webp`), softened under an even milky steam
+blanket — shadows lifted, contrast eased, highlights left where they are,
+calibrated against the chosen reference
+(tools/hero/source/steam-blanket-reference.jpg — the option picked from the
+generated previews) so the pane carries the photograph's own tonality the
+way fogged glass does
+— with fine condensation mist and the droplets and runnels of a real
+rain-window photograph laid over it. Nothing else is painted. The pane
+shares the original plate's geometry, so when the canvas is wiped the
+sharp photograph underneath lines up with the fogged blur it replaces,
+pixel for pixel.
 
 Source (tools/hero/source/rain-window-1904.webp): the rain photograph the
 water is lifted from. ONLY its water reaches the pane. Droplets and runnels
@@ -49,20 +55,28 @@ TIERS = ((2559, 1803, 2560), (1920, 1353, 1920), (1280, 902, 1280))
 BUDGET = 200 * 1024       # every hero WebP stays under 200 KB …
 BUDGET_TOP = 460 * 1024   # … except the native top tier, smoke's pane budget
 
-# ── The glass ──────────────────────────────────────────────────────────
-# Wet-glass softening of the photograph, in pixels at the 1920 tier.
+# ── The steam glass ────────────────────────────────────────────────────
+# Steam diffusion of the photograph, in pixels at the 1920 tier.
 BLUR_SIGMA = 8.0
-# The graphite pane the hero has always worn, lifted verbatim from the old
-# canvas gradient: a translucent sheet, NOT a blue tint — the photograph reads
-# through in its own colour, only softened and darkened — lit so the top-left
-# is the bright side of the glass and the lower right falls into shadow, plus
-# the grade that kept the cream type legible. Both run top-left → bottom-right.
-SHEET_RGB = ((78.0, 82.0, 88.0), (48.0, 52.0, 58.0), (22.0, 25.0, 29.0))
-SHEET_ALPHA = (0.46, 0.54, 0.62)
-GRADE_RGB = ((8.0, 11.0, 14.0), (7.0, 10.0, 13.0), (4.0, 6.0, 8.0))
-GRADE_ALPHA = (0.07, 0.17, 0.26)
-GRADE_MID = 0.55             # where the middle grade stop sits on the diagonal
-WATER_GAIN = 1.0             # relief strength relative to the rain photograph
+# The picked steam blanket, calibrated against glass-options/steam-blanket.jpg:
+# that reference shares the photograph's own histogram (mean 175 vs 167, p50
+# 204 vs 206) with the shadows lifted and the contrast eased — fog does not
+# darken the picture, it thins it. A linear transfer reproduces it: gain and
+# lift solve p10→64 and p50→204 of the reference, which lands p90 within a
+# handful of levels and the standard deviation almost exactly (57 vs 58).
+STEAM_GAIN = 0.86
+STEAM_LIFT = 27.0
+# A warm white veil, a touch stronger toward the top-left where steam catches
+# the light — the reference's highlights sit a few levels above a bare curve.
+STEAM_TINT_RGB = (238.0, 235.0, 230.0)
+STEAM_TINT_ALPHA = (0.10, 0.05)          # (top-left stop, bottom-right stop)
+# Fine condensation mist: seeded gaussian noise, blurred to a fine scale and
+# re-normalised, added as a luminance wobble so the blanket reads as texture
+# rather than a flat wash. Fixed seed — the build stays deterministic.
+MIST_AMPLITUDE = 5.5                     # ± luminance at the 1920 tier
+MIST_SIGMA = 1.6
+MIST_SEED = 20261217
+WATER_GAIN = 1.1             # relief strength relative to the rain photograph
 
 # ── Separating the water ───────────────────────────────────────────────
 MEDIAN = 45          # background estimate: a median wider than any bead
@@ -138,12 +152,18 @@ def diagonal(w: int, h: int) -> np.ndarray:
     return np.clip(t, 0, 1)[..., None]
 
 
-def ramp(t: np.ndarray, stops: tuple, mid: float) -> np.ndarray:
-    """Three-stop gradient (0, mid, 1) of scalars or RGB triples along t."""
-    a, b, c = (np.array(v, np.float32) for v in stops)
-    lo = a + (b - a) * np.clip(t / mid, 0, 1)
-    hi = b + (c - b) * np.clip((t - mid) / (1 - mid), 0, 1)
-    return np.where(t < mid, lo, hi)
+def steam_mist(w: int, h: int) -> np.ndarray:
+    """Fine condensation texture as a signed luminance wobble (H×W×1).
+
+    Seeded gaussian noise, blurred to a fine scale and re-normalised to one
+    standard deviation, so the amplitude is the wobble's true spread and the
+    build is bit-for-bit reproducible.
+    """
+    rng = np.random.default_rng(MIST_SEED)
+    n = rng.standard_normal((h, w)).astype(np.float32)
+    n = cv2.GaussianBlur(n, (0, 0), MIST_SIGMA)
+    n /= float(n.std()) + 1e-6
+    return (n * MIST_AMPLITUDE)[..., None]
 
 
 def build_pane(original: np.ndarray, water: np.ndarray, w: int, h: int) -> np.ndarray:
@@ -151,14 +171,16 @@ def build_pane(original: np.ndarray, water: np.ndarray, w: int, h: int) -> np.nd
     scale = w / 1920.0
     soft = cv2.GaussianBlur(photo, (0, 0), BLUR_SIGMA * scale)
 
-    # Graphite glass over the softened photograph: the sheet, then the grade.
+    # The steam blanket over the softened photograph: the calibrated
+    # transfer, then the warm veil along the diagonal the light falls on,
+    # then the fine mist that keeps the blanket from reading as a wash.
+    glass = soft * STEAM_GAIN + STEAM_LIFT
     t = diagonal(w, h)
-    sheet_rgb = ramp(t, SHEET_RGB, 0.45)[..., ::-1]          # BGR
-    sheet_a = ramp(t, SHEET_ALPHA, 0.45)
-    glass = soft * (1 - sheet_a) + sheet_rgb * sheet_a
-    grade_rgb = ramp(t, GRADE_RGB, GRADE_MID)[..., ::-1]
-    grade_a = ramp(t, GRADE_ALPHA, GRADE_MID)
-    glass = glass * (1 - grade_a) + grade_rgb * grade_a
+    tint = np.array(STEAM_TINT_RGB, np.float32)[::-1]         # BGR
+    a0, a1 = STEAM_TINT_ALPHA
+    veil = (a0 + (a1 - a0) * t).astype(np.float32)
+    glass = glass * (1 - veil) + tint * veil
+    glass = glass + steam_mist(w, h)
 
     # The water, cover-fitted to the same frame so the beads keep their
     # aspect and no edge of the layer is ever inside the pane.
