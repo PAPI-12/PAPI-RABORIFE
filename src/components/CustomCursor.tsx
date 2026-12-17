@@ -2,16 +2,26 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useMouse } from '../context/MouseContext';
 
 /* The lime circle's ring runs the SAME spring as the hero's orbiting label
-   (Hero.tsx frame loop: STIFF 300 / DAMP 30 / MASS 0.5). Both chase the
-   same mouse; when their springs differed (420/32/0.35 here vs 300/30/0.5
-   there) the circle led the orbit while moving and drifted out of it — the
-   two cursors visibly fighting each other over the hero. */
-const RING_STIFF = 300;
-const RING_DAMP = 30;
+   (Hero.tsx frame loop: STIFF 1800 / DAMP 60 / MASS 0.5 — critically damped,
+   ω = 60 rad/s). Both chase the same mouse with the same feed-forward, so
+   they move as one: a softer circle here led the orbit while moving and
+   drifted out of it, and the old shared softness trailed a fast cursor by
+   hundreds of pixels and whipped back — the ring "jumping around". */
+const RING_STIFF = 1800;
+const RING_DAMP = 60;
 const RING_MASS = 0.5;
-const DOT_STIFF = 1000;
-const DOT_DAMP = 50;
+/* The dot used to be 1000/50/0.1 — ζ = 2.5 at ω = 100 rad/s, whose explicit
+   Euler update DIVERGES at any real frame time (damping term (DAMP/MASS)·dt
+   = 8.4 ≫ 2): after every fast move the dot vibrated off across the screen.
+   This is ζ = 1 at ω ≈ 94 — the snap the old constants only nominally had —
+   and it is integrated with the same four substeps as the ring. */
+const DOT_STIFF = 880;
+const DOT_DAMP = 18.8;
 const DOT_MASS = 0.1;
+// The spring's own ramp lag, cancelled by aiming this far ahead of the
+// target (Hero.tsx uses DAMP/STIFF the same way).
+const RING_TAU = RING_DAMP / RING_STIFF;
+const DOT_TAU = DOT_DAMP / DOT_STIFF;
 
 /**
  * Custom cursor.
@@ -72,6 +82,11 @@ const CustomCursor: React.FC = () => {
     let idle = 0;
     let size = 24;
     let targetSize = 24;
+    // Previous target + smoothed target velocity for the feed-forward.
+    let ptX = position.current.x;
+    let ptY = position.current.y;
+    let mvx = 0;
+    let mvy = 0;
 
     const resolveSize = () =>
       hoverRef.current ? 60 : sizeRef.current === 'large' ? 56 : 24;
@@ -83,15 +98,39 @@ const CustomCursor: React.FC = () => {
       const tx = position.current.x;
       const ty = position.current.y;
 
-      rvx += ((-RING_STIFF * (rx - tx) - RING_DAMP * rvx) / RING_MASS) * dt;
-      rvy += ((-RING_STIFF * (ry - ty) - RING_DAMP * rvy) / RING_MASS) * dt;
-      rx += rvx * dt;
-      ry += rvy * dt;
+      // Target velocity from this frame's displacement (mousemove events
+      // update position.current between frames; the loop sleeps only when
+      // nothing has moved, so a wake never sees a phantom jump). Smoothed
+      // and clamped — the aim below rides this far ahead of the target so
+      // a fast sweep leaves the circle ON the cursor, not trailing it.
+      const rawVX = (tx - ptX) / dt;
+      const rawVY = (ty - ptY) / dt;
+      ptX = tx;
+      ptY = ty;
+      mvx += (Math.max(-5000, Math.min(5000, rawVX)) - mvx) * 0.35;
+      mvy += (Math.max(-5000, Math.min(5000, rawVY)) - mvy) * 0.35;
 
-      dvx += ((-DOT_STIFF * (dx - tx) - DOT_DAMP * dvx) / DOT_MASS) * dt;
-      dvy += ((-DOT_STIFF * (dy - ty) - DOT_DAMP * dvy) / DOT_MASS) * dt;
-      dx += dvx * dt;
-      dy += dvy * dt;
+      const aimRX = tx + Math.max(-120, Math.min(120, mvx * RING_TAU));
+      const aimRY = ty + Math.max(-120, Math.min(120, mvy * RING_TAU));
+      const aimDX = tx + Math.max(-60, Math.min(60, mvx * DOT_TAU));
+      const aimDY = ty + Math.max(-60, Math.min(60, mvy * DOT_TAU));
+
+      // Four substeps: with dt clamped to 32 ms a single explicit step puts
+      // the damping term (DAMP/MASS)·h over its stability bound and the
+      // springs vibrate apart (the old dot did exactly that — see the
+      // constants above). 32/4 = 8 ms keeps both comfortably inside.
+      const h = dt / 4;
+      for (let s = 0; s < 4; s++) {
+        rvx += ((-RING_STIFF * (rx - aimRX) - RING_DAMP * rvx) / RING_MASS) * h;
+        rvy += ((-RING_STIFF * (ry - aimRY) - RING_DAMP * rvy) / RING_MASS) * h;
+        rx += rvx * h;
+        ry += rvy * h;
+
+        dvx += ((-DOT_STIFF * (dx - aimDX) - DOT_DAMP * dvx) / DOT_MASS) * h;
+        dvy += ((-DOT_STIFF * (dy - aimDY) - DOT_DAMP * dvy) / DOT_MASS) * h;
+        dx += dvx * h;
+        dy += dvy * h;
+      }
 
       targetSize = resolveSize();
       size += (targetSize - size) * Math.min(1, dt * 14);
