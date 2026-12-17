@@ -64,7 +64,7 @@ export default function Insight() {
               alt="Diverse Gen Z friends representing Cornetto Culture"
               loading="lazy"
               decoding="async"
-              className="corn-outline-shadow relative w-full rounded-[2rem]"
+              className="corn-outline-shadow relative aspect-[3/2] w-full rounded-[2rem]"
             />
           </div>
         </div>

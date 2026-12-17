@@ -235,11 +235,11 @@ export default function Research() {
                       <span className="text-sm w-5">{e.mood}</span>
                       <div className="flex-1 h-1.5 bg-[#162b1e] rounded-full overflow-hidden">
                         <motion.div
-                          className="h-full bg-gradient-to-r from-[#2d6a4f] to-[#74c69d] rounded-full"
-                          initial={{ width: 0 }}
-                          whileInView={{ width: `${e.score}%` }}
-                          viewport={{ once: true }}
-                          transition={{ duration: 1, ease: 'easeOut' }}
+                          className="h-full w-full origin-left bg-gradient-to-r from-[#2d6a4f] to-[#74c69d] rounded-full"
+                          initial={{ scaleX: 0 }}
+                          whileInView={{ scaleX: e.score / 100 }}
+                          viewport={{ once: true, amount: 0.08 }}
+                          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
                         />
                       </div>
                       <p className="text-[10px] text-white/40 w-28 text-right">{e.feeling}</p>

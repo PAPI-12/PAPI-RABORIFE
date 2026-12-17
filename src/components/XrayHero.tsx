@@ -128,7 +128,7 @@ const XrayHero = forwardRef<XrayHeroHandle, XrayHeroProps>(function XrayHero(
         width={1280}
         height={720}
         aria-hidden
-        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${
+        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           phase === 'idle' || phase === 'launching' ? 'opacity-100' : 'opacity-0'
         } ${className}`}
       />
@@ -149,7 +149,7 @@ const XrayHero = forwardRef<XrayHeroHandle, XrayHeroProps>(function XrayHero(
           const el = e.currentTarget;
           if (el.duration > 0) setProgress(el.currentTime / el.duration);
         }}
-        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${
+        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           phase === 'playing' || phase === 'ended' ? 'opacity-100' : 'opacity-0'
         } ${className}`}
       >
@@ -164,7 +164,7 @@ const XrayHero = forwardRef<XrayHeroHandle, XrayHeroProps>(function XrayHero(
           type="button"
           onClick={engage}
           aria-pressed={phase === 'playing' || phase === 'ended'}
-          className="group inline-flex items-center gap-2.5 border border-[#d7ff4f]/45 bg-[#000]/55 px-3 py-2 font-mono text-[9px] md:text-[10px] font-bold tracking-[0.3em] uppercase text-[#d7ff4f] backdrop-blur-[2px] transition-colors duration-200 hover:border-[#d7ff4f] hover:bg-[#d7ff4f] hover:text-[#000000] focus-visible:outline-none focus-visible:border-[#d7ff4f] focus-visible:bg-[#d7ff4f] focus-visible:text-[#000000]"
+          className="group inline-flex items-center gap-2.5 border border-[#d7ff4f]/45 bg-[#000]/55 px-3 py-2 font-mono text-[9px] md:text-[10px] font-bold tracking-[0.3em] uppercase text-[#d7ff4f] backdrop-blur-[2px] transition-colors duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-[#d7ff4f] hover:bg-[#d7ff4f] hover:text-[#000000] focus-visible:outline-none focus-visible:border-[#d7ff4f] focus-visible:bg-[#d7ff4f] focus-visible:text-[#000000]"
         >
           <span
             aria-hidden
@@ -178,7 +178,7 @@ const XrayHero = forwardRef<XrayHeroHandle, XrayHeroProps>(function XrayHero(
         {/* Playback hairline — only while there is something to track. */}
         <div
           aria-hidden
-          className={`h-px w-[132px] bg-[#f5f3ee]/15 overflow-hidden transition-opacity duration-300 ${
+          className={`h-px w-[132px] bg-[#f5f3ee]/15 overflow-hidden transition-opacity duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
             phase === 'playing' || phase === 'ended' ? 'opacity-100' : 'opacity-0'
           }`}
         >

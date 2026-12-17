@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { useCasenavHeight } from '../../hooks/useCasenavHeight';
 
 const links = [
   { href: '#cornetto-insight', label: 'Insight' },
@@ -8,8 +9,10 @@ const links = [
 ];
 
 const CaseNav: React.FC = () => {
+  const navRef = useRef<HTMLDivElement>(null);
+  useCasenavHeight(navRef);
   return (
-    <div className="sticky top-[64px] md:top-[76px] z-30 border-y-[3px] border-cornetto-ink bg-cornetto-cream/95 backdrop-blur-md">
+    <div ref={navRef} className="sticky top-[var(--nav-h)] z-30 border-y-[3px] border-cornetto-ink bg-cornetto-cream/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1440px] items-center gap-2 overflow-x-auto px-5 py-3 md:px-8">
         {links.map((link) => (
           <a

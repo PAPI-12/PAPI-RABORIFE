@@ -116,7 +116,7 @@ export default function RoleModal({ isOpen, onClose }: Props) {
 
           <button
             onClick={onClose}
-            className="font-audi-sans w-full border border-[#f2e8dc]/15 py-4 text-xs uppercase tracking-widest text-[#f2e8dc]/40 transition-all duration-300 hover:border-[#f2e8dc]/40 hover:text-[#f2e8dc]"
+            className="font-audi-sans w-full border border-[#f2e8dc]/15 py-4 text-xs uppercase tracking-widest text-[#f2e8dc]/40 transition-[border-color,color] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-[#f2e8dc]/40 hover:text-[#f2e8dc]"
           >
             Back to the Collection
           </button>

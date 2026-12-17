@@ -20,7 +20,9 @@ export function useReveal() {
           }
         });
       },
-      { threshold: 0.12, rootMargin: "0px 0px -60px 0px" }
+      // 8% visible, once — the block is already easing into place before
+      // it reaches the middle of the viewport (matches Reveal.tsx).
+      { threshold: 0.08 }
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();

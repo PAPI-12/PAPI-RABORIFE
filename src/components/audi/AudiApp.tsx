@@ -181,11 +181,11 @@ function Tile({
         onError={ytPosterFallback}
       />
       {/* subtle darkening on hover */}
-      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/15 transition-colors duration-500 pointer-events-none" />
+      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/15 transition-colors duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] pointer-events-none" />
       {/* play icon for video */}
       {item.kind === "video" && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-          <div className="w-14 h-14 rounded-full bg-white/80 backdrop-blur-sm flex items-center justify-center group-hover:bg-white transition-colors duration-300">
+          <div className="w-14 h-14 rounded-full bg-white/80 backdrop-blur-sm flex items-center justify-center group-hover:bg-white transition-colors duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)]">
             <svg viewBox="0 0 24 24" className="w-5 h-5 fill-[#1a1410] ml-0.5">
               <path d="M8 5v14l11-7z"/>
             </svg>
@@ -232,7 +232,7 @@ export default function App() {
 
         <button
           onClick={() => setRoleOpen(true)}
-          className="font-audi-sans text-xs text-[#f2e8dc]/50 underline decoration-[#f2e8dc]/20 underline-offset-4 transition-all duration-300 hover:text-[#f2e8dc] hover:decoration-[#f2e8dc]/60"
+          className="font-audi-sans text-xs text-[#f2e8dc]/50 underline decoration-[#f2e8dc]/20 underline-offset-4 transition-[color,text-decoration-color] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] hover:text-[#f2e8dc] hover:decoration-[#f2e8dc]/60"
         >
           My Role as AI Creative
         </button>

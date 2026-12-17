@@ -79,7 +79,7 @@ export default function App() {
               backgroundPosition: `${mousePos.x}% ${mousePos.y}%`,
               backgroundSize: "125%",
             }}
-            className="bg-clip-text text-transparent uppercase text-[19vw] md:text-[11.5vw] tracking-[-0.02em] leading-[0.86] transition-[background-position] duration-700 ease-out"
+            className="bg-clip-text text-transparent uppercase text-[19vw] md:text-[11.5vw] tracking-[-0.02em] leading-[0.86] transition-[background-position] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
           >
             JOHANNESBURG
           </span>
@@ -106,7 +106,7 @@ export default function App() {
               <VideoPoster
                 id={JOSHUA_YT_ID}
                 alt="Joshua The I AM - OTR thumbnail"
-                className="absolute inset-0 h-full w-full object-cover scale-[1.02] group-hover:scale-100 transition-transform duration-[1.8s] ease-[cubic-bezier(0.16,1,0.3,1)]"
+                className="absolute inset-0 h-full w-full object-cover scale-[1.02] group-hover:scale-100 transition-transform duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
               />
               {/* warm overlay to match reference */}
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/20" />
@@ -119,12 +119,12 @@ export default function App() {
                 onClick={() => setIsPlaying(true)}
                 className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 group/play"
               >
-                <div className="relative flex h-[72px] w-[72px] md:h-[92px] md:w-[92px] items-center justify-center rounded-full bg-white text-black shadow-[0_0_0_1px_rgba(255,255,255,0.2),0_20px_40px_rgba(0,0,0,0.6)] transition-all duration-500 group-hover/play:scale-[1.05] group-hover/play:shadow-[0_0_0_12px_rgba(255,255,255,0.1),0_20px_60px_rgba(0,0,0,0.8)]">
+                <div className="relative flex h-[72px] w-[72px] md:h-[92px] md:w-[92px] items-center justify-center rounded-full bg-white text-black shadow-[0_0_0_1px_rgba(255,255,255,0.2),0_20px_40px_rgba(0,0,0,0.6)] transition-[transform,box-shadow] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/play:scale-[1.05] group-hover/play:shadow-[0_0_0_12px_rgba(255,255,255,0.1),0_20px_60px_rgba(0,0,0,0.8)]">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" className="translate-x-[2px]">
                     <path d="M8 5.14v14l11-7-11-7z" />
                   </svg>
                 </div>
-                <div className="mt-4 text-center font-mono text-[10px] tracking-[0.2em] uppercase text-white/80 opacity-0 translate-y-2 group-hover/play:opacity-100 group-hover/play:translate-y-0 transition-all duration-500">
+                <div className="mt-4 text-center font-mono text-[10px] tracking-[0.2em] uppercase text-white/80 opacity-0 translate-y-2 group-hover/play:opacity-100 group-hover/play:translate-y-0 transition-[opacity,transform] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)]">
                   Play Film — 3:42
                 </div>
               </button>
@@ -221,7 +221,7 @@ export default function App() {
 
         {/* Right meta */}
         <div className="col-span-12 md:col-span-5 md:border-l md:border-white/10 md:pl-[3vw]">
-          <div className="sticky top-[60px]">
+          <div className="sticky top-[var(--nav-h)]">
             <div className="rounded-[16px] bg-[#0F0F0F] border border-white/10 p-6 md:p-7">
               <div className="font-mono text-[10px] tracking-[0.25em] uppercase text-white/30 mb-6">Project Details</div>
 
@@ -306,7 +306,7 @@ export default function App() {
               </h4>
               <p className="mt-3 text-[13px] leading-[1.5] text-white/50 max-w-[30ch]">{card.desc}</p>
               <div className="mt-10 h-px w-full bg-white/10">
-                <div className="h-px w-[22%] bg-white/40 group-hover:w-[100%] transition-all duration-700" />
+                <div className="h-px w-full origin-left scale-x-[0.22] bg-white/40 group-hover:scale-x-100 transition-transform duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)]" />
               </div>
             </div>
           ))}
@@ -324,7 +324,7 @@ export default function App() {
               <span>© 2024 — All Rights Reserved</span>
               <span className="hidden md:inline h-3 w-px bg-white/10" />
               <span>Johannesburg — Available for global projects</span>
-              <a href="#" className="text-white/60 hover:text-white underline underline-offset-4">papir@film</a>
+              <a href="mailto:papiraborife@gmail.com" className="text-white/60 hover:text-white underline underline-offset-4">papir@film</a>
             </div>
           </div>
         </div>

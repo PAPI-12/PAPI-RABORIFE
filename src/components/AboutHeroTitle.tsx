@@ -72,7 +72,7 @@ const LEAD_FLAP = 'leading-[0.88] whitespace-nowrap';
 // lift-off, a slower creep, then the shoot. It has to be clear of the frame
 // before the film starts, so LAUNCH_MS in XrayHero is exactly this long.
 const LAUNCH = 'animate-[hero-launch_1700ms_linear_forwards]';
-const RETURN = 'animate-[hero-return_900ms_ease-out_forwards]';
+const RETURN = 'hero-return-anim';
 // The block has to finish coming down before the X's are allowed to flap, or
 // they flip in mid-air. Matches hero-return above.
 const RETURN_MS = 900;
@@ -163,21 +163,21 @@ const UpLock: React.FC<{ u: string; p: string; docked?: boolean; rocket?: boolea
         <span
           aria-hidden
           data-nose="true"
-          className={`${u} absolute -left-[0.035em] bottom-[0.78em] origin-bottom h-0 w-0 border-x-[0.11em] border-b-[0.2em] border-x-transparent border-b-current animate-[nose-pop_260ms_ease-out_180ms_both]`}
+          className={`${u} absolute -left-[0.035em] bottom-[0.78em] origin-bottom h-0 w-0 border-x-[0.11em] border-b-[0.2em] border-x-transparent border-b-current nose-pop-anim`}
         />
       )}
     </span>
     <span
       aria-hidden
       data-docked={docked ? 'true' : 'false'}
-      className={`relative ${p} -ml-[0.34em] transition-transform duration-[420ms] ease-out ${docked ? 'translate-x-0' : P_UNDOCKED}`}
+      className={`relative ${p} -ml-[0.34em] transition-transform duration-[500ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${docked ? 'translate-x-0' : P_UNDOCKED}`}
     >
       P
       {rocket && (
         <span
           aria-hidden
           data-nose="true"
-          className={`${p} absolute left-[0.30em] bottom-[0.78em] origin-bottom h-0 w-0 border-x-[0.11em] border-b-[0.2em] border-x-transparent border-b-current animate-[nose-pop_260ms_ease-out_180ms_both]`}
+          className={`${p} absolute left-[0.30em] bottom-[0.78em] origin-bottom h-0 w-0 border-x-[0.11em] border-b-[0.2em] border-x-transparent border-b-current nose-pop-anim`}
         />
       )}
     </span>

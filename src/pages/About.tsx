@@ -101,7 +101,7 @@ const About: React.FC = () => {
           <div
             ref={heroCopyRef}
             className={`h-full py-[8svh] max-w-[1600px] mx-auto will-change-[opacity,transform] ${
-              takeover ? 'pointer-events-none transition-opacity duration-500 ease-out' : ''
+              takeover ? 'pointer-events-none transition-opacity duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]' : ''
             }`}
           >
             {/* Six rows widening downward — THE, ARCHITECTURE, OF ART BUILT,
@@ -131,7 +131,7 @@ const About: React.FC = () => {
               { year: '2016–19', role: 'Junior Art Director, Digital Designer', company: 'FCB Joburg' },
               { year: '2015', role: 'Junior Graphic Designer', company: 'Umuzi Academy' },
             ].map((item, i) => (
-              <motion.div key={i} initial={{ opacity: 0, x: -20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.08 }} className="flex flex-col md:flex-row md:items-center gap-1 md:gap-8 pb-6 md:pb-8 border-b border-white/10">
+              <motion.div key={i} initial={{ opacity: 0, x: -20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true, amount: 0.08 }} transition={{ delay: i * 0.08, duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="flex flex-col md:flex-row md:items-center gap-1 md:gap-8 pb-6 md:pb-8 border-b border-white/10">
                 <span className="text-[#d7ff4f] font-bold text-xs md:text-base w-14 md:w-20">{item.year}</span>
                 <h3 className="text-base md:text-2xl font-display text-[#f5f3ee]">{item.role}</h3>
                 <span className="text-[#8f8f88] text-xs md:text-base md:ml-auto">{item.company}</span>
@@ -143,7 +143,7 @@ const About: React.FC = () => {
 
       <section className="px-4 sm:px-6 lg:px-12 xl:px-24 py-14 md:py-24 bg-[#000000]">
         <div className="max-w-[1600px] mx-auto text-center">
-          <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
+          <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.08 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}>
             <p className="hand-note text-[#d7c4aa] text-2xl md:text-4xl mb-5 md:mb-6">ready to collaborate?</p>
             <CTAButton to="/resume">VIEW RESUME</CTAButton>
           </motion.div>

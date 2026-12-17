@@ -13,13 +13,13 @@ export function Fade({
   y?: number;
 }) {
   const ref = useRef(null);
-  const inView = useInView(ref, { once: true, margin: '-60px' });
+  const inView = useInView(ref, { once: true, amount: 0.08 });
   return (
     <motion.div
       ref={ref}
       initial={{ opacity: 0, y }}
       animate={inView ? { opacity: 1, y: 0 } : {}}
-      transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1], delay }}
+      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1], delay }}
       className={className}
     >
       {children}
@@ -33,7 +33,7 @@ export function Counter({
   to: number; prefix?: string; suffix?: string; decimals?: number;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const inView = useInView(ref, { once: true, margin: '-40px' });
+  const inView = useInView(ref, { once: true, amount: 0.08 });
   const [val, setVal] = useState(0);
   useEffect(() => {
     if (!inView) return;

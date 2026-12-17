@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import VideoEmbed from "./VideoEmbed";
+import { useCasenavHeight } from "../hooks/useCasenavHeight";
 
 const SARS_YT_ID = "ARPCyulojp8";
 const youtubeWatchUrl = "https://youtu.be/ARPCyulojp8?si=S3nmuS-4MZ4S9Is8";
@@ -13,26 +14,45 @@ const details = [
 ];
 
 export default function App() {
-  const [scrollY, setScrollY] = useState(0);
+  const navRef = useRef<HTMLElement>(null);
+  const blobARef = useRef<HTMLDivElement>(null);
+  const blobBRef = useRef<HTMLDivElement>(null);
+  useCasenavHeight(navRef);
 
+  /**
+   * Parallax blobs: transforms are written straight to the compositor from
+   * a rAF-throttled passive listener. The old version called setState on
+   * every scroll event, re-rendering this whole page every frame — the
+   * stutter this section used to have while scrolling.
+   */
   useEffect(() => {
-    const onScroll = () => setScrollY(window.scrollY);
+    let raf = 0;
+    const apply = () => {
+      raf = 0;
+      const y = window.scrollY;
+      if (blobARef.current) blobARef.current.style.transform = `translate3d(0, ${y * 0.08}px, 0)`;
+      if (blobBRef.current) blobBRef.current.style.transform = `translate3d(0, ${y * -0.06}px, 0)`;
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(apply); };
+    apply();
     window.addEventListener("scroll", onScroll, { passive: true });
-    onScroll();
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, []);
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-[#030303] font-sans text-[#e7e3de]">
-      <nav className="sticky top-[64px] md:top-[76px] z-30 bg-[#030303]/90 backdrop-blur border-b border-white/10">
+      <nav ref={navRef} className="sticky top-[var(--nav-h)] z-30 bg-[#030303]/90 backdrop-blur border-b border-white/10">
         <div className="mx-auto flex max-w-[1800px] items-center justify-between px-5 py-4 text-white md:px-8 lg:px-10">
           <Link to="/work" className="text-sm font-black uppercase tracking-tight">
             ← Back to Work
           </Link>
           <div className="hidden items-center gap-8 text-xs font-bold uppercase tracking-[0.22em] md:flex">
-            <a className="transition hover:opacity-60" href="#sars-film">Film</a>
-            <a className="transition hover:opacity-60" href="#sars-brief">Brief</a>
-            <a className="transition hover:opacity-60" href="#sars-credits">Credits</a>
+            <a className="transition-opacity duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] hover:opacity-60" href="#sars-film">Film</a>
+            <a className="transition-opacity duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] hover:opacity-60" href="#sars-brief">Brief</a>
+            <a className="transition-opacity duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] hover:opacity-60" href="#sars-credits">Credits</a>
           </div>
           <a
             className="rounded-full border border-white/35 px-4 py-2 text-xs font-bold uppercase tracking-[0.16em] transition hover:bg-white hover:text-black"
@@ -49,11 +69,11 @@ export default function App() {
         <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-70">
           <div
             className="absolute -right-24 top-36 h-[30rem] w-[30rem] rounded-full bg-[#077469] blur-[120px]"
-            style={{ transform: `translate3d(0, ${scrollY * 0.08}px, 0)` }}
+            ref={blobARef}
           />
           <div
             className="absolute -left-20 top-[44rem] h-[24rem] w-[24rem] rounded-full bg-[#b4613b] blur-[110px]"
-            style={{ transform: `translate3d(0, ${scrollY * -0.06}px, 0)` }}
+            ref={blobBRef}
           />
         </div>
 
@@ -191,7 +211,7 @@ function MetaRow({ label, value }: { label: string; value: string }) {
 
 function Approach({ number, title, body }: { number: string; title: string; body: string }) {
   return (
-    <div className="border-t border-white/25 pt-6 transition duration-300 hover:-translate-y-1 hover:border-[#ffcc2c]">
+    <div className="border-t border-white/25 pt-6 transition-[transform,border-color] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 hover:border-[#ffcc2c]">
       <p className="text-xs font-black uppercase tracking-[0.25em] text-[#ffcc2c]">{number}</p>
       <h3 className="mt-8 text-[clamp(2.8rem,5vw,6rem)] font-black uppercase leading-[0.82] tracking-[-0.075em]">
         {title}

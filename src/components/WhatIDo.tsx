@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react';
+import { holdSmoothScroller, releaseSmoothScroller } from '../lib/smoothScroll';
 
 /**
  * Each skill is a spread in a book of the work — the picture is evidence of
@@ -385,6 +386,10 @@ const WhatIDo: React.FC<{
       lockArmed = true;
       lockY = window.scrollY;
       breakoutDelta = 0;
+      // Pause the inertial glide for the duration of the hold (it resets to
+      // the real position on stop/start), so Lenis and the lock below never
+      // write the scroll position in different directions.
+      holdSmoothScroller();
       window.addEventListener('scroll', holdScroll, { passive: true });
       window.addEventListener('wheel', holdScroll, { passive: false });
       window.addEventListener('touchmove', holdScroll, { passive: false });
@@ -398,6 +403,7 @@ const WhatIDo: React.FC<{
       window.removeEventListener('wheel', holdScroll);
       window.removeEventListener('touchmove', holdScroll);
       window.removeEventListener('keydown', holdKey);
+      releaseSmoothScroller();
     }
 
     /** Full reset — called when the section leaves the viewport either way. */
@@ -500,8 +506,8 @@ const WhatIDo: React.FC<{
         html.style.scrollBehavior = 'auto';
         window.scrollTo(0, target);
         html.style.scrollBehavior = prevBehavior;
-        // Let an in-flight eased wheel glide continue from the corrected
-        // offset instead of fighting it (see useSmoothScroll).
+        // Announce the correction so the inertial glide in App.tsx can
+        // re-sync to the corrected offset instead of fighting it.
         window.dispatchEvent(new CustomEvent('papi:scroll-shift', { detail: target - beforeScroll }));
       }
     };

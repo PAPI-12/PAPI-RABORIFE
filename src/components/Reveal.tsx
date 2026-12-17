@@ -24,7 +24,7 @@ const Reveal: React.FC<Props> = ({
   children,
   from = 'up',
   delay = 0,
-  duration = 0.7,
+  duration = 0.5,
   className = '',
   as: Tag = 'div',
 }) => {
@@ -45,7 +45,10 @@ const Reveal: React.FC<Props> = ({
         el.dataset.shown = 'true';
         io.disconnect();
       },
-      { rootMargin: '0px 0px -8% 0px', threshold: 0.05 },
+      // Fires as soon as 8% of the block has entered the viewport — early
+      // enough that the element is already easing into place before it
+      // reaches the middle of the screen — and then only once.
+      { threshold: 0.08 },
     );
     io.observe(el);
     return () => io.disconnect();

@@ -88,7 +88,7 @@ export default function Frames() {
                 <span className="font-nandos-display text-2xl text-white/30">{f.n}</span>
                 <span
                   aria-hidden
-                  className="text-4xl transition-transform duration-300 group-hover:-rotate-12 group-hover:scale-110"
+                  className="text-4xl transition-transform duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:-rotate-12 group-hover:scale-110"
                 >
                   {f.emoji}
                 </span>

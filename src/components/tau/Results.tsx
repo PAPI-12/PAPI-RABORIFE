@@ -1,7 +1,12 @@
 import { Fade, Tag, Counter } from './shared';
 import { TrendingUp, Users, Star, Wallet, ArrowUpRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { usePrototype } from './prototype/PrototypeContext';
 
 export default function Results() {
+  // The CTA banner is part of the product story: "Start Shopping" opens the
+  // live prototype instead of being a dead href="#".
+  const { launch } = usePrototype();
   return (
     <section id="tau-results" className="py-20 lg:py-28 bg-[#0a0a0a]">
       <div className="max-w-7xl mx-auto px-5 lg:px-8">
@@ -24,12 +29,12 @@ export default function Results() {
                 shop — from Soweto to Stellenbosch. Fresh, local, affordable.
               </p>
               <div className="flex flex-wrap gap-3">
-                <a href="#" className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#1a4d2e] text-[#74c69d] border border-[#2d6a4f] font-bold text-sm hover:bg-[#2d6a4f] transition-all">
+                <button type="button" onClick={launch} className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#1a4d2e] text-[#74c69d] border border-[#2d6a4f] font-bold text-sm hover:bg-[#2d6a4f] transition-all">
                   Start Shopping <ArrowUpRight className="w-4 h-4" />
-                </a>
-                <a href="#" className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-white/5 text-white/70 border border-[#243d2c] font-semibold text-sm hover:bg-white/10 transition-all">
+                </button>
+                <Link to="/contact" className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-white/5 text-white/70 border border-[#243d2c] font-semibold text-sm hover:bg-white/10 transition-all">
                   Partner with Tau Foods <ArrowUpRight className="w-4 h-4" />
-                </a>
+                </Link>
               </div>
             </div>
           </div>

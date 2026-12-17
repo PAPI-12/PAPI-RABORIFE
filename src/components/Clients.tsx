@@ -102,7 +102,7 @@ const Clients: React.FC = () => {
             key={brand.name}
             from={i % 2 === 0 ? 'left' : 'right'}
             delay={i * 0.08}
-            duration={1.1}
+            duration={0.5}
             className="relative w-full max-w-full text-center leading-none"
           >
             <h3
@@ -128,8 +128,8 @@ const Clients: React.FC = () => {
           <Reveal
             as="span"
             from="scale"
-            delay={0.35}
-            duration={0.9}
+            delay={0.16}
+            duration={0.5}
             className="relative block max-w-full z-30 pointer-events-none"
           >
             <span

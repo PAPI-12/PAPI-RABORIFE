@@ -11,6 +11,17 @@
   --color-cornetto-ink: #211434;
   --color-cornetto-blue: #6e51b0;
   --color-cornetto-red: #ee3d32;
+
+  /* ── One motion language for the whole site ───────────────────────────
+     Every `transition-*` utility without an explicit duration/timing now
+     resolves to the luxury design system: 250ms (the hover & UI
+     micro-interaction tier) on the single easing curve
+     `cubic-bezier(0.16, 1, 0.3, 1)`. Content reveals opt into the 500ms
+     tier with an explicit `duration-500`. Explicit `duration-*` /
+     `ease-*` utilities still override these defaults where a tier calls
+     for it. */
+  --default-transition-duration: 250ms;
+  --default-transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 :root {
@@ -25,6 +36,17 @@
   --text-cream: #d7c4aa;
   --text-lime: #d7ff4f;
   --line-soft: rgba(245, 243, 238, 0.1);
+
+  /* ── Motion & anchor geometry ────────────────────────────────────────
+     The luxury easing curve, referenced by every hand-written transition
+     below so CSS and utilities share one curve. */
+  --ease-luxury: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Live height of the fixed navbar (measured by Navbar.tsx), plus the
+     sticky case-study sub-nav height when one is mounted (measured by
+     hooks/useCasenavHeight). Every scroll-margin-top resolves from these,
+     so in-page links never park a section title behind a bar. */
+  --nav-h: 4.5rem;
+  --casenav-h: 0px;
 }
 
 @layer base {
@@ -44,9 +66,16 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
-  * { box-sizing: border-box; scroll-margin-top: 6rem; min-width: 0; }
+  /* Anchor targets clear the live navbar (+ case-study sub-nav when the
+     page has one) — values measured at runtime, so the title always lands
+     fully visible below both bars. */
+  * { box-sizing: border-box; scroll-margin-top: calc(var(--nav-h) + var(--casenav-h, 0px)); min-width: 0; }
   a { color: inherit; text-decoration: none; }
-  img { max-width: 100%; height: auto; display: block; }
+  /* Skeleton: a quiet placeholder tone behind every image, visible only
+     until the file decodes. Paired with aspect-ratio boxes on flow images,
+     so a slow connection shows a still panel instead of the page lurching
+     as each photo lands. */
+  img { max-width: 100%; height: auto; display: block; background-color: rgba(245, 243, 238, 0.05); }
   ::selection { background: rgba(215, 255, 79, 0.9); color: #11110f; }
 }
 
@@ -153,6 +182,11 @@
   to   { transform: scale(1);   opacity: 1; }
 }
 
+/* The title's closing return (500ms content-reveal tier) and the rocket
+   nose pop (250ms micro tier), both on the luxury curve. */
+.hero-return-anim { animation: hero-return 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.nose-pop-anim { animation: nose-pop 250ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both; }
+
 .hero-physics-letter {
   display: inline-block;
   pointer-events: none;
@@ -209,6 +243,16 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* ── Lenis (smooth inertial scrolling) ─────────────────────────────────
+   The instance is created and destroyed in App.tsx (lerp 0.08,
+   duration 1.2). Only the library's own class hooks live here — NOT its
+   full stylesheet: lenis.css ships `.lenis-smooth iframe { pointer-events:
+   none }`, which would blind every embedded video player on the site. */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
 /* One plate for every viewport, re-framed per shape. The rain pane shares
    this geometry: it is read off this element by the canvas, so the pane's
    object-cover crop can never diverge from the photograph's — the wipe's
@@ -247,7 +291,7 @@ html {
    the PAPI RABORIFE line above the headline. */
 .hero-earring {
   will-change: transform;
-  transition: opacity 240ms ease;
+  transition: opacity 250ms var(--ease-luxury);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d7ff4f' stroke-width='4.5' stroke-linecap='round'%3E%3Cpath d='M5 5 19 19M19 5 5 19'/%3E%3C/svg%3E");
   background-size: contain;
   background-repeat: no-repeat;
@@ -259,7 +303,7 @@ html {
    CULTURE LED CREATIVE no longer owns a lime rim, so the site's own lime
    cursor stays up over the hero and reads inside the orbiting label. */
 .custom-cursor {
-  transition: opacity 180ms ease;
+  transition: opacity 250ms var(--ease-luxury);
 }
 
 /* The code sits on pure black in BOTH sections. While the hand-off is live,
@@ -456,7 +500,7 @@ html {
   to   { opacity: 1; }
 }
 .page-enter {
-  animation: page-enter 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: page-enter 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
   .page-enter { animation: none; opacity: 1; }
@@ -467,7 +511,7 @@ html {
    each frame; this only establishes the compositor layer. */
 .hero-ring {
   will-change: transform, opacity;
-  transition: opacity 260ms ease;
+  transition: opacity 250ms var(--ease-luxury);
 }
 .hero-ring svg {
   overflow: visible;
@@ -525,19 +569,19 @@ html {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease, visibility 0s linear 0.42s;
+  transition: transform 500ms var(--ease-luxury), opacity 250ms var(--ease-luxury), visibility 0s linear 500ms;
 }
 .mobile-menu[data-open='true'] {
   transform: none;
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease, visibility 0s;
+  transition: transform 500ms var(--ease-luxury), opacity 250ms var(--ease-luxury), visibility 0s;
 }
 .mobile-menu-item {
   opacity: 0;
   transform: translate3d(20px, 0, 0);
-  transition: opacity 0.35s ease, transform 0.35s ease;
+  transition: opacity 250ms var(--ease-luxury), transform 250ms var(--ease-luxury);
 }
 .mobile-menu[data-open='true'] .mobile-menu-item {
   opacity: 1;
@@ -587,10 +631,13 @@ html {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
-.hero-rise { animation: hero-rise 0.8s ease-out both; }
-.hero-pop { animation: hero-pop 0.9s ease-out both; }
-.hero-pop-late { animation-delay: 0.3s; }
-.hero-fade { animation: hero-fade 0.6s ease-out 0.15s both; }
+/* One 500ms reveal on the luxury curve, staggered 80ms per line so the
+   lockup settles as a unit instead of trickling in: eyebrow → line 1 →
+   line 2 → line 3. */
+.hero-rise { animation: hero-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.hero-pop { animation: hero-pop 500ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both; }
+.hero-pop-late { animation-delay: 240ms; }
+.hero-fade { animation: hero-fade 500ms cubic-bezier(0.16, 1, 0.3, 1) 160ms both; }
 
 /* Idle handwriting sway, used by the studio signature / floating notes. */
 @keyframes sway {
@@ -662,8 +709,8 @@ button:focus-visible { outline: 2px solid var(--text-lime); outline-offset: 2px;
   clip-path: inset(50% 0 50% 0 round 1rem);
   opacity: 0;
   transition:
-    clip-path 760ms cubic-bezier(0.16, 0.84, 0.3, 1) var(--wk-delay, 0ms),
-    opacity 180ms linear var(--wk-delay, 0ms);
+    clip-path 500ms var(--ease-luxury) var(--wk-delay, 0ms),
+    opacity 500ms var(--ease-luxury) var(--wk-delay, 0ms);
 }
 .wk-card[data-open='1'] {
   clip-path: inset(0 0 0 0 round 1rem);
@@ -690,7 +737,7 @@ button:focus-visible { outline: 2px solid var(--text-lime); outline-offset: 2px;
   box-shadow: 0 0 18px rgba(215, 255, 79, 0.65);
 }
 .wk-card[data-open='1'] .wk-card-strike {
-  animation: wk-strike 760ms cubic-bezier(0.16, 0.84, 0.3, 1) var(--wk-delay, 0ms) both;
+  animation: wk-strike 500ms var(--ease-luxury) var(--wk-delay, 0ms) both;
 }
 @keyframes wk-strike {
   0% { opacity: 0; transform: scaleX(0.15); }
@@ -715,7 +762,7 @@ button:focus-visible { outline: 2px solid var(--text-lime); outline-offset: 2px;
   );
 }
 .wk-card[data-open='1'] .wk-card-scan {
-  animation: wk-scan 900ms cubic-bezier(0.33, 0, 0.2, 1) calc(var(--wk-delay, 0ms) + 120ms) both;
+  animation: wk-scan 500ms var(--ease-luxury) calc(var(--wk-delay, 0ms) + 80ms) both;
 }
 @keyframes wk-scan {
   0% { opacity: 0; transform: translateY(-100%); }

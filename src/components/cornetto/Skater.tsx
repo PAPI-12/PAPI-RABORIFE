@@ -63,7 +63,7 @@ export default function Skater() {
             alt="Cornetto Culture skater merchandise arranged on a neutral surface"
             loading="lazy"
             decoding="async"
-            className="w-full object-cover"
+            className="aspect-[3/2] w-full object-cover"
           />
         </div>
 
