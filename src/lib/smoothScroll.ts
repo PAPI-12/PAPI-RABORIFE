@@ -22,6 +22,9 @@ let holds = 0;
 
 export function setSmoothScroller(lenis: Lenis | null): void {
   instance = lenis;
+  // A hold can be taken before the scroller exists (the opening locks the
+  // page on first mount); it must apply to the instance that arrives late.
+  if (lenis && holds > 0) lenis.stop();
 }
 
 export function getSmoothScroller(): Lenis | null {

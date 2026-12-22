@@ -13,7 +13,7 @@ const projects = [
   { title: 'SARS', subtitle: 'ART DIRECTION', image: '/images/sars-cover.webp', link: '/work/sars' },
 ];
 
-const Home: React.FC = () => {
+const Home: React.FC<{ sealed?: boolean }> = ({ sealed }) => {
   const matrixHandoffRef = useRef<MatrixHandoff>({ source: null, active: false, revealed: false });
 
   return (
@@ -27,7 +27,7 @@ const Home: React.FC = () => {
           'radial-gradient(90% 60% at 85% -10%, rgba(215,255,79,0.16), transparent 55%), radial-gradient(70% 50% at -10% 30%, rgba(215,196,170,0.1), transparent 60%), radial-gradient(80% 60% at 50% 120%, rgba(245,243,238,0.06), transparent 62%)',
       }}
     >
-      <Hero />
+      <Hero sealed={sealed} />
 
       {/* About holds while What I Do — a full opaque page — scrolls over it. */}
       <div className="relative">

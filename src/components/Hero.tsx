@@ -85,7 +85,14 @@ const HeroLetters: React.FC<{ text: string }> = ({ text }) => (
   </>
 );
 
-const Hero: React.FC = () => {
+/**
+ * `sealed` — the CHOP opening is still playing over the page. The rain pane is
+ * painted and ready, but nothing may touch it: no cursor wipes, no ring, no
+ * physics, no headline intro. All of it starts when the homepage opens.
+ */
+const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
+  const sealedRef = useRef(sealed);
+  sealedRef.current = sealed;
   const heroRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<HTMLDivElement>(null);
   const ringSpinRef = useRef<SVGGElement>(null);
@@ -215,14 +222,15 @@ const Hero: React.FC = () => {
 
   // Physics starts only once the headline has finished settling, so the intro
   // is never fighting the solver for the same glyphs.
-  useHeroPhysics(heroRef, introComplete && interactive, { cursorRef, onBodyTrail: bodyTrailRef });
+  useHeroPhysics(heroRef, introComplete && interactive && !sealed, { cursorRef, onBodyTrail: bodyTrailRef });
 
   // Safety net: if the split-flap never reports completion (backgrounded tab,
   // throttled timers) hand control over anyway.
   useEffect(() => {
+    if (sealed) return;
     const t = window.setTimeout(() => setIntroComplete(true), 4200);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [sealed]);
 
   /**
    * The earring.
@@ -691,7 +699,7 @@ const Hero: React.FC = () => {
         }
         // RULE: scrolling down into the next section until the hero has
         // fully left the screen clears the rain for the rest of the visit.
-        if (!memory.cleared && boxH >= 8 && boxTop + boxH <= 0) finishWipe(false);
+        if (!memory.cleared && !sealedRef.current && boxH >= 8 && boxTop + boxH <= 0) finishWipe(false);
       });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -745,7 +753,7 @@ const Hero: React.FC = () => {
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
+      if (e.pointerType === 'touch' || sealedRef.current) return;
 
       // Smoothed cursor velocity from the real event stream (client space —
       // translation-invariant, so scrolling cannot poison it). The frame
@@ -880,7 +888,7 @@ const Hero: React.FC = () => {
       // first mouse move the ring sits at the centre as an invitation. What it
       // must NOT do is hang in the middle of the headline after you have moved
       // away; that reads as a stuck element, not a cursor.
-      const show = primed && (pointerSeen || !pointerEver);
+      const show = primed && !sealedRef.current && (pointerSeen || !pointerEver);
       if (show !== shown) {
         shown = show;
         ring.style.opacity = show ? '1' : '0';
@@ -1041,6 +1049,7 @@ const Hero: React.FC = () => {
               startDelay={815}
               step={163}
               interval={70}
+              inView={!sealed}
               onComplete={handleIntroComplete}
             />
           </h1>

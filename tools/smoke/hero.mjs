@@ -34,6 +34,9 @@ const code = (await build({
         mount: () => flushSync(() => root.render(
           <StrictMode><MemoryRouter><div className="mix-grain"><Hero /></div></MemoryRouter></StrictMode>
         )),
+        seal: (sealed: boolean) => flushSync(() => root.render(
+          <StrictMode><MemoryRouter><div className="mix-grain"><Hero sealed={sealed} /></div></MemoryRouter></StrictMode>
+        )),
         unmount: () => flushSync(() => root.unmount()),
       };
     `,
@@ -137,7 +140,17 @@ async function boot({ width = 1200, height = 800, dpr = 1, touch = false, reduce
     return ctx;
   };
   window.eval(code);
-  if (mount) { window.heroTest.mount(); await wait(40); }
+  if (mount) {
+    window.heroTest.mount();
+    await wait(40);
+    // React flushes the canvas effect on its own schedule; on a busy machine
+    // 40 ms is not enough. Wait for the pane itself wherever there is one.
+    for (let i = 0; i < 100; i++) {
+      const pane = doc.querySelector('canvas.hero-rain');
+      if (!pane || contexts.has(pane)) break;
+      await wait(20);
+    }
+  }
   const advance = (count = 30) => {
     for (let i = 0; i < count; i++) {
       now += 1000 / 60;
@@ -252,6 +265,28 @@ async function boot({ width = 1200, height = 800, dpr = 1, touch = false, reduce
   wiper.dispose();
   t.close();
   console.log('PASS  opaque wipe core, continuous fast strokes, cached brushes, unique coverage and zero work after clearing');
+}
+
+{
+  // The CHOP opening plays over the page: the glass is painted and waiting,
+  // and nothing the visitor does up there may mark it.
+  const t = await boot();
+  t.window.heroTest.seal(true);
+  t.imageLoaded();
+  t.advance();
+  const ctx = t.contexts.get(t.canvas());
+  assert.ok(ctx.photoDraws > 0, 'the sealed glass is already painted');
+  for (let x = 100; x < 1100; x += 100) t.pointer(x, 300);
+  assert.equal(ctx.erases, 0, 'moving the mouse during the opening never wipes the glass');
+  assert.equal(t.doc.querySelector('.hero-ring').style.opacity, '0', 'no eraser ring during the opening');
+  t.window.heroTest.seal(false);
+  t.advance();
+  assert.equal(ctx.erases, 0, 'opening the homepage does not itself wipe the glass');
+  t.pointer(300, 300);
+  t.pointer(700, 300);
+  assert.ok(ctx.erases > 0, 'the glass wipes normally once the homepage is open');
+  t.close();
+  console.log('PASS  the CHOP opening leaves the glass untouched until the homepage opens');
 }
 
 {
