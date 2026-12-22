@@ -229,7 +229,16 @@ export function useHeroPhysics(
     const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
     fonts?.ready.then(() => { if (running) measure(); }).catch(() => {});
 
+    let lastMeasureW = window.innerWidth;
+    let lastMeasureH = window.innerHeight;
     const scheduleMeasure = () => {
+      // Height-only deltas under 160px are a phone URL bar collapsing, not
+      // a resize: re-measuring every letter home mid-scroll is pure hitch.
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const meaningful = Math.abs(w - lastMeasureW) > 1 || Math.abs(h - lastMeasureH) > 160;
+      lastMeasureW = w; lastMeasureH = h;
+      if (!meaningful) return;
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         if (!running) return;
@@ -256,9 +265,8 @@ export function useHeroPhysics(
 
     const io = new IntersectionObserver(([entry]) => {
       onScreen = !!entry?.isIntersecting;
-      if (onScreen) syncBox();
+      if (onScreen) { syncBox(); scheduleFrame(); }
     }, { rootMargin: '120px' });
-    io.observe(hero);
 
     /** Sample the shared ring position and build this frame's sweep segment. */
     const sampleCursor = () => {
@@ -428,11 +436,11 @@ export function useHeroPhysics(
       }
     };
 
+    // Sleeps off-screen; IO / visibilitychange restart it (see Hero.tsx).
+    const scheduleFrame = () => { if (running && !raf) raf = requestAnimationFrame(frame); };
     const frame = (now: number) => {
-      if (!running) return;
-      raf = requestAnimationFrame(frame);
-
-      if (!onScreen || document.hidden) {
+      raf = 0;
+      if (!running || !onScreen || document.hidden) {
         lastFrame = 0;
         accumulator = 0;
         cursorLive = false;
@@ -457,9 +465,13 @@ export function useHeroPhysics(
       }
 
       render();
+      scheduleFrame();
     };
 
-    raf = requestAnimationFrame(frame);
+    const onVis = () => { if (!document.hidden) scheduleFrame(); };
+    document.addEventListener('visibilitychange', onVis);
+    io.observe(hero);
+    scheduleFrame();
 
     return () => {
       running = false;
@@ -468,6 +480,7 @@ export function useHeroPhysics(
       window.removeEventListener('resize', scheduleMeasure);
       window.removeEventListener('orientationchange', scheduleMeasure);
       window.removeEventListener('scroll', onScroll);
+      document.removeEventListener('visibilitychange', onVis);
       io.disconnect();
       bodies.forEach((b) => {
         b.el.style.transform = '';

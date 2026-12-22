@@ -62,6 +62,15 @@ const CustomCursor: React.FC = () => {
     };
   }, []);
 
+  // Hide the native arrow while the custom cursor owns the pointer
+  // (see the `html.papi-custom-cursor` rule in index.css).
+  useEffect(() => {
+    if (!enabled) return;
+    const root = document.documentElement;
+    root.classList.add('papi-custom-cursor');
+    return () => root.classList.remove('papi-custom-cursor');
+  }, [enabled]);
+
   useEffect(() => {
     if (!enabled) return;
 
@@ -81,6 +90,7 @@ const CustomCursor: React.FC = () => {
     let lastT = 0;
     let idle = 0;
     let size = 24;
+    let lastSizePx = -1;
     let targetSize = 24;
     // Previous target + smoothed target velocity for the feed-forward.
     let ptX = position.current.x;
@@ -107,13 +117,13 @@ const CustomCursor: React.FC = () => {
       const rawVY = (ty - ptY) / dt;
       ptX = tx;
       ptY = ty;
-      mvx += (Math.max(-5000, Math.min(5000, rawVX)) - mvx) * 0.35;
-      mvy += (Math.max(-5000, Math.min(5000, rawVY)) - mvy) * 0.35;
+      mvx += (Math.max(-2600, Math.min(2600, rawVX)) - mvx) * 0.25;
+      mvy += (Math.max(-2600, Math.min(2600, rawVY)) - mvy) * 0.25;
 
-      const aimRX = tx + Math.max(-120, Math.min(120, mvx * RING_TAU));
-      const aimRY = ty + Math.max(-120, Math.min(120, mvy * RING_TAU));
-      const aimDX = tx + Math.max(-60, Math.min(60, mvx * DOT_TAU));
-      const aimDY = ty + Math.max(-60, Math.min(60, mvy * DOT_TAU));
+      const aimRX = tx + Math.max(-56, Math.min(56, mvx * RING_TAU));
+      const aimRY = ty + Math.max(-56, Math.min(56, mvy * RING_TAU));
+      const aimDX = tx + Math.max(-28, Math.min(28, mvx * DOT_TAU));
+      const aimDY = ty + Math.max(-28, Math.min(28, mvy * DOT_TAU));
 
       // Four substeps: with dt clamped to 32 ms a single explicit step puts
       // the damping term (DAMP/MASS)·h over its stability bound and the
@@ -136,8 +146,12 @@ const CustomCursor: React.FC = () => {
       size += (targetSize - size) * Math.min(1, dt * 14);
 
       ring.style.transform = `translate3d(${rx - size / 2}px, ${ry - size / 2}px, 0)`;
-      ring.style.width = `${size}px`;
-      ring.style.height = `${size}px`;
+      const sizePx = Math.round(size);
+      if (sizePx !== lastSizePx) {
+        lastSizePx = sizePx;
+        ring.style.width = `${sizePx}px`;
+        ring.style.height = `${sizePx}px`;
+      }
       dot.style.transform = `translate3d(${dx - 3}px, ${dy - 3}px, 0)`;
       dot.style.opacity = sizeRef.current === 'large' ? '0' : '1';
 
@@ -159,7 +173,15 @@ const CustomCursor: React.FC = () => {
 
     const wake = () => {
       if (!raf) {
+        // Reset the velocity sampler at the CURRENT pointer: the loop may
+        // have slept for seconds, and ptX/mvx from before the sleep would
+        // otherwise read as one enormous velocity on the first frame —
+        // the aim lunged ±120px ahead and snapped back ("jump on pickup").
         lastT = 0;
+        ptX = position.current.x;
+        ptY = position.current.y;
+        mvx = 0;
+        mvy = 0;
         raf = requestAnimationFrame(step);
       }
     };
