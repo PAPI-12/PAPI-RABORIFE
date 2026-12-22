@@ -1,10 +1,11 @@
-import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, Link } from 'react-router-dom';
 import Lenis from 'lenis';
 import { MouseProvider } from './context/MouseContext';
 import { setSmoothScroller, getSmoothScroller } from './lib/smoothScroll';
 import Navbar from './components/Navbar';
 import CustomCursor from './components/CustomCursor';
+import ChopOpening from './components/ChopOpening';
 import Home from './pages/Home';
 import ErrorBoundary from './components/ErrorBoundary';
 
@@ -105,8 +106,9 @@ const routePrefetchers = [
   () => import('./pages/NotFound'),
 ];
 
-const useRoutePrefetch = () => {
+const useRoutePrefetch = (enabled: boolean) => {
   useEffect(() => {
+    if (!enabled) return;
     // Phones keep their bandwidth and first-scroll parse budget: chunks
     // still load on demand when a link is actually tapped. Slow/data-saver
     // connections on any device skip the speculative downloads too.
@@ -140,7 +142,7 @@ const useRoutePrefetch = () => {
       cancelled = true;
       window.clearTimeout(kick);
     };
-  }, []);
+  }, [enabled]);
 };
 
 /**
@@ -264,8 +266,20 @@ const AppContent: React.FC = () => {
     };
   }, []);
 
-  useRoutePrefetch();
   const location = useLocation();
+  /**
+   * The CHOP opening plays once per page load, and only for arrivals on the
+   * homepage: deep links go straight to their page, and coming back Home from
+   * inside the site never replays it. Reduced-motion visitors skip it.
+   */
+  const [opening, setOpening] = useState(
+    () => location.pathname === '/' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const handleOpened = useCallback(() => setOpening(false), []);
+  // Browser back/forward mid-opening: the homepage is gone, so is its door.
+  useEffect(() => { if (location.pathname !== '/') setOpening(false); }, [location.pathname]);
+
+  useRoutePrefetch(!opening);
   /**
    * The reveal belongs to the transition, not to arriving at the site. On a
    * cold load the hero runs its own intro, so replaying page-enter on top of
@@ -275,23 +289,24 @@ const AppContent: React.FC = () => {
   useEffect(() => { firstPaint.current = false; }, []);
 
   return (
-    <div className="relative min-h-screen bg-[#000000] mix-grain">
+    <div className="relative min-h-screen bg-[#000000] mix-grain" data-opening={opening || undefined}>
+      {opening && <ChopOpening onDone={handleOpened} />}
       <ScrollProgress />
       <CustomCursor />
-      <Navbar />
+      <div inert={opening}><Navbar /></div>
       {/* `relative` WITHOUT a z-index: page content must participate in the
           root stacking context so full-screen layers inside the route (Audi
           modals, LV lightbox, Tau prototype) can rise above the fixed navbar
           and grain instead of being trapped underneath them by this wrapper's
           old `z-10`. */}
-      <main className="relative">
+      <main className="relative" inert={opening}>
         <Suspense fallback={<PageFallback />}>
           {/* Keyed on the path so every arrival replays the reveal: the new
               page's typography rises through the contracting matrix panel
               rather than simply being there. */}
           <div key={location.pathname} className={firstPaint.current ? undefined : 'page-enter'}>
             <Routes location={location}>
-              <Route path="/" element={<Home />} />
+              <Route path="/" element={<Home sealed={opening} />} />
               <Route path="/work" element={<Work />} />
               <Route path="/about" element={<About />} />
               <Route path="/contact" element={<Contact />} />
