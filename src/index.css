@@ -54,6 +54,10 @@
     background: var(--bg-main);
     overflow-x: hidden;
     overflow-x: clip;
+    /* Anchor jumps and scrollIntoView land below the fixed bars via the
+       SCROLLER's padding, not a universal scroll-margin: a `*` rule made
+       every --nav-h write invalidate styles across the whole DOM. */
+    scroll-padding-top: calc(var(--nav-h) + var(--casenav-h, 0px));
   }
 
   body {
@@ -69,7 +73,7 @@
   /* Anchor targets clear the live navbar (+ case-study sub-nav when the
      page has one) — values measured at runtime, so the title always lands
      fully visible below both bars. */
-  * { box-sizing: border-box; scroll-margin-top: calc(var(--nav-h) + var(--casenav-h, 0px)); min-width: 0; }
+  * { box-sizing: border-box; min-width: 0; }
   a { color: inherit; text-decoration: none; }
   /* Skeleton: a quiet placeholder tone behind every image, visible only
      until the file decodes. Paired with aspect-ratio boxes on flow images,
@@ -100,8 +104,11 @@
    A section-absolute film (the old behaviour) made each section's own grain
    slide into view, which read as the whole site "jittering" while scrolling.
    One viewport-locked layer keeps the film still and continuous.
-   `screen` (not `overlay`) so the film stays visible on the site's pure
-   #000000 black — overlay blending vanishes on a black base. */
+   The noise is GREYSCALE and deliberately NOT blended: a blend mode on a
+   fixed full-viewport layer forces the browser to recomposite everything
+   beneath it on every scroll frame — the single biggest mobile jank
+   source on this page. Plain translucent grey speckle over pure black
+   reads the same at 3.5% opacity. */
 .mix-grain::before {
   /* Never lay film over the original hero photograph, including wiped areas.
      The rest of the page keeps its existing texture as the hero scrolls away. */
@@ -113,8 +120,7 @@
   z-index: 40;
   transform: translateZ(0);
   opacity: 0.035;
-  mix-blend-mode: screen;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-repeat: repeat;
   background-size: 180px 180px;
 }
@@ -123,9 +129,8 @@
   position: absolute;
   inset: 0;
   opacity: 0.045;
-  /* `screen` so the film reads on the pure #000000 black. */
-  mix-blend-mode: screen;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  /* greyscale, unblended — see .mix-grain::before for why */
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   background-repeat: repeat;
   background-size: 160px 160px;
 }

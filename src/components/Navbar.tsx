@@ -12,12 +12,19 @@ const Navbar: React.FC = () => {
   const navigate = useNavigate();
   const navRef = useRef<HTMLElement>(null);
 
+  const scrolledRef = useRef(false);
   useEffect(() => {
     let ticking = false;
     const handleScroll = () => {
       if (!ticking) {
         window.requestAnimationFrame(() => {
-          setIsScrolled(window.scrollY > 50);
+          const next = window.scrollY > 50;
+          // Only publish real changes: writing state on every scroll frame
+          // (even to the same value) schedules work against the scroll.
+          if (next !== scrolledRef.current) {
+            scrolledRef.current = next;
+            setIsScrolled(next);
+          }
           ticking = false;
         });
         ticking = true;
@@ -35,12 +42,19 @@ const Navbar: React.FC = () => {
    * `scroll-margin-top` on the site and every sticky case-study sub-nav
    * reads this variable, so anchor jumps land exactly under the bar that
    * is actually on screen — never with a section title tucked behind it.
+   *
+   * The bar is SOLID (#000 at 95%) with no backdrop-blur: a blurred fixed
+   * bar re-blurs every scrolled-under frame — invisible against this
+   * site's black anyway, and a steady mobile scroll tax.
    */
   useEffect(() => {
     const el = navRef.current;
     if (!el) return;
     const root = document.documentElement;
-    const apply = () => root.style.setProperty('--nav-h', `${el.offsetHeight}px`);
+    const apply = () => {
+      const v = `${el.offsetHeight}px`;
+      if (root.style.getPropertyValue('--nav-h') !== v) root.style.setProperty('--nav-h', v);
+    };
     apply();
     const ro = new ResizeObserver(apply);
     ro.observe(el);
@@ -97,7 +111,7 @@ const Navbar: React.FC = () => {
   ];
   return (
     <>
-      <nav ref={navRef} id="main-nav" className={`nav-drop fixed top-0 left-0 w-full z-[50] transition-[background-color,backdrop-filter,padding] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${isScrolled ? 'bg-[#000000]/95 backdrop-blur-md py-4' : 'bg-transparent py-6 md:py-8'}`}>
+      <nav ref={navRef} id="main-nav" className={`nav-drop fixed top-0 left-0 w-full z-[50] transition-[background-color,padding] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${isScrolled ? 'bg-[#000000]/95 py-4' : 'bg-transparent py-6 md:py-8'}`}>
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-12 flex justify-between items-center">
           {/* Clicking the brand also re-arms the What I Do machine act — it is
               the explicit "play it again" affordance besides a page reload. */}

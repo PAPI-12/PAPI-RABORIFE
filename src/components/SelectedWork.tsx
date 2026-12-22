@@ -123,15 +123,16 @@ const SelectedWork: React.FC<{
       // the incoming rain is immediately visible and equally dense on phones.
       ch = Math.min(root.clientHeight, window.innerHeight);
       if (cw < 8 || ch < 8) return;
-      // Retina rain quadruples the fill cost for no visible gain.
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      // Retina rain quadruples the fill cost for no visible gain; phones
+      // draw at 1x with sparser columns (see spacing below).
+      const dpr = Math.min(window.devicePixelRatio || 1, cw < 768 ? 1 : 1.5);
       canvas.width = Math.floor(cw * dpr);
       canvas.height = Math.floor(ch * dpr);
       canvas.style.width = `${cw}px`;
       canvas.style.height = `${ch}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const spacing = cw < 640 ? 26 : 34;
+      const spacing = cw < 768 ? 40 : 34;
       const count = Math.ceil(cw / spacing);
       cols = [];
       for (let i = 0; i < count; i++) {
@@ -162,8 +163,10 @@ const SelectedWork: React.FC<{
      * when the visitor pauses or reverses direction. The shared latch only
      * ends after What I Do leaves completely or its matrix phase is cleared.
      */
+    // IO-gated sleep: the loop lives only while this section is on screen.
+    const scheduleFrame = () => { if (!raf) raf = requestAnimationFrame(frame); };
     const frame = (now: number) => {
-      raf = requestAnimationFrame(frame);
+      raf = 0;
       if (!onScreen || document.hidden) {
         // Leaving view clears the scoped canvas so no stale code lingers in
         // the section's buffer (and the smoke test's dry-state can be relied
@@ -193,16 +196,18 @@ const SelectedWork: React.FC<{
       }
 
       // Once it has rained out there is nothing left to compute.
-      if (!ctx) return;
+      if (!ctx) { scheduleFrame(); return; }
       if (alpha <= 0.01) {
         if (drawn) { ctx.clearRect(0, 0, cw, ch); drawn = false; }
+        scheduleFrame();
         return;
       }
 
       // Half-cadence: falling code reads as continuous at ~30fps, at half
-      // the fillText budget.
-      tick ^= 1;
-      if (!tick) return;
+      // the fillText budget. Phones draw every third frame.
+      tick += 1;
+      const every = cw < 768 ? 3 : 2;
+      if (tick % every !== 1) { scheduleFrame(); return; }
       drawn = true;
 
       ctx.clearRect(0, 0, cw, ch);
@@ -210,7 +215,7 @@ const SelectedWork: React.FC<{
       ctx.textBaseline = 'top';
       for (let i = 0; i < cols.length; i++) {
         const col = cols[i];
-        col.y += col.speed * dt * 2;
+        col.y += col.speed * dt * every;
         if (col.y - col.len * ROW > ch) {
           col.y = -Math.random() * ch * 0.4;
           col.speed = 150 + Math.random() * 320;
@@ -226,6 +231,7 @@ const SelectedWork: React.FC<{
         }
       }
       ctx.globalAlpha = 1;
+      scheduleFrame();
     };
 
     const openCards = () => {
@@ -248,6 +254,7 @@ const SelectedWork: React.FC<{
         onScreen = !!entry?.isIntersecting;
         if (!onScreen) { lastT = 0; return; }
         setup();
+        scheduleFrame();
       },
       // Fires the moment the section's leading edge touches the viewport —
       // the exact instant What I Do's stage bottoms out and the code's
@@ -259,14 +266,26 @@ const SelectedWork: React.FC<{
     io.observe(root);
 
     let resizeTimer = 0;
+    let lastW = window.innerWidth;
+    let lastH = window.innerHeight;
     const onResize = () => {
+      // Ignore URL-bar height-only resizes (see WhatIDo): rebuilding the
+      // rain canvas mid-scroll is a visible hitch on phones.
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const meaningful = Math.abs(w - lastW) > 1 || Math.abs(h - lastH) > 160;
+      lastW = w; lastH = h;
+      if (!meaningful) return;
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(setup, 150);
     };
     window.addEventListener('resize', onResize, { passive: true });
 
+    const onVis = () => { if (!document.hidden) scheduleFrame(); };
+    document.addEventListener('visibilitychange', onVis);
+
     setup();
-    raf = requestAnimationFrame(frame);
+    scheduleFrame();
 
     return () => {
       cancelAnimationFrame(raf);
@@ -274,6 +293,7 @@ const SelectedWork: React.FC<{
       io.disconnect();
       window.clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, [projects, matrixHandoffRef]);
 

@@ -135,10 +135,15 @@ const Hero: React.FC = () => {
     const grain = hero?.closest<HTMLElement>('.mix-grain');
     if (!hero || !grain) return;
     let frame = 0;
+    let lastBottom = -1;
     const place = () => {
       frame = 0;
       const rect = hero.getBoundingClientRect();
-      const bottom = rect.top < window.innerHeight ? Math.max(0, Math.min(window.innerHeight, rect.bottom)) : 0;
+      const bottom = Math.round(rect.top < window.innerHeight ? Math.max(0, Math.min(window.innerHeight, rect.bottom)) : 0);
+      // The clip-path follows the scroll, but an UNCHANGED value must not
+      // rewrite the property: each write invalidates the grain layer.
+      if (bottom === lastBottom) return;
+      lastBottom = bottom;
       grain.style.setProperty('--hero-grain-inset', `${bottom}px`);
     };
     const queue = () => { if (!frame) frame = requestAnimationFrame(place); };
@@ -619,7 +624,16 @@ const Hero: React.FC = () => {
     plates.forEach((el) => el.addEventListener('load', onImgLoad));
 
     let resizeTimer = 0;
+    let rzW = window.innerWidth;
+    let rzH = window.innerHeight;
     const onResize = () => {
+      // Height-only deltas under 160px are a phone URL bar, not a resize:
+      // rebuilding the pane/box for them mid-scroll is pure hitch.
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const meaningful = Math.abs(w - rzW) > 1 || Math.abs(h - rzH) > 160;
+      rzW = w; rzH = h;
+      if (!meaningful) return;
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         primed = false;
@@ -688,6 +702,7 @@ const Hero: React.FC = () => {
      * memory — the visitor sees exactly what they left.
      */
     const onVisible = () => {
+      scheduleFrame();
       if (document.hidden || disposed || memory.cleared) return;
       paintPane();
     };
@@ -810,13 +825,14 @@ const Hero: React.FC = () => {
     // visibility so sections below the hero never pay for it.
     let heroVisible = true;
     const io = new IntersectionObserver(
-      ([entry]) => { heroVisible = !!entry?.isIntersecting; if (heroVisible) lastT = 0; },
+      ([entry]) => { heroVisible = !!entry?.isIntersecting; if (heroVisible) { lastT = 0; scheduleFrame(); } },
       { rootMargin: '10% 0px' },
     );
-    io.observe(hero);
 
+    // Sleeps when the hero is off screen; IO / visibilitychange restart it.
+    const scheduleFrame = () => { if (disposed || raf) return; raf = requestAnimationFrame(frame); };
     const frame = (now: number) => {
-      raf = requestAnimationFrame(frame);
+      raf = 0;
       if (!heroVisible || document.hidden) { lastT = 0; return; }
       const dt = lastT ? Math.min((now - lastT) / 1000, 0.032) : 1 / 60;
       lastT = now;
@@ -870,7 +886,7 @@ const Hero: React.FC = () => {
         ring.style.opacity = show ? '1' : '0';
       }
 
-      if (!show) return;
+      if (!show) { scheduleFrame(); return; }
 
       // Gentle continuous rotation of the label. Rotating the group (one
       // transform) instead of shifting text along the path keeps every frame
@@ -891,8 +907,10 @@ const Hero: React.FC = () => {
         const ey = Math.max(r, Math.min(boxH - r, ty));
         if (Math.hypot(cx - ex, cy - ey) < 1.5 || now - exitStarted > EXIT_MAX_MS) park();
       }
+      scheduleFrame();
     };
-    raf = requestAnimationFrame(frame);
+    io.observe(hero);
+    scheduleFrame();
 
     return () => {
       disposed = true;

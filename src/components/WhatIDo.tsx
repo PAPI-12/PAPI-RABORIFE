@@ -283,6 +283,8 @@ const WhatIDo: React.FC<{
 
     /** 0 = no rain, 1 = full rain. Read by the canvas loop. */
     let rainAlpha = 0;
+    /** Last clip-path written to the rain canvas — identical writes repaint. */
+    let lastRainClip = '';
     /** 0 = normal fall, 1 = Reloaded surge on the way out. */
     let rainBoost = 0;
     /** A remount after the transmission must not replay the one-shot rain. */
@@ -424,6 +426,7 @@ const WhatIDo: React.FC<{
       rainBoost = 0;
       publishHandoff(false);
       if (rainRef.current) rainRef.current.style.clipPath = 'inset(50% 0px 50% 0px)';
+      lastRainClip = 'inset(50% 0px 50% 0px)';
       resetAct();
     };
 
@@ -652,15 +655,18 @@ const WhatIDo: React.FC<{
 
       const rainEl = rainRef.current;
       if (rainEl) {
+        const applyClip = (v: string) => {
+          if (lastRainClip !== v) { lastRainClip = v; rainEl.style.clipPath = v; }
+        };
         if (opened <= 0) {
-          rainEl.style.clipPath = 'inset(50% 0px 50% 0px)';
+          applyClip('inset(50% 0px 50% 0px)');
         } else if (opened >= 0.999) {
-          rainEl.style.clipPath = 'none';
+          applyClip('none');
         } else {
           const halfStage = ch / 2;
           const half = LINE_PX / 2 + (halfStage - LINE_PX / 2) * opened;
           const inset = Math.max(0, halfStage - half);
-          rainEl.style.clipPath = `inset(${inset.toFixed(1)}px 0px ${inset.toFixed(1)}px 0px)`;
+          applyClip(`inset(${inset.toFixed(1)}px 0px ${inset.toFixed(1)}px 0px)`);
         }
       }
 
@@ -1013,8 +1019,9 @@ const WhatIDo: React.FC<{
       cw = stage.clientWidth;
       ch = stage.clientHeight;
       if (cw < 8 || ch < 8) return;
-      // Retina rain quadruples the pixel cost for no visible gain — cap it.
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      // Retina rain quadruples the pixel cost for no visible gain — cap it,
+      // and phones draw at 1x (the glyphs are soft by design).
+      dpr = Math.min(window.devicePixelRatio || 1, cw < 768 ? 1 : 1.5);
       canvas.width = Math.floor(cw * dpr);
       canvas.height = Math.floor(ch * dpr);
       canvas.style.width = `${cw}px`;
@@ -1022,7 +1029,7 @@ const WhatIDo: React.FC<{
       rctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       // Clean, sparser columns matching the site's calm grid discipline.
-      const spacing = 34;
+      const spacing = cw < 768 ? 44 : 34;
       const count = Math.ceil(cw / spacing);
       columns = [];
       for (let i = 0; i < count; i++) {
@@ -1046,10 +1053,13 @@ const WhatIDo: React.FC<{
     let rainDrawn = false;
     let rainTick = 0;
 
+    // The loop only lives while the section is on screen (IO below starts
+    // it, visibilitychange restarts it) — a perpetual rAF kept the main
+    // thread waking 60-120x/s for the whole page's lifetime.
+    const scheduleFrame = () => { if (running && !raf) raf = requestAnimationFrame(frame); };
     const frame = (now: number) => {
-      if (!running) return;
-      raf = requestAnimationFrame(frame);
-      if (!onScreen || document.hidden) { lastT = 0; return; }
+      raf = 0;
+      if (!running || !onScreen || document.hidden) { lastT = 0; return; }
 
       const dt = lastT ? Math.min((now - lastT) / 1000, 0.05) : 1 / 60;
       lastT = now;
@@ -1104,12 +1114,12 @@ const WhatIDo: React.FC<{
       // Rain — rendered on a half-cadence tick. Falling code is perceived as
       // continuous at ~30fps, and half the fillText work per second keeps the
       // pinned sequence smooth on modest hardware.
-      rainTick ^= 1;
+      rainTick += 1;
 
       if (rctx) {
         if (rainAlpha > 0.01 && stageVisible) {
           rainDrawn = true;
-          if (rainTick) {
+          if (rainTick % (cw < 768 ? 3 : 2) === 1) {
             const speedMul = 1 + rainBoost * 1.35;
             const alpha = Math.min(1, rainAlpha * (1 + rainBoost * 0.2));
             rctx.clearRect(0, 0, cw, ch);
@@ -1118,7 +1128,7 @@ const WhatIDo: React.FC<{
 
             for (let i = 0; i < columns.length; i++) {
               const col = columns[i];
-              col.y += col.speed * speedMul * dt * 2;
+              col.y += col.speed * speedMul * dt * (cw < 768 ? 3 : 2);
               if (col.y - col.len * ROW > ch) {
                 col.y = -Math.random() * ch * 0.5;
                 col.speed = 46 + Math.random() * 104;
@@ -1141,7 +1151,7 @@ const WhatIDo: React.FC<{
           rainDrawn = false;
         }
       }
-
+      scheduleFrame();
     };
 
     /* ── Wiring ─────────────────────────────────────────────────────── */
@@ -1232,6 +1242,7 @@ const WhatIDo: React.FC<{
           // pinned geometry no longer applies and must not be re-measured.
           if (!compact) { measure(); setupRain(); }
           lastProgress = -1;
+          scheduleFrame();
         }
         // Also handle a fast jump that skips the last visible frame. The
         // completed hand-off stays consumed when scrolling back or revisiting.
@@ -1242,7 +1253,16 @@ const WhatIDo: React.FC<{
     io.observe(root);
 
     let resizeTimer = 0;
+    let lastW = window.innerWidth;
+    let lastH = window.innerHeight;
     const onResize = () => {
+      // A phone's URL bar collapsing fires height-only resizes (<~120px):
+      // re-measuring would rewrite the pinned spacer height mid-scroll.
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const meaningful = Math.abs(w - lastW) > 1 || Math.abs(h - lastH) > 160;
+      lastW = w; lastH = h;
+      if (!meaningful) return;
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         if (!compact) { measure(); setupRain(); }
@@ -1251,7 +1271,9 @@ const WhatIDo: React.FC<{
     };
     window.addEventListener('resize', onResize, { passive: true });
 
-    raf = requestAnimationFrame(frame);
+    const onVis = () => { if (!document.hidden) scheduleFrame(); };
+    document.addEventListener('visibilitychange', onVis);
+    scheduleFrame();
 
     return () => {
       running = false;
@@ -1260,6 +1282,7 @@ const WhatIDo: React.FC<{
       clearHandoff();
       window.clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVis);
       io.disconnect();
     };
   }, [machineMode, SCREENS, matrixHandoffRef]);

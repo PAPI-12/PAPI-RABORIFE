@@ -107,6 +107,17 @@ const routePrefetchers = [
 
 const useRoutePrefetch = () => {
   useEffect(() => {
+    // Phones keep their bandwidth and first-scroll parse budget: chunks
+    // still load on demand when a link is actually tapped. Slow/data-saver
+    // connections on any device skip the speculative downloads too.
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (
+      window.matchMedia('(pointer: coarse)').matches ||
+      conn?.saveData ||
+      conn?.effectiveType === 'slow-2g' ||
+      conn?.effectiveType === '2g' ||
+      conn?.effectiveType === '3g'
+    ) return;
     let cancelled = false;
     let i = 0;
     type IdleWindow = Window & {
