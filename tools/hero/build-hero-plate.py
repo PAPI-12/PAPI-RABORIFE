@@ -7,6 +7,9 @@ Rebuild the hero photograph's tiers at true high resolution.
     public/images/hero-landscape-1920.webp   (1920 x 1353)
     public/images/hero-landscape-1280.webp   (1280 x  902)
 
+(Above this plate sits the 7680 tier — exactly 4x the 1920 tier, built
+separately by build-hero-7680.py; see tools/hero/README.md.)
+
 The landscape hero is the portrait (`public/images/Hero image.webp`) placed
 ~1.28× larger on a wider wall, with a strip of outpainted wall/shoulder on the
 right. The old tiers were made by upsampling that already-compressed portrait

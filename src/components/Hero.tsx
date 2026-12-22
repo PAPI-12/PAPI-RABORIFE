@@ -926,7 +926,7 @@ const Hero: React.FC = () => {
         <img
           ref={photoRef}
           src="/images/hero-landscape-1920.webp"
-          srcSet="/images/hero-landscape-1280.webp 1280w, /images/hero-landscape-1920.webp 1920w, /images/hero-landscape-2560.webp 2559w, /images/hero-landscape-3840.webp 3840w"
+          srcSet="/images/hero-landscape-1280.webp 1280w, /images/hero-landscape-1920.webp 1920w, /images/hero-landscape-2560.webp 2559w, /images/hero-landscape-3840.webp 3840w, /images/hero-landscape-7680.webp 7680w"
           sizes="max(100vw, 142svh, 767px)"
           alt="Papi Raborife"
           className="hero-photo absolute inset-0 h-full w-full object-cover"

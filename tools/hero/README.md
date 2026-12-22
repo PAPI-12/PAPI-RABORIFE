@@ -59,7 +59,8 @@ python3 tools/hero/build-rain-pane.py          # writes all three tiers
 
 `npm run smoke` checks every hero WebP's real width against its srcset
 descriptor, and checks sizes: photograph tiers < 720 KB (only Retina/4K
-screens fetch the 3840 tier), pane tiers < 460 KB.
+screens fetch the 3840 tier, and only displays needing > 3840 device pixels
+fetch the 7680 tier), pane tiers < 460 KB.
 
 The What I Do book's 2× plates are made the same way by
 `tools/wid/build-wid-plates.py` (fast `upscayl-lite-4x` model).

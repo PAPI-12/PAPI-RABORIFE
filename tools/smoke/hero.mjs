@@ -389,8 +389,9 @@ console.log('PASS  touch and reduced motion land on the clean original photograp
     for (const candidate of img.getAttribute('srcset').split(',')) {
       const [url, descriptor] = candidate.trim().split(/\s+/);
       const file = fs.readFileSync(new URL('../../public' + url, import.meta.url));
-      // Honest budgets for a true 4K plate: the photograph's 3840 tier is the
-      // heaviest file (only Retina/4K screens select it); panes stop at 2560.
+      // Honest budgets for a true 4K plate: the photograph's 7680 tier is the
+      // heaviest file (only displays needing >3840 device pixels select it);
+      // panes stop at 2560.
       const budget = /hero-rain-pane/.test(url) ? 460 : 720;
       assert.ok(file.byteLength < budget * 1024, `${url} stays below ${budget} KB`);
       // The existing lossy WebP's VP8 frame header stores its real width here.
