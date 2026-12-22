@@ -311,6 +311,17 @@ html.lenis body {
   transition: opacity 250ms var(--ease-luxury);
 }
 
+/* While the custom cursor is live the native arrow hides: showing both
+   made the ring read as lagging behind a second, real cursor. Text
+   fields keep their native I-beam; the dot still marks the position. */
+@media (pointer: fine) and (hover: hover) {
+  html.papi-custom-cursor * { cursor: none !important; }
+  html.papi-custom-cursor input,
+  html.papi-custom-cursor textarea,
+  html.papi-custom-cursor select,
+  html.papi-custom-cursor [contenteditable="true"] { cursor: auto !important; }
+}
+
 /* The code sits on pure black in BOTH sections. While the hand-off is live,
    suppress the screen-blended grain that would otherwise lift black to grey. */
 .matrix-rain { background: #000000; }

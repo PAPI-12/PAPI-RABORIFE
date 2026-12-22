@@ -754,8 +754,8 @@ const Hero: React.FC = () => {
         const dtm = Math.max((performance.now() - lastMoveT) / 1000, 0.004);
         const rawVX = (e.clientX - lastClientX) / dtm;
         const rawVY = (e.clientY - lastClientY) / dtm;
-        mVelX += (Math.max(-5000, Math.min(5000, rawVX)) - mVelX) * 0.35;
-        mVelY += (Math.max(-5000, Math.min(5000, rawVY)) - mVelY) * 0.35;
+        mVelX += (Math.max(-3200, Math.min(3200, rawVX)) - mVelX) * 0.28;
+        mVelY += (Math.max(-3200, Math.min(3200, rawVY)) - mVelY) * 0.28;
       }
       lastMoveT = performance.now();
       lastClientX = e.clientX;
@@ -843,10 +843,10 @@ const Hero: React.FC = () => {
       // snapping back. Velocity decays the instant the mouse stops, so the
       // aim falls back to the plain target with no visible overshoot.
       const TAU = DAMP / STIFF;
-      mVelX *= Math.exp(-dt * 25);
-      mVelY *= Math.exp(-dt * 25);
-      const aimX = tx + Math.max(-120, Math.min(120, mVelX * TAU));
-      const aimY = ty + Math.max(-120, Math.min(120, mVelY * TAU));
+      mVelX *= Math.exp(-dt * 32);
+      mVelY *= Math.exp(-dt * 32);
+      const aimX = tx + Math.max(-72, Math.min(72, mVelX * TAU));
+      const aimY = ty + Math.max(-72, Math.min(72, mVelY * TAU));
 
       // Four substeps keep the explicit integrator inside its stability
       // bound even on a dropped frame: the damping term needs
