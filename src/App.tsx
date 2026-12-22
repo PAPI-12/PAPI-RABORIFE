@@ -190,15 +190,21 @@ const AppContent: React.FC = () => {
    * headers and anchor jumps all keep working untouched; it only smooths
    * the wheel/trackpad gesture itself.
    *
-   *  - `lerp: 0.08` gives the weighted, gliding feel; `duration: 1.2` is
-   *    the ceiling for programmatic travels (route resets, anchor jumps).
+   *  - `lerp: 0.08` gives the weighted, gliding feel; programmatic
+   *    travels (anchor glides) run 1.5s on an expo-out curve — the same
+   *    settle the wheel glide lands with, slowed to the site's calm
+   *    tempo (the mont-fort register: long expo settles, one motion).
    *  - Reduced-motion visitors get native scrolling — no instance at all.
    *  - Destroyed on unmount: listeners, rAF loop and root classes go with it.
    */
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-    const lenis = new Lenis({ lerp: 0.08, duration: 1.2 });
+    const lenis = new Lenis({
+      lerp: 0.08,
+      duration: 1.5,
+      easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+    });
     setSmoothScroller(lenis);
 
     let rafId = requestAnimationFrame(function raf(time: number) {
@@ -218,20 +224,36 @@ const AppContent: React.FC = () => {
     };
 
     /**
-     * In-page anchors (#section): reset the glide BEFORE the browser's
-     * native jump runs, so a click during an active glide can't double-scroll
-     * (instant jump, then a lagging glide back over it). The jump itself
-     * stays native and honours every element's scroll-margin-top.
+     * In-page anchors (#section) GLIDE on the expo curve instead of
+     * teleporting (the old reset+native-jump read as a snap). The one
+     * exception is the home page itself: a glided journey there travels
+     * THROUGH the pinned What I Do sequence, which re-arms under it (the
+     * same hazard as the navbar wordmark) — home anchors keep the
+     * instant jump, and case-study anchors (the only ones that exist)
+     * glide. Offset comes from the live bar heights, exactly as
+     * scroll-padding-top positions native jumps.
      */
     const onAnchorClick = (e: MouseEvent) => {
       const anchor = (e.target as HTMLElement | null)?.closest?.('a[href]');
       if (!(anchor instanceof HTMLAnchorElement)) return;
       const url = new URL(anchor.href, window.location.href);
-      if (url.pathname === window.location.pathname && url.hash) lenis.reset();
+      if (url.pathname !== window.location.pathname || !url.hash) return;
+      if (window.location.pathname === '/') { lenis.reset(); return; }
+      let id = '';
+      try { id = decodeURIComponent(url.hash).slice(1); } catch { return; }
+      const target = id ? document.getElementById(id) : null;
+      if (!target) { lenis.reset(); return; }
+      const rootStyle = getComputedStyle(document.documentElement);
+      const offset = -((parseFloat(rootStyle.getPropertyValue('--nav-h')) || 0) +
+        (parseFloat(rootStyle.getPropertyValue('--casenav-h')) || 0));
+      e.preventDefault();
+      try { window.history.pushState(null, '', url.hash); } catch { /* hash is cosmetic here */ }
+      lenis.scrollTo(target, { offset, duration: 1.6 });
     };
 
     window.addEventListener('papi:scroll-shift', onScrollShift);
-    window.addEventListener('click', onAnchorClick, { capture: true, passive: true });
+    // Not passive: the glide path must preventDefault the native jump.
+    window.addEventListener('click', onAnchorClick, { capture: true });
 
     return () => {
       cancelAnimationFrame(rafId);

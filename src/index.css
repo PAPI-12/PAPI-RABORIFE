@@ -14,13 +14,15 @@
 
   /* ── One motion language for the whole site ───────────────────────────
      Every `transition-*` utility without an explicit duration/timing now
-     resolves to the luxury design system: 250ms (the hover & UI
+     resolves to the luxury design system, retimed to the slow, calm
+     register the whole site now speaks in (studied against mont-fort.com:
+     long expo-out settles, one motion at a time): 400ms (the hover & UI
      micro-interaction tier) on the single easing curve
-     `cubic-bezier(0.16, 1, 0.3, 1)`. Content reveals opt into the 500ms
-     tier with an explicit `duration-500`. Explicit `duration-*` /
-     `ease-*` utilities still override these defaults where a tier calls
+     `cubic-bezier(0.16, 1, 0.3, 1)`. CTAs opt into the 550-600ms tier,
+     content reveals into the ~1s tier (Reveal's default). Explicit
+     `duration-*` / `ease-*` utilities still override where a tier calls
      for it. */
-  --default-transition-duration: 250ms;
+  --default-transition-duration: 400ms;
   --default-transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -187,10 +189,10 @@
   to   { transform: scale(1);   opacity: 1; }
 }
 
-/* The title's closing return (500ms content-reveal tier) and the rocket
-   nose pop (250ms micro tier), both on the luxury curve. */
-.hero-return-anim { animation: hero-return 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-.nose-pop-anim { animation: nose-pop 250ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both; }
+/* The title's closing return (900ms content tier) and the rocket
+   nose pop (450ms micro tier), both on the luxury curve. */
+.hero-return-anim { animation: hero-return 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.nose-pop-anim { animation: nose-pop 450ms cubic-bezier(0.16, 1, 0.3, 1) 220ms both; }
 
 .hero-physics-letter {
   display: inline-block;
@@ -308,7 +310,7 @@ html.lenis body {
    CULTURE LED CREATIVE no longer owns a lime rim, so the site's own lime
    cursor stays up over the hero and reads inside the orbiting label. */
 .custom-cursor {
-  transition: opacity 250ms var(--ease-luxury);
+  transition: opacity 400ms var(--ease-luxury);
 }
 
 /* While the custom cursor is live the native arrow hides: showing both
@@ -516,7 +518,7 @@ html.lenis body {
   to   { opacity: 1; }
 }
 .page-enter {
-  animation: page-enter 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: page-enter 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
   .page-enter { animation: none; opacity: 1; }
@@ -527,7 +529,7 @@ html.lenis body {
    each frame; this only establishes the compositor layer. */
 .hero-ring {
   will-change: transform, opacity;
-  transition: opacity 250ms var(--ease-luxury);
+  transition: opacity 450ms var(--ease-luxury);
 }
 .hero-ring svg {
   overflow: visible;
@@ -577,7 +579,7 @@ html.lenis body {
   from { transform: translate3d(0, -100%, 0); }
   to   { transform: none; }
 }
-.nav-drop { animation: nav-drop 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.nav-drop { animation: nav-drop 0.8s cubic-bezier(0.16, 1, 0.3, 1) both; }
 
 /* Mobile menu stays mounted and slides on the compositor. */
 .mobile-menu {
@@ -585,19 +587,19 @@ html.lenis body {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: transform 500ms var(--ease-luxury), opacity 250ms var(--ease-luxury), visibility 0s linear 500ms;
+  transition: transform 650ms var(--ease-luxury), opacity 450ms var(--ease-luxury), visibility 0s linear 650ms;
 }
 .mobile-menu[data-open='true'] {
   transform: none;
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: transform 500ms var(--ease-luxury), opacity 250ms var(--ease-luxury), visibility 0s;
+  transition: transform 650ms var(--ease-luxury), opacity 450ms var(--ease-luxury), visibility 0s;
 }
 .mobile-menu-item {
   opacity: 0;
   transform: translate3d(20px, 0, 0);
-  transition: opacity 250ms var(--ease-luxury), transform 250ms var(--ease-luxury);
+  transition: opacity 450ms var(--ease-luxury), transform 450ms var(--ease-luxury);
 }
 .mobile-menu[data-open='true'] .mobile-menu-item {
   opacity: 1;
@@ -617,7 +619,7 @@ html.lenis body {
   transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity, transform;
 }
-.reveal-up    { transform: translate3d(0, 30px, 0); }
+.reveal-up    { transform: translate3d(0, 36px, 0); }
 .reveal-left  { transform: translate3d(-4rem, 0, 0); }
 .reveal-right { transform: translate3d(4rem, 0, 0); }
 .reveal-scale { transform: scale(0.86); }
@@ -647,13 +649,13 @@ html.lenis body {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
-/* One 500ms reveal on the luxury curve, staggered 80ms per line so the
+/* One 850ms reveal on the luxury curve, staggered 120ms per line so the
    lockup settles as a unit instead of trickling in: eyebrow → line 1 →
    line 2 → line 3. */
-.hero-rise { animation: hero-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-.hero-pop { animation: hero-pop 500ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both; }
-.hero-pop-late { animation-delay: 240ms; }
-.hero-fade { animation: hero-fade 500ms cubic-bezier(0.16, 1, 0.3, 1) 160ms both; }
+.hero-rise { animation: hero-rise 850ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.hero-pop { animation: hero-pop 850ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both; }
+.hero-pop-late { animation-delay: 300ms; }
+.hero-fade { animation: hero-fade 850ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both; }
 
 /* Idle handwriting sway, used by the studio signature / floating notes. */
 @keyframes sway {
@@ -725,8 +727,8 @@ button:focus-visible { outline: 2px solid var(--text-lime); outline-offset: 2px;
   clip-path: inset(50% 0 50% 0 round 1rem);
   opacity: 0;
   transition:
-    clip-path 500ms var(--ease-luxury) var(--wk-delay, 0ms),
-    opacity 500ms var(--ease-luxury) var(--wk-delay, 0ms);
+    clip-path 950ms var(--ease-luxury) var(--wk-delay, 0ms),
+    opacity 950ms var(--ease-luxury) var(--wk-delay, 0ms);
 }
 .wk-card[data-open='1'] {
   clip-path: inset(0 0 0 0 round 1rem);
@@ -753,7 +755,7 @@ button:focus-visible { outline: 2px solid var(--text-lime); outline-offset: 2px;
   box-shadow: 0 0 18px rgba(215, 255, 79, 0.65);
 }
 .wk-card[data-open='1'] .wk-card-strike {
-  animation: wk-strike 500ms var(--ease-luxury) var(--wk-delay, 0ms) both;
+  animation: wk-strike 950ms var(--ease-luxury) var(--wk-delay, 0ms) both;
 }
 @keyframes wk-strike {
   0% { opacity: 0; transform: scaleX(0.15); }
@@ -778,7 +780,7 @@ button:focus-visible { outline: 2px solid var(--text-lime); outline-offset: 2px;
   );
 }
 .wk-card[data-open='1'] .wk-card-scan {
-  animation: wk-scan 500ms var(--ease-luxury) calc(var(--wk-delay, 0ms) + 80ms) both;
+  animation: wk-scan 950ms var(--ease-luxury) calc(var(--wk-delay, 0ms) + 120ms) both;
 }
 @keyframes wk-scan {
   0% { opacity: 0; transform: translateY(-100%); }

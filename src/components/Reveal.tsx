@@ -24,7 +24,7 @@ const Reveal: React.FC<Props> = ({
   children,
   from = 'up',
   delay = 0,
-  duration = 0.5,
+  duration = 1,
   className = '',
   as: Tag = 'div',
 }) => {

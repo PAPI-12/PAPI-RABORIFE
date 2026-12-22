@@ -111,7 +111,7 @@ const Navbar: React.FC = () => {
   ];
   return (
     <>
-      <nav ref={navRef} id="main-nav" className={`nav-drop fixed top-0 left-0 w-full z-[50] transition-[background-color,padding] duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${isScrolled ? 'bg-[#000000]/95 py-4' : 'bg-transparent py-6 md:py-8'}`}>
+      <nav ref={navRef} id="main-nav" className={`nav-drop fixed top-0 left-0 w-full z-[50] transition-[background-color,padding] duration-[500ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${isScrolled ? 'bg-[#000000]/95 py-4' : 'bg-transparent py-6 md:py-8'}`}>
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-12 flex justify-between items-center">
           {/* Clicking the brand also re-arms the What I Do machine act — it is
               the explicit "play it again" affordance besides a page reload. */}
@@ -129,7 +129,7 @@ const Navbar: React.FC = () => {
           </Link>
           <div className="hidden md:flex items-center gap-8">
             {navLinks.map((link) => (
-              <Link key={link.path} to={link.path} className={`text-xs font-bold uppercase tracking-[0.2em] transition-colors duration-[250ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${location.pathname === link.path ? 'text-[#d7ff4f]' : 'text-[#8f8f88] hover:text-[#f5f3ee]'}`}>{link.label}</Link>
+              <Link key={link.path} to={link.path} className={`text-xs font-bold uppercase tracking-[0.2em] transition-colors duration-[500ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${location.pathname === link.path ? 'text-[#d7ff4f]' : 'text-[#8f8f88] hover:text-[#f5f3ee]'}`}>{link.label}</Link>
             ))}
           </div>
           <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="md:hidden w-10 h-10 flex items-center justify-center text-[#f5f3ee] z-50" aria-label="Toggle menu">{isMobileMenuOpen ? <X size={24} /> : <Menu size={24} />}</button>
