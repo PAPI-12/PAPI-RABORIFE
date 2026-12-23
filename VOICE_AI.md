@@ -14,8 +14,9 @@ You need a Hugging Face account that is over 30 days old with a verified email. 
 
 1. At huggingface.co/settings/tokens, create a token of type **Write**. It is only used to upload.
 2. In GitHub: this repository, Settings, Secrets and variables, Actions, **New repository secret**. Name `HF_TOKEN`, value the token. Never put it in a file or a chat.
-3. In GitHub: Actions, **AI counterpart**, open the latest run, **Re-run all jobs**. It tests the model, creates the Space `papi-ai-counterpart` on ZeroGPU, uploads `space/` and talks to the live result. The log ends with the Space's name.
-4. In Vercel: Settings, Environment Variables, add `VITE_COUNTERPART_SPACE` = `your-hf-username/papi-ai-counterpart` (Preview first, then Production). It is an address, not a secret. Redeploy.
+3. In GitHub: Actions, **AI counterpart**, open the latest run, hover over the **deploy** job and press its re-run button. It creates the Space `papi-ai-counterpart` on ZeroGPU, uploads `space/` and talks to the live result.
+
+The website already points at `Papi-12/papi-ai-counterpart` (in `src/components/counterpart/space.ts`). To use another Space, set `VITE_COUNTERPART_SPACE` to its `owner/name` in Vercel and redeploy.
 
 By hand instead of steps 1 to 3: create a Space on huggingface.co (Gradio, **ZeroGPU**, Public) and upload everything inside `space/`.
 

@@ -4,7 +4,7 @@
  * SPACE is public, not a secret: "owner/name", as in the Space's address.
  * VITE_COUNTERPART_SPACE overrides it, and may be a full URL for testing.
  */
-const SPACE = ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_COUNTERPART_SPACE ?? '').trim();
+const SPACE = ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_COUNTERPART_SPACE || 'Papi-12/papi-ai-counterpart').trim();
 
 export type Problem =
   | 'mic_denied' | 'mic_missing' | 'unsupported' | 'no_service'
