@@ -7,6 +7,7 @@ The checks catch the lies a small model is most likely to tell. Read the
 answers too: they are the real test.
 """
 
+import os
 import re
 import sys
 import time
@@ -34,9 +35,23 @@ TALKS = [
 ]
 
 
+def publish(lines: list[str]) -> None:
+    """Also show the talk on the GitHub run's own page, in pieces small enough for it."""
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    pieces = [""]
+    for line in lines:
+        if len(pieces[-1]) + len(line) > 3000:
+            pieces.append("")
+        pieces[-1] += line + "\n"
+    for piece in pieces[:10]:
+        print("::notice title=What it said::" + piece.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+
+
 def main(url: str) -> int:
     client = Client(url, verbose=False)
     failed = 0
+    said: list[str] = []
     for questions, must, mustnt in TALKS:
         turns: list[dict] = []
         for question in questions:
@@ -46,10 +61,13 @@ def main(url: str) -> int:
                 first = first or time.time() - began
                 parts += 1
             turns.append({"who": "ai", "text": answer})
+            said.append(f"Q  {question}\nA  {answer}  [{time.time() - began:.0f}s]")
             print(f"\nQ  {question}\nA  {answer}\n   first words {first or 0:.1f}s, all {time.time() - began:.1f}s, {parts} steps, {len(answer.split())} words")
         passed = bool(answer) and (not must or re.search(must, answer, re.I)) and not (mustnt and re.search(mustnt, answer, re.M))
         failed += not passed
+        said.append("PASS" if passed else "FAIL")
         print("   PASS" if passed else "   FAIL", flush=True)
+    publish(said)
     print(f"\nFAILED {failed} of {len(TALKS)}")
     return failed
 
