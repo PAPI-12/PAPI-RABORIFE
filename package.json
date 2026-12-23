@@ -10,9 +10,10 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "typecheck": "tsc --noEmit",
-    "smoke": "esbuild tools/smoke/entry.tsx --bundle --format=iife --jsx=automatic --loader:.css=empty --define:process.env.NODE_ENV='\"production\"' --outfile=tools/smoke/bundle.js --log-level=error && node tools/smoke/routes.mjs && node tools/smoke/run.mjs && node tools/smoke/video.mjs && node tools/smoke/regressions.mjs && node tools/smoke/matrix.mjs && node tools/smoke/hero.mjs && node tools/smoke/about-title.mjs && node tools/smoke/counterpart-api.mjs"
+    "smoke": "esbuild tools/smoke/entry.tsx --bundle --format=iife --jsx=automatic --loader:.css=empty --define:process.env.NODE_ENV='\"production\"' --outfile=tools/smoke/bundle.js --log-level=error && node tools/smoke/routes.mjs && node tools/smoke/run.mjs && node tools/smoke/video.mjs && node tools/smoke/regressions.mjs && node tools/smoke/matrix.mjs && node tools/smoke/hero.mjs && node tools/smoke/about-title.mjs && node tools/smoke/counterpart.mjs"
   },
   "dependencies": {
+    "@gradio/client": "^2.9.0",
     "clsx": "2.1.1",
     "framer-motion": "^12.42.2",
     "lenis": "^1.3.31",

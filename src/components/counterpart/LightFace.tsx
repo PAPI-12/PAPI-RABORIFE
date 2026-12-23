@@ -17,7 +17,6 @@ import { gather, program, STRIDE } from '../lightCloud';
 
 const STILL = '/images/ai-face-light.webp';
 const DUST = 420;
-const SAMPLES = 2048;
 
 const VERTEX = `
 attribute vec3 place;
@@ -163,7 +162,6 @@ const LightFace: React.FC<Props> = ({ engine, className = '' }) => {
       gl.clearColor(0, 0, 0, 1);
       const u = Object.fromEntries(UNIFORMS.map((n) => [n, gl.getUniformLocation(prog, n)])) as Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
       const total = data.length / STRIDE;
-      const wave = new Float32Array(SAMPLES);
 
       let raf = 0, last = 0, seen = false, shown = total, slow = 0;
       let size = 0, density = 1, time = 2, arrive = calm ? 1 : 0;
@@ -183,28 +181,22 @@ const LightFace: React.FC<Props> = ({ engine, className = '' }) => {
       const frame = (dt: number) => {
         measure();
         const phase = engineRef.current?.get().phase;
-        const who = engineRef.current?.wave(wave) ?? null;
-        let level = 0, bright = 0;
-        if (who) {
-          let sum = 0, edge = 0;
-          for (let i = 1; i < SAMPLES; i++) { const v = wave[i]; sum += v * v; const d = v - wave[i - 1]; edge += d * d; }
-          level = Math.sqrt(sum / SAMPLES);
-          // How much of the sound is high: "ee" and "s" against "oh" and "m".
-          bright = sum > 1e-5 ? Math.min(1, Math.sqrt(edge / sum) * 2.6) : 0;
-        }
+        const sound = engineRef.current?.mouth() ?? null;
+        const who = sound?.who ?? null;
         const ease = (rate: number) => 1 - Math.exp(-dt * rate);
         const talking = who === 'ai' && phase === 'speaking';
         const heard = who === 'visitor' && (phase === 'hearing' || phase === 'listening');
-        const mouth = talking ? 1 - Math.exp(-Math.max(0, level - 0.012) * 8) : 0;
+        const mouth = talking ? sound?.open ?? 0 : 0;
         open += (mouth - open) * ease(mouth > open ? 32 : 17);
-        wide += ((talking ? (bright - 0.42) * 1.6 * Math.min(1, level * 12) : 0) - wide) * ease(14);
-        hearing += ((heard ? Math.min(1, level * 7) : 0) * (calm ? 0.4 : 1) - hearing) * ease(heard ? 14 : 5);
-        const busy = phase === 'thinking' || phase === 'connecting' || phase === 'asking';
-        const over = phase === 'ended' || phase === 'error';
-        loose += ((busy ? 1 : over ? 0.35 : 0.08) - loose) * ease(2.5);
+        wide += ((talking ? (sound?.wide ?? 0) * 0.6 : 0) - wide) * ease(14);
+        hearing += ((heard ? sound?.open ?? 0 : 0) * (calm ? 0.4 : 1) - hearing) * ease(heard ? 14 : 5);
+        const busy = phase === 'thinking' || phase === 'asking';
+        const lost = phase === 'error';
+        const over = phase === 'ended' || lost;
+        loose += ((lost ? 1.5 : busy ? 1 : over ? 0.35 : 0.08) - loose) * ease(2.5);
         dim += ((over ? 0.5 : 1) - dim) * ease(2);
-        brow += ((busy ? 0.75 : phase === 'hearing' ? 0.6 : talking ? open * 0.7 : 0) - brow) * ease(6);
-        smile += ((over ? 0.2 : busy ? 0.1 : 0.65) - smile) * ease(3);
+        brow += ((busy || lost ? 0.75 : phase === 'hearing' ? 0.6 : talking ? open * 0.7 : 0) - brow) * ease(6);
+        smile += ((lost ? -0.5 : over ? 0.2 : busy ? 0.1 : 0.65) - smile) * ease(3);
         lids += ((phase === 'ended' ? 1 : 0) - lids) * ease(4);
 
         // Not a metronome: every few seconds, sometimes twice.

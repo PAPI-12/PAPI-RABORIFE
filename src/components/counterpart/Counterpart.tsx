@@ -11,21 +11,18 @@ type TalkModule = typeof import('./Talk');
 const QUESTIONS = [
   'Who is Papi?',
   'What projects has he worked on?',
-  'What is his design philosophy?',
-  'Does he work with AI?',
-  'Is he available for freelance?',
+  'What is his UX philosophy?',
+  'Tell me about his design journey.',
+  'Tell me about his AI design experience.',
+  'What makes his design approach different?',
+  'Is he available for freelance work?',
 ];
-
-const audioContext = (): AudioContext | null => {
-  const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  return Ctor ? new Ctor() : null;
-};
 
 /**
  * "Meet my AI counterpart", in the About page.
  *
  * Only the invitation and the face ship with the page. The conversation is
- * fetched, and anything that costs money is touched, when a visitor asks.
+ * fetched, and Papi's Space is woken, when a visitor asks.
  */
 const Counterpart: React.FC = () => {
   const [talk, setTalk] = useState<{ engine: Engine; View: TalkModule['default'] } | null>(null);
@@ -52,30 +49,24 @@ const Counterpart: React.FC = () => {
 
   const begin = async (mode: 'voice' | 'text', question?: string) => {
     if (loading || talk) return;
-    // Made inside the click itself, or phones refuse to make a sound.
-    const ctx = mode === 'voice' ? audioContext() : null;
+    // Inside the click itself, or phones refuse to make a sound later.
+    if (mode === 'voice' && 'speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
     setLoading(true);
     setBroken(false);
     try {
       const module = await import('./Talk');
-      if (!alive.current) { void ctx?.close(); return; }
+      if (!alive.current) return;
       const next = (engine.current = new module.Engine());
-      if (mode === 'voice' && ctx) void next.speak(ctx);
+      if (mode === 'voice') next.speak();
       else next.write();
-      if (question) next.say(question);
+      if (question) next.tell(question);
       setTalk({ engine: next, View: module.default });
     } catch {
-      void ctx?.close();
       if (alive.current) setBroken(true);
     } finally {
       if (alive.current) setLoading(false);
     }
   };
-
-  const speak = useCallback((keep: boolean) => {
-    const ctx = audioContext();
-    if (ctx) void engine.current?.speak(ctx, keep);
-  }, []);
 
   const close = useCallback(() => {
     engine.current?.close();
@@ -115,13 +106,13 @@ const Counterpart: React.FC = () => {
         <div className={`min-w-0 lg:col-span-6 xl:col-span-5 ${talk ? 'flex min-h-0 flex-1 lg:block' : ''}`}>
           <h2 id="counterpart-title" className="sr-only">Want to get to know me?</h2>
           {talk ? (
-            <talk.View engine={talk.engine} questions={QUESTIONS} onSpeak={speak} onClose={close} />
+            <talk.View engine={talk.engine} questions={QUESTIONS} onClose={close} />
           ) : (
             <div ref={start} className="dissolve-words">
               <Reveal>
                 <p className="mb-3 text-[10px] md:mb-5 font-bold uppercase tracking-[0.3em] text-[#8f8f88] md:text-xs">Meet my AI counterpart</p>
                 <p aria-hidden="true" className="font-display text-[11vw] leading-[0.9] text-[#f5f3ee] sm:text-6xl xl:text-7xl [text-wrap:balance]">Want to get to know me?</p>
-                <p className="mt-4 max-w-[44ch] md:mt-6 text-base [text-wrap:balance] leading-relaxed text-[#d7c4aa] md:text-xl">Skip the usual portfolio browsing. Ask me anything.</p>
+                <p className="mt-4 max-w-[44ch] md:mt-6 text-base [text-wrap:balance] leading-relaxed text-[#d7c4aa] md:text-xl">Don't just read about my work. Have a conversation with my digital counterpart.</p>
               </Reveal>
               <div className="mt-6 flex md:mt-8 flex-wrap items-center gap-x-7 gap-y-3" aria-busy={loading}>
                 <CTAButton onClick={() => void begin('voice')}>Start a conversation</CTAButton>
@@ -138,7 +129,7 @@ const Counterpart: React.FC = () => {
                 ))}
               </ul>
               <p className="mt-4 max-w-[52ch] text-xs md:mt-6 leading-relaxed text-[#8f8f88]">
-                This is an AI, not Papi. What you say goes to OpenAI to produce the reply; this site keeps no recording. <Link to="/privacy" className="underline underline-offset-4 hover:text-[#f5f3ee]">Privacy</Link>
+                This is an AI, not Papi, and it can be wrong. It runs on Papi's own free Hugging Face Space. Your browser turns speech into text; this site records nothing. <Link to="/privacy" className="underline underline-offset-4 hover:text-[#f5f3ee]">Privacy</Link>
               </p>
             </div>
           )}

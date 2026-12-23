@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowUp, Keyboard, Mic, MicOff, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowUp, Check, Keyboard, Mic, Volume2, VolumeX, X } from 'lucide-react';
 import CTAButton from '../CTAButton';
 import { MAX_MESSAGE, type Engine, type Snapshot, type Turn } from './engine';
-import type { Problem } from './realtime';
+import type { Problem } from './space';
 
 export { Engine } from './engine';
 
-type Props = { engine: Engine; questions: string[]; onSpeak: (keep: boolean) => void; onClose: () => void };
+type Props = { engine: Engine; questions: string[]; onClose: () => void };
 
 const EMAIL = 'papiraborife@gmail.com';
 
@@ -23,14 +23,13 @@ const PROJECTS: [RegExp, string, string][] = [
 
 const status = (s: Snapshot): string => {
   switch (s.phase) {
-    case 'asking': return 'Waiting for your microphone';
-    case 'connecting': return 'Connecting';
-    case 'listening': return s.mic ? 'Listening' : 'Your mic is off';
+    case 'asking': return 'Opening your microphone';
+    case 'listening': return 'Listening';
     case 'hearing': return 'I can hear you';
-    case 'thinking': return 'Thinking';
-    case 'speaking': return s.mode === 'text' ? 'Writing' : s.sound ? 'Speaking' : 'Speaking, muted';
-    case 'ready': return 'Your turn';
-    case 'ended': return s.ending === 'quiet' ? 'Ended after a quiet minute' : s.ending === 'time' ? 'Ended at the ten minute limit' : 'Conversation ended';
+    case 'thinking': return s.wait === 'waking' ? 'Waking up. This can take a few minutes' : s.wait === 'queue' ? 'Waiting my turn on the free GPU' : 'Thinking';
+    case 'speaking': return s.mode === 'voice' && s.sound ? 'Speaking' : 'Writing';
+    case 'ready': return s.mode === 'voice' ? 'Your turn. Press Speak' : 'Your turn';
+    case 'ended': return 'Conversation ended';
     case 'error': return 'Something got in the way';
   }
 };
@@ -38,17 +37,21 @@ const status = (s: Snapshot): string => {
 const PROBLEMS: Record<Problem, [title: string, help: string]> = {
   mic_denied: ['Your microphone is blocked.', 'Allow it for this site in your browser settings, then try again. Or type to me.'],
   mic_missing: ["I can't find a microphone.", 'Check that one is connected and not in use by another app. Or type to me.'],
-  mic_lost: ['Your microphone disconnected.', 'Plug it back in and try again. Or type to me.'],
-  unsupported: ["This browser can't do live voice.", 'Typing works just as well.'],
+  unsupported: ["This browser can't turn speech into text.", 'Typing works just as well. To talk, use Chrome, Edge or Safari.'],
+  no_service: ["This browser's speech service isn't answering.", 'It can be switched off, or blocked by the browser. Typing works just as well.'],
   not_configured: ["I'm not switched on yet.", 'Papi still has to connect me. You can write to him directly.'],
-  busy: ['Too many conversations right now.', 'Give it a few minutes and try again, or write to Papi directly.'],
+  away: ["I'm offline right now.", 'My Space is not running. Try again later, or write to Papi directly.'],
+  quota: ["That's your free time with me for today.", 'I run on free, shared computers, and everyone gets a few minutes a day.'],
+  busy: ['Too many conversations right now.', 'Give it a minute and try again, or write to Papi directly.'],
   offline: ['The connection dropped.', 'Check your internet and try again.'],
   failed: ["I couldn't answer that.", 'The problem is on my side. Try again in a moment.'],
 };
+/** Typing instead would run into the same wall. */
+const WALLS: Problem[] = ['not_configured', 'away', 'quota', 'busy'];
 
 const quiet = 'min-h-[44px] text-xs md:text-sm text-[#8f8f88] underline decoration-white/20 underline-offset-[6px] transition-colors hover:text-[#f5f3ee] focus-visible:outline-none focus-visible:text-[#d7ff4f]';
 
-const Control: React.FC<{ label: string; onClick: () => void; pressed?: boolean; tone?: 'end'; children: React.ReactNode }> = ({ label, onClick, pressed, tone, children }) => (
+const Control: React.FC<{ label: string; onClick: () => void; pressed?: boolean; tone?: 'end' | 'on'; children: React.ReactNode }> = ({ label, onClick, pressed, tone, children }) => (
   <button
     type="button"
     onClick={onClick}
@@ -57,7 +60,7 @@ const Control: React.FC<{ label: string; onClick: () => void; pressed?: boolean;
   >
     <span className={`flex h-11 w-11 items-center justify-center rounded-full border transition-colors duration-300 group-focus-visible:ring-2 group-focus-visible:ring-[#d7ff4f] ${
       tone === 'end' ? 'border-[#f5f3ee] bg-[#f5f3ee] text-[#000000] group-hover:border-[#d7ff4f] group-hover:bg-[#d7ff4f]'
-        : pressed ? 'border-[#d7ff4f] text-[#d7ff4f]' : 'border-white/25 group-hover:border-[#f5f3ee]'
+        : pressed || tone === 'on' ? 'border-[#d7ff4f] text-[#d7ff4f]' : 'border-white/25 group-hover:border-[#f5f3ee]'
     }`}>{children}</span>
     <span className="text-[11px] leading-none text-[#8f8f88] transition-colors group-hover:text-[#f5f3ee]">{label}</span>
   </button>
@@ -70,7 +73,7 @@ const Line: React.FC<{ turn: Turn; last: boolean }> = ({ turn, last }) => {
     <li className={`transition-opacity duration-700 ${last ? '' : 'opacity-60'}`}>
       <p className="mb-1.5 text-xs text-[#8f8f88]">{ai ? "Papi's AI" : 'You'}</p>
       <p className={`whitespace-pre-line break-words text-lg leading-snug md:text-2xl md:leading-snug ${ai ? 'text-[#f5f3ee]' : 'text-[#d7c4aa]'}`}>
-        {turn.text || <span aria-label="Transcribing">…</span>}
+        {turn.text || '…'}
         {turn.state === 'cut' && <span className="text-[#8f8f88]"> (interrupted)</span>}
       </p>
       {links.length > 0 && (
@@ -87,7 +90,7 @@ const Line: React.FC<{ turn: Turn; last: boolean }> = ({ turn, last }) => {
   );
 };
 
-const Talk: React.FC<Props> = ({ engine, questions, onSpeak, onClose }) => {
+const Talk: React.FC<Props> = ({ engine, questions, onClose }) => {
   const s = useSyncExternalStore(engine.subscribe, engine.get);
   const [draft, setDraft] = useState('');
   const log = useRef<HTMLDivElement>(null);
@@ -106,16 +109,17 @@ const Talk: React.FC<Props> = ({ engine, questions, onSpeak, onClose }) => {
   }, [s.turns, s.phase]);
 
   const over = s.phase === 'ended' || s.phase === 'error';
-  const live = s.mode === 'voice' && !over && s.phase !== 'asking' && s.phase !== 'connecting';
+  const live = s.mode === 'voice' && !over;
+  const hearing = s.phase === 'asking' || s.phase === 'listening' || s.phase === 'hearing';
   const asked = new Set(s.turns.filter((t) => t.who === 'visitor').map((t) => t.text));
   const open = questions.filter((q) => !asked.has(q)).slice(0, 3);
-  const offer = asked.size < 3 && open.length > 0 && (live || (s.mode === 'text' && s.phase === 'ready'));
+  const offer = asked.size < 3 && open.length > 0 && (s.phase === 'ready' || (live && s.phase !== 'hearing' && s.phase !== 'thinking'));
   const lastAi = [...s.turns].reverse().find((t) => t.who === 'ai' && t.state === 'done');
 
   const send = () => {
     if (!draft.trim()) return;
     pinned.current = true;
-    engine.say(draft);
+    engine.tell(draft);
     setDraft('');
   };
 
@@ -127,12 +131,11 @@ const Talk: React.FC<Props> = ({ engine, questions, onSpeak, onClose }) => {
             s.phase === 'speaking' || s.phase === 'hearing' ? 'bg-[#d7ff4f]' : over ? 'bg-[#8f8f88]' : 'border border-[#d7ff4f]'
           }`} />
           <span role="status">{status(s)}</span>
-          {s.closing && <span className="text-[#8f8f88]">Less than a minute left</span>}
         </p>
         <div className="flex shrink-0 gap-5">
           {s.phase === 'speaking' && <button type="button" className={quiet} onClick={() => engine.hush()}>Stop</button>}
           {!over && s.turns.length > 1 && (
-            <button type="button" className={quiet} onClick={() => { pinned.current = true; if (s.mode === 'voice') onSpeak(false); else engine.write(); }}>Start over</button>
+            <button type="button" className={quiet} onClick={() => { pinned.current = true; if (s.mode === 'voice') engine.speak(false); else engine.write(); }}>Start over</button>
           )}
         </div>
       </div>
@@ -145,18 +148,13 @@ const Talk: React.FC<Props> = ({ engine, questions, onSpeak, onClose }) => {
         onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; }}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-5 pr-3 md:py-6 [scrollbar-width:thin] [scrollbar-color:#3a3a37_transparent] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30 lg:h-[min(400px,44svh)] lg:flex-none"
       >
-        {s.turns.length === 0 && !over && (
-          <p className="max-w-[26ch] text-lg leading-snug text-[#8f8f88] md:text-2xl md:leading-snug">
-            {s.phase === 'asking' ? 'Your browser is asking to use the microphone. Say yes and we can talk.' : 'One moment, waking up.'}
-          </p>
-        )}
         <ol className="space-y-7">
           {s.turns.map((t, i) => <Line key={t.id} turn={t} last={i >= s.turns.length - 1 - (s.phase === 'thinking' ? 1 : 0)} />)}
         </ol>
         {s.phase === 'error' && s.problem && (
           <div role="alert" className={s.turns.length ? 'mt-8' : ''}>
             <p className="text-lg text-[#f5f3ee] md:text-2xl">{PROBLEMS[s.problem][0]}</p>
-            <p className="mt-2 max-w-[44ch] text-sm leading-relaxed text-[#8f8f88] md:text-base">{PROBLEMS[s.problem][1]}</p>
+            <p className="mt-2 max-w-[44ch] text-sm leading-relaxed text-[#8f8f88] md:text-base">{PROBLEMS[s.problem][1]}{s.problem === 'quota' && ` You can talk to me again ${s.back ?? 'tomorrow'}, or write to Papi directly.`}</p>
           </div>
         )}
       </div>
@@ -165,7 +163,7 @@ const Talk: React.FC<Props> = ({ engine, questions, onSpeak, onClose }) => {
 
       {offer && (
         <div className="flex flex-wrap gap-x-6 pb-3">
-          {open.map((q) => <button key={q} type="button" className={`${quiet} text-left`} onClick={() => { pinned.current = true; engine.say(q); }}>{q}</button>)}
+          {open.map((q) => <button key={q} type="button" className={`${quiet} text-left`} onClick={() => { pinned.current = true; engine.tell(q); }}>{q}</button>)}
         </div>
       )}
 
@@ -173,21 +171,19 @@ const Talk: React.FC<Props> = ({ engine, questions, onSpeak, onClose }) => {
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-white/15 pt-6">
           {s.phase === 'error' ? (
             <>
-              {s.problem !== 'not_configured' && s.problem !== 'unsupported' && (
-                <CTAButton onClick={() => (s.mode === 'voice' ? onSpeak(true) : engine.write(true))}>Try again</CTAButton>
+              {s.problem !== 'not_configured' && s.problem !== 'unsupported' && s.problem !== 'quota' && (
+                <CTAButton onClick={() => (s.mode === 'voice' ? engine.speak(true) : engine.write(true))}>Try again</CTAButton>
               )}
-              {s.mode === 'voice' && s.problem !== 'not_configured' && s.problem !== 'busy' && (
+              {s.mode === 'voice' && s.problem && !WALLS.includes(s.problem) && (
                 <button type="button" className={quiet} onClick={() => engine.write(true)}>Type instead</button>
               )}
-              {(s.problem === 'not_configured' || s.problem === 'busy' || s.problem === 'failed') && (
+              {s.problem && (WALLS.includes(s.problem) || s.problem === 'failed') && (
                 <a className={`${quiet} inline-flex items-center`} href={`mailto:${EMAIL}`}>Email Papi</a>
               )}
             </>
           ) : (
             <>
-              <CTAButton onClick={() => (s.mode === 'voice' ? onSpeak(s.ending !== 'visitor') : engine.write())}>
-                {s.ending === 'visitor' ? 'Start again' : 'Carry on'}
-              </CTAButton>
+              <CTAButton onClick={() => (s.mode === 'voice' ? engine.speak() : engine.write())}>Start again</CTAButton>
               <a className={`${quiet} inline-flex items-center`} href={`mailto:${EMAIL}`}>Email Papi</a>
             </>
           )}
@@ -214,24 +210,20 @@ const Talk: React.FC<Props> = ({ engine, questions, onSpeak, onClose }) => {
             </button>
           </form>
           <div className="mt-3 flex gap-6 border-t border-white/15 pt-2">
-            <button type="button" className={quiet} onClick={() => onSpeak(s.turns.some((t) => t.who === 'visitor'))}>Talk instead</button>
+            <button type="button" className={quiet} onClick={() => engine.speak(s.turns.some((t) => t.who === 'visitor'))}>Talk instead</button>
             <button type="button" className={quiet} onClick={() => engine.finish()}>End conversation</button>
           </div>
         </div>
       ) : (
         <div className="flex justify-between border-t border-white/15 pt-4 sm:justify-start sm:gap-4">
-          {live && (
-            <>
-              <Control label={s.mic ? 'Mute me' : 'Unmute me'} pressed={!s.mic} onClick={() => engine.toggleMic()}>
-                {s.mic ? <Mic size={18} aria-hidden="true" /> : <MicOff size={18} aria-hidden="true" />}
-              </Control>
-              <Control label={s.sound ? 'Mute AI' : 'Unmute AI'} pressed={!s.sound} onClick={() => engine.toggleSound()}>
-                {s.sound ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
-              </Control>
-            </>
-          )}
+          <Control label={hearing ? 'Done' : s.phase === 'ready' ? 'Speak' : 'Interrupt'} tone={hearing ? 'on' : undefined} onClick={() => { pinned.current = true; engine.tap(); }}>
+            {hearing ? <Check size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
+          </Control>
+          <Control label={s.sound ? 'Mute AI' : 'Unmute AI'} pressed={!s.sound} onClick={() => engine.toggleSound()}>
+            {s.sound ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
+          </Control>
           <Control label="Type" onClick={() => engine.write(true)}><Keyboard size={18} aria-hidden="true" /></Control>
-          <Control label={live ? 'End' : 'Cancel'} tone="end" onClick={() => (live ? engine.finish() : onClose())}><X size={18} aria-hidden="true" /></Control>
+          <Control label="End" tone="end" onClick={() => engine.finish()}><X size={18} aria-hidden="true" /></Control>
         </div>
       )}
     </div>

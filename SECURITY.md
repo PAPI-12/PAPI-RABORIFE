@@ -11,11 +11,11 @@
 7. **Confirm portfolio image rights.** Remote Pexels URLs and generated images must be reviewed for accuracy, client approval, trademark permissions and portfolio usage rights. Replace placeholders with approved case-study assets.
 8. **Review privacy wording with local counsel.** The included notice is an operational baseline, not jurisdiction-specific legal advice (POPIA/GDPR/other rules may apply).
 9. **Keep CI green.** Do not deploy if frontend build, HTTP tests, self-test, Ruff, npm audit, pip-audit, or container build fails.
-10. **Cap the AI counterpart's spend.** Set `OPENAI_API_KEY` in Vercel only (never with a `VITE_` prefix) and set a monthly budget on its OpenAI project. The limits in `api/` are per server instance and are not a budget. See `VOICE_AI.md`.
+10. **Keep the AI counterpart free.** Its Space must stay on ZeroGPU: never add a payment method for it, choose paid hardware or subscribe on its account by accident. The only secret is `HF_TOKEN`, a GitHub repository secret used to deploy; the website and visitors never see it. See `VOICE_AI.md`.
 
 ## Incident response
 
-- **AI counterpart abuse or cost spike:** delete `OPENAI_API_KEY` in Vercel and redeploy; the feature then says it is not switched on and the rest of the site is unaffected. Revoke the key at OpenAI if it may have leaked.
+- **AI counterpart abuse:** pause the Space in its Hugging Face settings; the site then says it is offline and the rest is unaffected. If `HF_TOKEN` may have leaked, revoke it at huggingface.co/settings/tokens. Everything in `space/`, including the knowledge, is public by design.
 
 - **Suspected data exposure:** take the API offline, preserve logs, rotate `ADMIN_TOKEN` and SMTP credentials, snapshot the database, identify affected records, obtain legal advice on notification deadlines.
 - **Lost leads / email outage:** leads remain in SQLite. Check `GET /api/contacts` with the admin token, then restore SMTP. Do not expose that endpoint publicly without TLS.
