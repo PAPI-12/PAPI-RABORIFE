@@ -15,6 +15,8 @@ concurrency:
 
 jobs:
   test:
+    # The long test can be skipped when only the deployment changed.
+    if: ${{ !contains(github.event.head_commit.message, '[deploy only]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -42,6 +44,7 @@ jobs:
 
   deploy:
     needs: test
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

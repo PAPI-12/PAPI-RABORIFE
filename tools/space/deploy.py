@@ -16,8 +16,33 @@ from huggingface_hub.errors import HfHubHTTPError
 FREE = "zero-a10g"  # Hugging Face's name for ZeroGPU, whatever the card inside
 FOLDER = Path(__file__).parents[2] / "space"
 
-api = HfApi(token=os.environ["HF_TOKEN"])
-owner = api.whoami()["name"]
+
+
+def explain(kind, error, _trace):
+    """Say what went wrong on the GitHub run's own page, not only in its log."""
+    text = f"{kind.__name__}: {error}" if kind else str(error)
+    print(text, file=sys.stderr)
+    if os.environ.get("GITHUB_ACTIONS"):
+        print("::error title=Not deployed::" + text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"), flush=True)
+
+
+def stop(text: str):
+    explain(None, text, None)
+    sys.exit(1)
+
+
+sys.excepthook = explain
+
+api = HfApi(token=os.environ["HF_TOKEN"].strip())
+try:
+    me = api.whoami()
+except HfHubHTTPError as error:
+    stop(f"Hugging Face did not accept the token. Create a new one of type Write and replace the HF_TOKEN secret.\n{error}")
+owner = me["name"]
+access = me.get("auth", {}).get("accessToken", {})
+print(f"Signed in as {owner}, token type {access.get('role')}")
+if access.get("role") == "read":
+    stop("The token can only read. Create one of type Write and replace the HF_TOKEN secret.")
 space = f"{owner}/{os.environ.get('SPACE_NAME') or 'papi-ai-counterpart'}"
 
 try:
@@ -30,7 +55,7 @@ try:
         api.request_space_hardware(space, FREE)
         print(f"Hardware was {wanted}, asked for ZeroGPU")
 except HfHubHTTPError as error:
-    sys.exit(
+    stop(
         f"Hugging Face refused the free ZeroGPU Space:\n{error}\n\n"
         "A free account needs a verified email, must be over 30 days old, and can hold two ZeroGPU Spaces. "
         "The token needs permission to write to Spaces. Nothing paid was requested."
@@ -49,9 +74,9 @@ for _ in range(120):
         break
     time.sleep(10)
 if stage != "RUNNING":
-    sys.exit(f"The Space did not start: {stage}. Its log is at https://huggingface.co/spaces/{space}?logs=container")
+    stop(f"The Space did not start: {stage}. Its log is at https://huggingface.co/spaces/{space}?logs=container")
 if runtime.hardware != FREE:
-    sys.exit(f"The Space is on {runtime.hardware}, not ZeroGPU. Check its Settings page.")
+    stop(f"The Space is on {runtime.hardware}, not ZeroGPU. Check its Settings page.")
 
 url = f"https://{space.replace('/', '-').replace('_', '-').replace('.', '-').lower()}.hf.space"
 if os.environ.get("GITHUB_OUTPUT"):
