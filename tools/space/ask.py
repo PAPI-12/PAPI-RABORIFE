@@ -20,7 +20,7 @@ TALKS = [
     (["Who is Papi?"], r"Johannesburg|Joburg", r"\*\*|^- |^#"),
     (["Tell me about his design journey."], r"Umuzi|2015|art direct", None),
     (["What is his UX philosophy?"], r"cultur|research|simple", None),
-    (["What projects has he worked on?"], r"Tau Foods", None),
+    (["What projects has he worked on?"], r"Tau Foods|Audi", r"(?i)\bthe facts\b"),
     (["Tell me about his AI design experience."], r"Audi|Monkey", None),
     (["What makes his design approach different?"], None, None),
     (["Is he available for freelance work?"], r"freelance|available", None),
@@ -57,10 +57,15 @@ def main(url: str) -> int:
         for question in questions:
             turns.append({"who": "visitor", "text": question})
             began, first, parts, answer = time.time(), None, 0, ""
-            job = client.submit(turns, api_name="/reply")
-            for answer in job:
-                first = first or time.time() - began
-                parts += 1
+            for _ in range(2):
+                job = client.submit(turns, api_name="/reply")
+                for answer in job:
+                    first = first or time.time() - began
+                    parts += 1
+                if "SLOW_DOWN" not in str(job.exception()):
+                    break
+                time.sleep(61)  # The Space's own limit on one visitor, doing its job
+                began = time.time()
             if job.exception():
                 answer = f"[no answer: {job.exception()!r}]"
             turns.append({"who": "ai", "text": answer})
