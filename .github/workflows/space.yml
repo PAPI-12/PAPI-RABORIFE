@@ -1,0 +1,62 @@
+# Tests the AI counterpart with the real model, then puts it on Hugging Face.
+name: AI counterpart
+
+on:
+  push:
+    paths: ["space/**", "tools/space/**", ".github/workflows/space.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: space-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python tools/space/test_counterpart.py
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: qwen3-4b-instruct-2507
+      - name: Install what the Space installs, for a machine without a graphics card
+        run: |
+          pip install -q gradio==6.34.0 spaces
+          pip install -q -r space/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+      - name: Start the app
+        run: |
+          cd space && (python app.py > /tmp/app.log 2>&1 &)
+          for i in $(seq 1 120); do curl -sf localhost:7860/gradio_api/info > /dev/null && exit 0; sleep 5; done
+          cat /tmp/app.log; exit 1
+      - name: Talk to it
+        run: python tools/space/ask.py http://localhost:7860
+      - if: failure()
+        run: tail -100 /tmp/app.log
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+    steps:
+      - if: env.HF_TOKEN == ''
+        run: echo "::notice::Not deployed. Add a repository secret called HF_TOKEN to put the counterpart on Hugging Face."
+      - if: env.HF_TOKEN != ''
+        uses: actions/checkout@v4
+      - if: env.HF_TOKEN != ''
+        run: pip install -q "huggingface_hub>=1.0" gradio_client
+      - if: env.HF_TOKEN != ''
+        id: space
+        run: python tools/space/deploy.py
+      - if: env.HF_TOKEN != ''
+        name: Talk to the live Space
+        env: { HF_TOKEN: "" }
+        run: python tools/space/ask.py ${{ steps.space.outputs.url }}
