@@ -1,10 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { CHOP, CHOP_BONE, CHOP_LIME, CHOP_O_RADIUS, CHOP_SEAM, CHOP_TAGLINE } from './chopLogo';
+import { CAPTIONS } from './chopFigures';
+import { createSwarm, type Pointer } from './chopSwarm';
 import { createVaultSound, type VaultSound } from './vaultSound';
 
 /**
  * CHOP — the vault on the front door.
+ *
+ * It opens loose: the pieces of the logo drift, make a face, spell UNLOCK
+ * CHOP, and build the places CHOP comes from (chopSwarm.ts). A press anywhere sends them to their dials.
  *
  * The four letters of the logo are the combination. The visitor turns each
  * one upright, in order: C, H, O, P. The bowl of the P is the bolt: when P
@@ -30,8 +35,6 @@ const PERIOD = [360, 360, 180, 360];
 const NOTCH = 45;
 /** This close to upright, the letter is drawn home out of the visitor's hand. */
 const CATCH = 10;
-/** Marks around each dial; the sound ticks on every one. */
-const MARK = 15;
 /** Stiffness of a turning letter: a notch takes about a third of a second. */
 const TURN_SPEED = 13;
 /** How long the visitor must pause before the guide shows the way again. */
@@ -79,6 +82,8 @@ type Dial = {
 const offUpright = (i: number, angle: number) => angle - Math.round(angle / PERIOD[i]) * PERIOD[i];
 type Vault = {
   started: boolean;
+  /** The loose pieces have become the four dials. */
+  ready: boolean;
   /** The letter being turned; 4 once the combination is complete. */
   step: number;
   dials: Dial[];
@@ -272,6 +277,7 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const guideRef = useRef<HTMLDivElement>(null);
+  const captionRef = useRef<HTMLParagraphElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
   const dialRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const doneRef = useRef(onDone);
@@ -279,6 +285,7 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
 
   const vault = useRef<Vault>({
     started: false,
+    ready: false,
     step: 0,
     dials: START.map((a) => ({ angle: a, target: a, velocity: 0, landedAt: 0, lit: 0 })),
     dragging: false,
@@ -294,17 +301,26 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const [sound, setSound] = useState(false);
   const soundRef = useRef<VaultSound | null>(null);
   const player = () => (soundRef.current ??= createVaultSound());
+  const soundOn = useRef(false);
   const toggleSound = () => {
     const on = !sound;
+    soundOn.current = on;
     setSound(on);
     player().setEnabled(on);
-    if (on) player().land(0);
   };
 
   useScrollLock();
 
-  const start = () => {
+  const pointer = useRef<Pointer>({ x: 0, y: 0, seen: false, moved: false });
+  /** Where the visitor pressed; the pieces burst away from it. */
+  const pressRef = useRef<{ x: number; y: number } | null>(null);
+  const start = (e?: React.MouseEvent) => {
+    if (vault.current.started) return;
     vault.current.started = true;
+    pressRef.current = e && e.detail > 0
+      ? { x: e.clientX, y: e.clientY }
+      : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    soundRef.current?.burst();
     setStarted(true);
   };
 
@@ -324,8 +340,8 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
 
   const turn = (i: number, notches: number) => {
     const v = vault.current;
-    if (i !== v.step) { v.nudgedAt = performance.now(); return; }
-    start();
+    if (!v.ready) return;
+    if (i !== v.step) { v.nudgedAt = performance.now(); soundRef.current?.no(); return; }
     v.touchedAt = performance.now();
     const d = v.dials[i];
     d.target = (Math.round(d.target / NOTCH) + notches) * NOTCH;
@@ -334,10 +350,9 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
 
   /* Drag to turn; a press that never moves is a tap, worth one notch. */
   const onPointerDown = (i: number) => (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0) return;
     const v = vault.current;
-    if (i !== v.step) { v.nudgedAt = performance.now(); return; }
-    start();
+    if (e.button !== 0 || !v.ready) return;
+    if (i !== v.step) { v.nudgedAt = performance.now(); soundRef.current?.no(); return; }
     const el = e.currentTarget;
     const d = v.dials[i];
     const box = el.getBoundingClientRect();
@@ -401,6 +416,8 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
     if (!canvas || !c) { doneRef.current(); return; }
 
     const shapes = buildShapes();
+    const swarm = createSwarm((cue) => soundRef.current?.play(cue));
+    let guideMode = '';
     const v = vault.current;
     let raf = 0;
     let last = 0;
@@ -428,9 +445,9 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         canvas.width = w;
         canvas.height = h;
         layout = layoutOf(W, H);
-        const { cx, cy, dial, spots, top } = layout;
+        const { cx, cy, dial, spots } = layout;
         const size = (RING_R + 10) * 2 * dial;
-        if (guideRef.current) guideRef.current.style.transform = `translateY(calc(${top - 26 * dial}px - 100%))`;
+        guideMode = '';
         dialRefs.current.forEach((el, i) => {
           if (!el) return;
           el.style.width = el.style.height = `${size}px`;
@@ -438,8 +455,53 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         });
       }
 
-      enter = Math.min(1, enter + dt / 400);
-      rings = Math.min(1, rings + (v.started ? dt / 350 : 0));
+      // The instruction: at the top over the loose pieces, just above the dials
+      // once there are dials, and out of the way while the pieces say it.
+      const mode = v.started ? 'dials' : swarm.scene();
+      if (mode !== guideMode && guideRef.current) {
+        guideMode = mode;
+        guideRef.current.style.transform = v.started
+          ? `translateY(calc(${layout.top - 26 * layout.dial}px - 100%))`
+          : `translateY(${Math.max(14, H * 0.055)}px)`;
+        guideRef.current.style.opacity = mode === 'words' ? '0' : '1';
+        const name = CAPTIONS[mode];
+        if (captionRef.current) {
+          if (name) captionRef.current.textContent = name;
+          captionRef.current.style.opacity = name ? '1' : '0';
+        }
+      }
+
+      // The hand conducts the song, from the first frame to the last.
+      const hand = pointer.current;
+      soundRef.current?.conduct(hand.seen ? { x: hand.x / W, y: 1 - hand.y / H } : null, dt);
+
+      if (!v.ready) {
+        if (v.started && pressRef.current) {
+          const { cx, cy, dial, spots } = layout;
+          const poses = () => {
+            const l = layout ?? { cx, cy, dial, spots };
+            return l.spots.map(([x, y], i) => ({ x: l.cx + x * l.dial, y: l.cy + y * l.dial, angle: START[i], scale: l.dial }));
+          };
+          swarm.gather(now, pressRef.current, poses, BOLT);
+          pressRef.current = null;
+        }
+        swarm.step(now, dt, { W, H, top: Math.max(14, H * 0.055) + 78, bottom: 128 }, pointer.current, soundOn.current ? soundRef.current?.mouth() ?? null : null);
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        c.globalCompositeOperation = 'source-over';
+        c.globalAlpha = 1;
+        c.fillStyle = '#000000';
+        c.fillRect(0, 0, W, H);
+        swarm.draw(c, now);
+        if (!swarm.gathered()) return;
+        v.ready = true;
+        // The dial buttons have mounted since the last layout: place them.
+        layout = null;
+        soundRef.current?.ready();
+        return;
+      }
+
+      enter = 1;
+      rings = Math.min(1, rings + dt / 450);
       v.dials.forEach((d, i) => {
         const before = d.angle;
         if (v.dragging && i === v.step) {
@@ -457,7 +519,9 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
           d.velocity = (d.velocity - TURN_SPEED * k * s) * e;
           if (Math.abs(d.angle - d.target) < 0.02 && Math.abs(d.velocity) < 0.5) { d.angle = d.target; d.velocity = 0; }
         }
-        if (Math.floor(before / MARK) !== Math.floor(d.angle / MARK) && !d.landedAt) soundRef.current?.tick();
+        if (!d.landedAt && Math.abs(d.angle - before) > 0.01) {
+          soundRef.current?.wind(i, before, d.angle, 1 - Math.abs(offUpright(i, d.angle)) / (PERIOD[i] / 2), dt);
+        }
         if (i < v.step && !d.landedAt && Math.abs(d.angle) < 1.5) {
           d.landedAt = now;
           soundRef.current?.land(i);
@@ -474,9 +538,13 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
           t = T.flood[0];
           waited += dt;
         }
-        const cues: Array<[number, 'bolt' | 'unlock' | 'open']> = [[T.bolt[0], 'bolt'], [T.lime[0], 'unlock'], [T.flood[0] + 1, 'open']];
+        const cues: Array<[number, (s: VaultSound) => void]> = [
+          [T.bolt[0], (s) => s.bolt((T.bolt[1] - T.bolt[0]) / 1000, (T.join[1] - T.join[0]) / 1000)],
+          [T.lime[0], (s) => s.unlock()],
+          [T.flood[0] + 1, (s) => s.open()],
+        ];
         if (cue < cues.length && t >= cues[cue][0]) {
-          soundRef.current?.[cues[cue][1]]();
+          if (soundRef.current) cues[cue][1](soundRef.current);
           cue += 1;
         }
         if (controlsRef.current) controlsRef.current.style.opacity = String(1 - span(t, [T.flood[0] - 250, T.flood[0]]));
@@ -498,10 +566,21 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
     // The page underneath must not travel while it is out of sight.
     const root = rootRef.current;
     const hold = (e: Event) => e.preventDefault();
+    const onMove = (e: PointerEvent) => {
+      pointer.current = { x: e.clientX, y: e.clientY, seen: true, moved: true };
+    };
+    // A finger can strum the pieces too; lifted, it is no longer there.
+    const onLift = (e: PointerEvent) => { if (e.pointerType === 'touch') pointer.current.seen = false; };
+    window.addEventListener('pointerup', onLift);
+    window.addEventListener('pointercancel', onLift);
+    window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('keydown', onKey);
     root?.addEventListener('wheel', hold, { passive: false });
     root?.addEventListener('touchmove', hold, { passive: false });
     return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onLift);
+      window.removeEventListener('pointercancel', onLift);
       window.removeEventListener('keydown', onKey);
       root?.removeEventListener('wheel', hold);
       root?.removeEventListener('touchmove', hold);
@@ -532,7 +611,11 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
     >
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden />
 
-      {!open && LETTERS.map((letter, i) => (
+      {/* The loose pieces are all one target. The Unlock CHOP button below is
+          the same action for keyboards and screen readers. */}
+      {!started && <div className="chop-stage absolute inset-0 cursor-pointer touch-none" onClick={start} />}
+
+      {started && !open && LETTERS.map((letter, i) => (
         <button
           key={letter}
           ref={(el) => { dialRefs.current[i] = el; }}
@@ -548,7 +631,7 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
       ))}
 
       {/* Above the logo: what to do, one letter at a time. */}
-      <div ref={guideRef} aria-live="polite" className="pointer-events-none absolute inset-x-6 top-0 text-center">
+      <div ref={guideRef} aria-live="polite" className="pointer-events-none absolute inset-x-6 top-0 text-center transition-opacity duration-[400ms]">
         <div
           key={open ? 'open' : started ? LETTERS[step] : 'idle'}
           className="chop-guide"
@@ -559,12 +642,19 @@ const ChopOpening: React.FC<{ onDone: () => void }> = ({ onDone }) => {
                 {started ? `Turn the ${LETTERS[step]}` : 'Try unlocking CHOP'}
               </p>
               <p className="mt-2 text-sm text-[#b9b9b0] md:text-base">
-                {started ? 'Drag or tap it until it fills the outline' : 'Turn each letter until it stands upright'}
+                {started ? 'Drag or tap it until it fills the outline' : sound ? 'Move to play the song. Click to begin' : 'Click the pieces to begin'}
               </p>
             </>
           )}
         </div>
       </div>
+
+      {/* Where the pieces are now. */}
+      <p
+        ref={captionRef}
+        aria-hidden
+        className="chop-place pointer-events-none absolute inset-x-6 bottom-[88px] text-center text-sm font-bold text-[#f5f3ee] opacity-0 transition-opacity duration-700 md:text-base md:bottom-[96px]"
+      />
 
       <div
         ref={controlsRef}
