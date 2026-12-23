@@ -32,8 +32,8 @@ jobs:
           pip install -q -r space/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
       - name: Start the app
         run: |
-          cd space && (python app.py > /tmp/app.log 2>&1 &)
-          for i in $(seq 1 120); do curl -sf localhost:7860/gradio_api/info > /dev/null && exit 0; sleep 5; done
+          (python -u tools/space/serve_cpu.py > /tmp/app.log 2>&1 &)
+          for i in $(seq 1 240); do curl -sf localhost:7860/gradio_api/info > /dev/null && exit 0; sleep 5; done
           cat /tmp/app.log; exit 1
       - name: Talk to it
         run: python tools/space/ask.py http://localhost:7860

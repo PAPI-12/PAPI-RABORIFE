@@ -48,7 +48,9 @@ def think(messages: list[dict]):
     inputs = tokenizer.apply_chat_template(
         messages, add_generation_prompt=True, return_tensors="pt", return_dict=True
     ).to(model.device)
-    streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True, timeout=120)
+    # Without a graphics card, reading the question alone can take minutes.
+    patience = 60 if DEVICE == "cuda" else None
+    streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True, timeout=patience)
     flag = threading.Event()
     failure: list[BaseException] = []
 

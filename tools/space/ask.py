@@ -57,13 +57,16 @@ def main(url: str) -> int:
         for question in questions:
             turns.append({"who": "visitor", "text": question})
             began, first, parts, answer = time.time(), None, 0, ""
-            for answer in client.submit(turns, api_name="/reply"):
+            job = client.submit(turns, api_name="/reply")
+            for answer in job:
                 first = first or time.time() - began
                 parts += 1
+            if job.exception():
+                answer = f"[no answer: {job.exception()!r}]"
             turns.append({"who": "ai", "text": answer})
             said.append(f"Q  {question}\nA  {answer}  [{time.time() - began:.0f}s]")
             print(f"\nQ  {question}\nA  {answer}\n   first words {first or 0:.1f}s, all {time.time() - began:.1f}s, {parts} steps, {len(answer.split())} words")
-        passed = bool(answer) and (not must or re.search(must, answer, re.I)) and not (mustnt and re.search(mustnt, answer, re.M))
+        passed = bool(answer) and not answer.startswith("[no answer") and (not must or re.search(must, answer, re.I)) and not (mustnt and re.search(mustnt, answer, re.M))
         failed += not passed
         said.append("PASS" if passed else "FAIL")
         print("   PASS" if passed else "   FAIL", flush=True)
