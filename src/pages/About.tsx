@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import CTAButton from '../components/CTAButton';
+import Dissolve from '../components/Dissolve';
 import AboutHeroTitle from '../components/AboutHeroTitle';
+import Counterpart from '../components/counterpart/Counterpart';
 import WhatIDo from '../components/WhatIDo';
 import XrayHero, { type XrayHeroHandle, type Phase } from '../components/XrayHero';
 
@@ -20,6 +22,7 @@ import XrayHero, { type XrayHeroHandle, type Phase } from '../components/XrayHer
 const About: React.FC = () => {
   const heroRef = useRef<HTMLElement>(null);
   const heroCopyRef = useRef<HTMLDivElement>(null);
+  const revealRef = useRef(0);
   const xrayRef = useRef<XrayHeroHandle>(null);
 
   // While the film is running it owns the hero outright: every piece of page
@@ -41,8 +44,9 @@ const About: React.FC = () => {
     const copy = heroCopyRef.current;
     if (!hero || !copy) return;
     const h = hero.offsetHeight || window.innerHeight;
-    const rect = hero.getBoundingClientRect();
-    const p = h > 0 ? Math.min(1, Math.max(0, -rect.top / h)) : 0;
+    // The hero itself is pinned; its wrapper is what has scrolled.
+    const top = hero.closest('[data-dissolve]')?.getBoundingClientRect().top ?? 0;
+    const p = h > 0 ? Math.min(1, Math.max(0, -top / (h * 0.8))) : 0;
     // Ease the tail so the copy is mostly gone before the panel fully covers.
     const t = 1 - Math.pow(1 - p, 3);
     const dim = takeoverRef.current ? 0 : 1;
@@ -53,10 +57,9 @@ const About: React.FC = () => {
     copy.style.willChange = 'opacity, transform';
   }, []);
 
-  // The hero "contracts" as it scrolls away: the copy scales down a touch,
-  // lifts, and fades to nothing as the What I Do black panel grows over it.
-  // Scroll-linked, passive — the intro runs once, the contract follows the
-  // scroll so it never fights the pinned section underneath.
+  // The hero dissolves into the AI counterpart (see Dissolve), and its copy
+  // goes a little ahead of it: scaling down, lifting, fading. Scroll-linked
+  // and passive, so the intro runs once and the exit follows the hand.
   useEffect(() => {
     let raf = 0;
     const queue = () => {
@@ -86,6 +89,7 @@ const About: React.FC = () => {
           pages. The lime origin hairline went with them; the scroll wipe into
           What I Do draws its own line inside that component, so the
           transition is unaffected. */}
+      <Dissolve reveal={revealRef} under={<Counterpart />} over={
       <section
         ref={heroRef}
         className="relative h-[100svh] min-h-[560px] overflow-hidden bg-[#000000]"
@@ -114,6 +118,7 @@ const About: React.FC = () => {
           </div>
         </div>
       </section>
+      } />
 
       <WhatIDo variant="about" />
 

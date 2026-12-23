@@ -9,6 +9,10 @@
   "github": {
     "silent": true
   },
+  "functions": {
+    "api/voice-session.js": { "maxDuration": 15 },
+    "api/chat.js": { "maxDuration": 60 }
+  },
   "headers": [
     {
       "source": "/assets/(.*)",
@@ -45,7 +49,7 @@
         },
         {
           "key": "Permissions-Policy",
-          "value": "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+          "value": "camera=(), microphone=(self), geolocation=(), interest-cohort=()"
         },
         {
           "key": "Strict-Transport-Security",

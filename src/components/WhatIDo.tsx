@@ -1300,7 +1300,7 @@ const WhatIDo: React.FC<{
       <div
         ref={stageRef}
         className="sticky top-0 overflow-hidden bg-[#000000]"
-        style={{ height: '100vh', minHeight: '480px', boxShadow: '0 -40px 80px rgba(0,0,0,0.45)', borderTop: '1px solid rgba(245,243,238,0.08)' }}
+        style={{ height: '100vh', minHeight: '480px', boxShadow: '0 -40px 80px rgba(0,0,0,0.45)', borderTop: machineMode ? '1px solid rgba(245,243,238,0.08)' : 'none' }}
       >
         {/* The matrix background is SOLID black — the site's own
             #000000, no ambient washes. The code rain reads against pure
