@@ -275,9 +275,20 @@ const AppContent: React.FC = () => {
   const [opening, setOpening] = useState(
     () => location.pathname === '/' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
-  const handleOpened = useCallback(() => setOpening(false), []);
+  /**
+   * The vault plays over a sealed homepage, and it lets go in two moves.
+   * `sealed` lifts the moment the splash has drawn back far enough to show
+   * the rain pane, so the hero's own headline rises *through* the last of the
+   * water instead of after it. `opening` — the overlay itself, and the inert
+   * page under it — lasts until the sheet has finished running off.
+   */
+  const [sealed, setSealed] = useState(opening);
+  const handleReveal = useCallback(() => setSealed(false), []);
+  const handleOpened = useCallback(() => { setOpening(false); setSealed(false); }, []);
   // Browser back/forward mid-opening: the homepage is gone, so is its door.
-  useEffect(() => { if (location.pathname !== '/') setOpening(false); }, [location.pathname]);
+  useEffect(() => {
+    if (location.pathname !== '/') { setOpening(false); setSealed(false); }
+  }, [location.pathname]);
 
   useRoutePrefetch(!opening);
   /**
@@ -289,8 +300,8 @@ const AppContent: React.FC = () => {
   useEffect(() => { firstPaint.current = false; }, []);
 
   return (
-    <div className="relative min-h-screen bg-[#000000] mix-grain" data-opening={opening || undefined}>
-      {opening && <ChopOpening onDone={handleOpened} />}
+    <div className="relative min-h-screen bg-[#000000] mix-grain" data-opening={sealed || undefined}>
+      {opening && <ChopOpening onReveal={handleReveal} onDone={handleOpened} />}
       <ScrollProgress />
       <CustomCursor />
       <div inert={opening}><Navbar /></div>
@@ -306,7 +317,7 @@ const AppContent: React.FC = () => {
               rather than simply being there. */}
           <div key={location.pathname} className={firstPaint.current ? undefined : 'page-enter'}>
             <Routes location={location}>
-              <Route path="/" element={<Home sealed={opening} />} />
+              <Route path="/" element={<Home sealed={sealed} />} />
               <Route path="/work" element={<Work />} />
               <Route path="/about" element={<About />} />
               <Route path="/contact" element={<Contact />} />

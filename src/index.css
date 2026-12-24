@@ -657,6 +657,136 @@ html.lenis body {
 .hero-pop-late { animation-delay: 300ms; }
 .hero-fade { animation: hero-fade 850ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both; }
 .chop-guide { animation: hero-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+/* The combination, as a bank of number wheels under the dials: a machined
+   rail, a letter, a drum that reads like a safe's wheel, and a bar showing
+   how close that letter is to standing upright. */
+.chop-combo-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.chop-combo-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.44em;
+  text-transform: uppercase;
+  color: rgba(245, 243, 238, 0.34);
+  padding-left: 0.44em;
+}
+.chop-combo-cells {
+  display: flex;
+  align-items: center;
+  padding: 5px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 243, 238, 0.13);
+  background: linear-gradient(180deg, rgba(245, 243, 238, 0.07), rgba(245, 243, 238, 0.025));
+  box-shadow: inset 0 1px 0 rgba(245, 243, 238, 0.08), 0 14px 34px -22px rgba(0, 0, 0, 0.95);
+}
+.chop-combo-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px 9px;
+  border-radius: 999px;
+  transition: background-color 260ms ease;
+}
+.chop-combo-cell b {
+  font-size: 15px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  color: #6f6f68;
+  transition: color 260ms ease;
+}
+.chop-combo-drum {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 3px 7px;
+  border-radius: 5px;
+  color: #6f6f68;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.3) 48%, rgba(0, 0, 0, 0.72));
+  box-shadow: inset 0 0 0 1px rgba(245, 243, 238, 0.1), inset 0 7px 12px -9px rgba(255, 255, 255, 0.55);
+  transition: color 260ms ease, box-shadow 260ms ease;
+}
+/* The seam across the middle: it reads as a wheel, not as a number. */
+.chop-combo-drum::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(245, 243, 238, 0.14);
+}
+.chop-combo-drum em { font-style: normal; }
+.chop-combo-drum s {
+  text-decoration: none;
+  font-size: 9px;
+  opacity: 0.55;
+  margin-left: 1px;
+}
+.chop-combo-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(245, 243, 238, 0.1);
+  overflow: hidden;
+  color: rgba(245, 243, 238, 0.32);
+}
+.chop-combo-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--p, 0%);
+  background: currentColor;
+  border-radius: inherit;
+}
+.chop-combo-link {
+  flex: none;
+  width: 14px;
+  height: 1px;
+  background: rgba(245, 243, 238, 0.16);
+  transition: background-color 300ms ease;
+}
+.chop-combo-link[data-on] { background: rgba(193, 230, 33, 0.75); }
+.chop-combo-cell[data-state='due'] { background: rgba(193, 230, 33, 0.1); }
+.chop-combo-cell[data-state='due'] b { color: #f5f3ee; }
+.chop-combo-cell[data-state='due'] .chop-combo-drum {
+  color: #d7ff4f;
+  box-shadow: inset 0 0 0 1px rgba(193, 230, 33, 0.5), inset 0 7px 12px -9px rgba(255, 255, 255, 0.55);
+}
+.chop-combo-cell[data-state='due'] .chop-combo-bar { color: #c1e621; }
+.chop-combo-cell[data-state='locked'] b { color: #c1e621; }
+.chop-combo-cell[data-state='locked'] .chop-combo-drum {
+  color: #c1e621;
+  box-shadow: inset 0 0 0 1px rgba(193, 230, 33, 0.32), inset 0 7px 12px -9px rgba(255, 255, 255, 0.4);
+}
+.chop-combo-cell[data-state='locked'] .chop-combo-bar { color: #c1e621; }
+
+/* The rail has to fit a phone without scrolling: shrink the bank rather than
+   let it run off the edges. */
+@media (max-width: 560px) {
+  .chop-combo-rail { gap: 6px; }
+  .chop-combo-label { font-size: 8px; letter-spacing: 0.3em; padding-left: 0.3em; }
+  .chop-combo-cells { padding: 4px 5px; }
+  .chop-combo-cell { gap: 5px; padding: 3px 6px 8px; }
+  .chop-combo-cell b { font-size: 13px; }
+  .chop-combo-drum { font-size: 11px; letter-spacing: 0.06em; padding: 3px 5px; }
+  .chop-combo-drum s { font-size: 8px; }
+  .chop-combo-link { width: 9px; }
+  .chop-combo-bar { left: 6px; right: 6px; }
+}
+
 /* Held on their first frame while the CHOP opening plays over the page. */
 [data-opening='true'] :is(.hero-rise, .hero-pop, .hero-fade, .nav-drop) { animation-play-state: paused; }
 
