@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { CHOP, CHOP_BONE, CHOP_LIME, CHOP_O_RADIUS, CHOP_SEAM, CHOP_TAGLINE } from './chopLogo';
 import { createVaultSound, type VaultSound } from './vaultSound';
+import { getSmoothScroller } from '../lib/smoothScroll';
 
 /**
  * CHOP — the vault on the front door.
@@ -16,11 +17,13 @@ import { createVaultSound, type VaultSound } from './vaultSound';
  * When P lands the letters close up into the wordmark and the cut in the O
  * heals. Then the C wakes, and the other three shrink back as it opens its
  * mouth: it runs the length of the word eating them, H then O then P, carries
- * on past the end, changes direction and arcs back into the dead centre of
- * the screen — charging from bone to lime as it goes, swelling as it travels.
- * The water inside it bursts through the screen, the splash hangs, then draws
- * back onto the pane and the homepage is behind it: the rain, wet, waiting to
- * be wiped.
+ * on past the end, turns right round to face the way it came, and glides into
+ * the dead centre at the size it has always been — charging from bone to
+ * lime as it goes. There it spins: gradually, then fast, until the letter is
+ * only motion and real water takes its place with a splash. The water fills
+ * the page — photographed, not drawn — and holds. The cursor wipes it away
+ * until the hero is standing exactly where it should be, and what the water
+ * leaves behind is glass: the rain pane, wet, waiting to be wiped.
  *
  * Or they press Skip. The choice is offered from the first frame.
  *
@@ -58,29 +61,32 @@ const MAX_NOTCHES = 6;
  * Beats after the last letter lands, in ms.
  *
  * bolt → join → lime → tagline: the vault finishes opening and the logo
- * assembles. devour: the C eats the word and takes the centre. splash →
- * glass: the water goes everywhere, then draws back onto the pane.
+ * assembles. devour: the C eats the word, turns round and takes the centre,
+ * at the size it has always been. spin: it turns faster and faster until
+ * water is all it is. flood: the splash blooms and the photographed water
+ * takes the whole page — and holds there until the cursor has wiped enough
+ * of it away, or the sheet gives up and drains itself.
  */
 const T = {
   bolt: [80, 520],
   join: [430, 1250],
   lime: [1000, 1420],
   tagline: [1300, 1680],
-  devour: [1700, 4600],
-  splash: [4600, 5780],
-  glass: [5780, 6940],
+  devour: [1700, 4200],
+  spin: [4200, 5500],
+  flood: [5500, 6800],
 } as const;
 
 /** Fractions of the devour at which each letter goes down. */
 const EAT = [0.13, 0.35, 0.57] as const;
-/** The C is past the end of the word here, and turns for the centre. */
+/** The C is past the end of the word here, and starts to turn round. */
 const RUN_END = 0.68;
+/** The turn is done — mouth pointing at the back — from here it only travels. */
+const TURN_DONE = 0.84;
 
-/** Where the sheet has drawn back far enough to show the glass — the
- *  homepage is let in here, while the water is still running off the edges. */
-const REVEAL_AT = 0.52;
-/** Where it has cleared the corners: the overlay itself can go. */
-const CLEAR_AT = 0.8;
+/** Where the flood has covered enough of the page for the hero to be let
+ *  in behind the water — its headline rises through the sheet as it forms. */
+const REVEAL_AT = 0.82;
 
 /* ── Dial geometry, in dial-local units ─────────────────────────────────── */
 
@@ -101,9 +107,43 @@ const SWEEP_R = 118;
 const PITCH = 318;
 /** How far the bowl of the P stands off its stem while the vault is locked. */
 const BOLT = 20;
-/** The C's own box in logo units — the scale of the devour hangs off it. */
-const C_UNIT_W = 172;
-const C_UNIT_H = 210;
+/** The C at logo scale — the size it eats at, turns at, and spins at. It
+ *  never grows; the water is what gets big. */
+const logoScaleOf = (W: number, H: number) =>
+  Math.min((Math.min(W * 0.86, 940)) / 718, (H * 0.5) / 235);
+/** The C's disc — the radius the flood opens from. */
+const blobR = (W: number, H: number) => 101 * logoScaleOf(W, H);
+
+/** Open the site on the hero — exactly, whatever the page was doing. */
+const landOnHero = () => {
+  try { getSmoothScroller()?.reset(); } catch { /* nothing was gliding */ }
+  const root = document.documentElement;
+  const prev = root.style.scrollBehavior;
+  root.style.scrollBehavior = 'auto';
+  window.scrollTo(0, 0);
+  root.style.scrollBehavior = prev;
+};
+
+/* The water itself: high-speed photographs on black, loaded the moment the
+ * vault mounts — four seconds of vault before they are needed. */
+const WATER_SRC = {
+  blob: '/images/water/blob.jpg',
+  blob2: '/images/water/blob2.jpg',
+  splash: '/images/water/splash.jpg',
+  flood: '/images/water/flood.jpg',
+} as const;
+type Water = Record<keyof typeof WATER_SRC, HTMLImageElement>;
+const loadWater = (): Water => {
+  const one = (src: string) => { const img = new Image(); img.src = src; return img; };
+  return {
+    blob: one(WATER_SRC.blob),
+    blob2: one(WATER_SRC.blob2),
+    splash: one(WATER_SRC.splash),
+    flood: one(WATER_SRC.flood),
+  };
+};
+/** A photograph that has actually arrived. */
+const arrived = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0;
 
 /** How long the finish may wait for the hero's photographs. */
 const MAX_WAIT_MS = 2500;
@@ -368,6 +408,18 @@ const DROPS: Drop[] = (() => {
   }));
 })();
 
+/** Air held in the water: it rises, it sways, it catches the light. */
+const BUBBLES: Array<{ x: number; y: number; r: number; sp: number }> = (() => {
+  let s = 0x3ade0917;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  return Array.from({ length: 9 }, () => ({
+    x: (rnd() * 2 - 1) * 0.9,
+    y: rnd(),
+    r: 1.6 + Math.pow(rnd(), 1.6) * 6,
+    sp: 0.55 + rnd() * 0.8,
+  }));
+})();
+
 /** Long ligaments torn off the leading edge — water does not tear round. */
 const FINGERS: Array<{ a: number; w: number; len: number }> = (() => {
   let s = 0x2545f491;
@@ -390,18 +442,6 @@ const HOLES: Array<{ a: number; d: number; s: number }> = (() => {
   }));
 })();
 
-/** Droplets left clinging to the pane as the sheet draws back. */
-const CLING: Array<{ a: number; d: number; sz: number; drop: number }> = (() => {
-  let s = 0x6ac24e17;
-  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  return Array.from({ length: 54 }, () => ({
-    a: rnd() * TAU,
-    d: 0.12 + Math.pow(rnd(), 0.75) * 0.95,
-    sz: 2.5 + Math.pow(rnd(), 2) * 9,
-    drop: rnd() * 46,
-  }));
-})();
-
 /**
  * The rim's radius at an angle: a slow tear, plus the ligaments that a real
  * sheet throws off as it comes apart.
@@ -419,9 +459,12 @@ const rim = (a: number, r: number, amp: number, phase: number, fingerScale: numb
   return r * k;
 };
 
+/** Anything an outline can be drawn into: a context, or a Path2D. */
+type PathSink = Pick<Path2D, 'moveTo' | 'lineTo' | 'closePath'>;
+
 /** A torn circle — water has no perfect edge. */
 const wavy = (
-  c: CanvasRenderingContext2D, x: number, y: number, r: number,
+  c: PathSink, x: number, y: number, r: number,
   phase: number, amp: number, fingerScale = 1,
 ) => {
   const N = 176;
@@ -434,10 +477,12 @@ const wavy = (
   c.closePath();
 };
 
-const WATER_TOP = '#dff0fa';
-const WATER_MID = '#8cc4e4';
-const WATER_DEEP = '#2f6f9e';
-const WATER_FLOOR = '#123a56';
+/* The sheet itself: deep, near-opaque water — the page lives under it, and
+ * the photographs of real water are screened on top for the light. */
+const WATER_TOP = 'rgba(16,38,58,0.94)';
+const WATER_MID = 'rgba(10,26,42,0.95)';
+const WATER_DEEP = 'rgba(6,17,29,0.96)';
+const WATER_FLOOR = 'rgba(4,11,19,0.97)';
 
 /** One offscreen sheet, so the thinning film can be perforated and composited. */
 type Sheet = { cv: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
@@ -460,19 +505,19 @@ const sheetFor = (W: number, H: number, dpr: number): Sheet | null => {
 };
 
 /**
- * The burst, then the recession.
- *
- * The film is drawn onto its own surface so it can thin, tear and perforate
- * the way a real sheet does, then composited over the plate — with the plate
- * refracted back through it, smeared, which is what sells water as water
- * rather than as blue paint. During the recession there is no plate at all:
- * the hole in the film is the homepage showing through, and it leaves
- * droplets clinging to the glass behind it.
+ * The flood: the sheet of photographed water opening from the blob's size
+ * and running past every corner. The film is drawn onto its own surface so
+ * it can tear and perforate the way a real sheet does — with the photograph
+ * of water screened into it — then composited over the plate, the plate
+ * refracted back through, smeared, which is what sells the depth. Once it
+ * has covered the screen the component takes over: the sheet becomes the
+ * layer the cursor wipes.
  */
 const drawWater = (
   c: CanvasRenderingContext2D, W: number, H: number, dpr: number, now: number,
-  w: number, g: number, under: (() => void) | null,
+  w: number, under: (() => void) | null,
   refract: ((c2: CanvasRenderingContext2D) => void) | null,
+  water: Water,
 ) => {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.globalCompositeOperation = 'source-over';
@@ -491,25 +536,27 @@ const drawWater = (
   const grad = (ctx: CanvasRenderingContext2D) => {
     const gr = ctx.createLinearGradient(0, 0, 0, H);
     gr.addColorStop(0, WATER_TOP);
-    gr.addColorStop(0.3, '#a9d2ea');
+    gr.addColorStop(0.3, 'rgba(11,30,48,0.95)');
     gr.addColorStop(0.62, WATER_MID);
     gr.addColorStop(0.86, WATER_DEEP);
     gr.addColorStop(1, WATER_FLOOR);
     return gr;
   };
 
-  if (g <= 0) {
-    // The plate, and the C still standing on it: without that underlay the
-    // single frame between the devour and the burst would be an empty plate.
+  {
+    // The plate under the water: black, the C it used to be, and the light
+    // of the surface writhing across it. Without that underlay the handover
+    // from the spin would be an empty plate.
     if (under) under();
     else { c.fillStyle = '#000000'; c.fillRect(0, 0, W, H); }
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.globalCompositeOperation = 'source-over';
     c.globalAlpha = 1;
 
-    const r = reach * Math.pow(band(w, 0, 0.55), 0.75);
+    // The flood opens at the size of the blob and runs past every corner.
+    const r = mix(blobR(W, H) * 1.06, reach, Math.pow(band(w, 0, 0.58), 0.75));
     const fade = 1 - band(w, 0.74, 1);
-    const thin = mix(0.42, 1, band(w, 0, 0.4));
+    const thin = mix(0.5, 1, band(w, 0, 0.4));
 
     if (film && sctx && r > 2) {
       /* --- the film, on its own surface --- */
@@ -518,12 +565,24 @@ const drawWater = (
       sctx.clearRect(0, 0, W, H);
       sctx.globalAlpha = thin;
       sctx.fillStyle = grad(sctx);
-      sctx.beginPath();
-      wavy(sctx, x, y, r, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
-      sctx.fill();
+      const filmPath = new Path2D();
+      wavy(filmPath, x, y, r, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
+      sctx.fill(filmPath);
+
+      // The photograph of real water, screened into the sheet: this is what
+      // makes it water rather than a blue shape.
+      if (arrived(water.flood)) {
+        sctx.save();
+        sctx.clip(filmPath);
+        sctx.globalCompositeOperation = 'screen';
+        sctx.globalAlpha = 0.95;
+        sctx.drawImage(water.flood, 0, 0, W, H);
+        sctx.restore();
+      }
 
       // Perforations open as the film thins — you can see the plate through.
-      const ph = band(w, 0.4, 1);
+      // Then they heal again: a sheet at rest does not stay torn.
+      const ph = band(w, 0.4, 0.86) * (1 - band(w, 0.9, 1));
       if (ph > 0) {
         sctx.globalCompositeOperation = 'destination-out';
         sctx.globalAlpha = 1;
@@ -550,17 +609,44 @@ const drawWater = (
       sctx.setLineDash([]);
       // A paler crown riding just inside the tear.
       sctx.globalAlpha = 0.24 * fade * thin;
-      sctx.fillStyle = WATER_TOP;
+      sctx.fillStyle = 'rgba(226,243,253,0.55)';
       sctx.beginPath();
       wavy(sctx, x, y, r * 0.84, phase * 1.3 + 1.1, 0.16, mix(0, 0.7, band(w, 0.1, 0.6)));
       sctx.fill();
 
+      // Air the water carried in with it, rising through the body — clipped
+      // to the film, so a bubble is only ever inside the water.
+      sctx.save();
+      sctx.clip(filmPath);
+      sctx.strokeStyle = 'rgba(255,255,255,0.62)';
+      sctx.lineWidth = 1.3;
+      for (const b of BUBBLES) {
+        const t = (now * 0.00013 * b.sp + b.y) % 1;
+        const by = H * (1 - t);
+        const bx = x + b.x * reach * 0.55 + Math.sin(now / 640 + b.y * 17) * 9;
+        const rr = b.r * (0.7 + 0.3 * Math.sin(t * Math.PI));
+        sctx.globalAlpha = 0.5 * Math.sin(t * Math.PI) * fade;
+        sctx.fillStyle = 'rgba(234,247,255,0.12)';
+        sctx.beginPath();
+        sctx.arc(bx, by, rr, 0, TAU);
+        sctx.fill();
+        sctx.stroke();
+        sctx.globalAlpha = 0.8 * Math.sin(t * Math.PI) * fade;
+        sctx.fillStyle = '#ffffff';
+        sctx.beginPath();
+        sctx.arc(bx - rr * 0.34, by - rr * 0.38, Math.max(0.8, rr * 0.24), 0, TAU);
+        sctx.fill();
+      }
+      sctx.globalAlpha = 1;
+      sctx.restore();
+
       c.drawImage(film.cv, 0, 0, W, H);
 
       // The plate bent through the film: a smeared, magnified copy of what is
-      // behind it, which is the single strongest cue that this is water.
+      // behind it, which is what gives the sheet its depth. It calms down as
+      // the water settles over the page, and is gone by the time it holds.
       if (refract) {
-        const k = 1 - band(w, 0.35, 0.75);
+        const k = 1 - band(w, 0.4, 0.95);
         if (k > 0.02) {
           c.save();
           c.beginPath();
@@ -619,104 +705,10 @@ const drawWater = (
         d.sz * (1 + k * 1.7), d.sz * 0.6, d.a + d.spin, 0, TAU);
       c.fill();
     }
+    // The crown of the burst, still in the air over the rising water.
+    drawSplash(c, W, H, now, 0.3 + 0.7 * band(w, 0, 0.45), water.splash);
     c.globalAlpha = 1;
-    return;
   }
-
-  /* --- The recession: the film is the whole screen, and the homepage is the
-         hole opening in the middle of it. --- */
-  const hole = reach * inOut(g);
-  if (film && sctx) {
-    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    sctx.globalCompositeOperation = 'source-over';
-    sctx.clearRect(0, 0, W, H);
-    sctx.globalAlpha = mix(1, 0.9, g);
-    sctx.fillStyle = grad(sctx);
-    sctx.beginPath();
-    sctx.rect(0, 0, W, H);
-    if (hole > 2) wavy(sctx, x, y, hole, phase, 0.13, mix(1, 0.35, g));
-    sctx.fill('evenodd');
-
-    if (hole > 2) {
-      // The torn edge of the retreating film.
-      sctx.globalAlpha = 0.55 * (1 - g * 0.55);
-      sctx.strokeStyle = '#ffffff';
-      sctx.lineCap = 'round';
-      sctx.lineWidth = Math.max(2, hole * 0.022);
-      sctx.setLineDash([hole * 0.07, hole * 0.05]);
-      sctx.beginPath();
-      wavy(sctx, x, y, hole, phase, 0.13, mix(1, 0.35, g));
-      sctx.stroke();
-      sctx.setLineDash([]);
-      sctx.globalAlpha = 0.14 * (1 - g);
-      sctx.fillStyle = WATER_TOP;
-      sctx.beginPath();
-      wavy(sctx, x, y, hole * 1.09, phase * 1.4 + 2, 0.15, mix(1, 0.3, g));
-      sctx.fill();
-    }
-    c.drawImage(film.cv, 0, 0, W, H);
-  } else {
-    c.globalAlpha = mix(1, 0.9, g);
-    c.fillStyle = grad(c);
-    c.beginPath();
-    c.rect(0, 0, W, H);
-    if (hole > 2) wavy(c, x, y, hole, phase, 0.13, mix(1, 0.35, g));
-    c.fill('evenodd');
-  }
-  c.globalAlpha = 1;
-
-  // What the water leaves behind on the glass: droplets that appear as the
-  // tear passes them, hang for a beat, then run and fade into the rain that
-  // is already there. This is the seam between the splash and the pane.
-  const cleared = inOut(g) * reach;
-  for (const d of CLING) {
-    const px = x + Math.cos(d.a) * d.d * reach;
-    const py = y + Math.sin(d.a) * d.d * reach;
-    if (px < -30 || px > W + 30 || py < -30 || py > H + 30) continue;
-    const past = cleared - d.d * reach;
-    if (past <= 0) continue;
-    const age = band(past, 0, 420);
-    if (age >= 1) continue;
-    const alpha = (1 - age) * 0.85;
-    const sz = d.sz * (1 - age * 0.35);
-    const run = out(band(past, 40, 420)) * d.drop;
-    c.globalAlpha = alpha;
-    const gr = c.createRadialGradient(px - sz * 0.3, py - run - sz * 0.3, 0, px, py + run, sz);
-    gr.addColorStop(0, 'rgba(255,255,255,0.95)');
-    gr.addColorStop(0.45, 'rgba(214,238,250,0.55)');
-    gr.addColorStop(1, 'rgba(120,175,210,0.12)');
-    c.fillStyle = gr;
-    c.beginPath();
-    c.ellipse(px, py + run, sz * 0.78, sz, 0, 0, TAU);
-    c.fill();
-    // The tail it leaves running down.
-    if (run > 2) {
-      c.globalAlpha = alpha * 0.5;
-      c.strokeStyle = 'rgba(226,244,253,0.8)';
-      c.lineWidth = Math.max(1, sz * 0.34);
-      c.lineCap = 'round';
-      c.beginPath();
-      c.moveTo(px, py);
-      c.lineTo(px, py + run);
-      c.stroke();
-    }
-  }
-
-  // The last of the spray, falling back.
-  c.globalAlpha = 1;
-  c.fillStyle = '#ffffff';
-  const spray = band(g, 0, 0.4);
-  if (spray < 1) {
-    for (const d of DROPS) {
-      const k = band(g, 0, 0.45);
-      c.globalAlpha = 0.45 * (1 - k) * (1 - d.lag);
-      c.beginPath();
-      c.ellipse(x + Math.cos(d.a) * reach * d.sp, y + Math.sin(d.a) * reach * d.sp,
-        d.sz * (1 + k * 2), d.sz * 0.6, d.a + d.spin, 0, TAU);
-      c.fill();
-    }
-  }
-  c.globalAlpha = 1;
 };
 
 /* ── The devour ────────────────────────────────────────────────────────── */
@@ -748,10 +740,10 @@ const drawC = (
   c.restore();
 };
 
-/** The C as it stands at the end of the devour — what the film refracts. */
+/** The C as it stands at the end of the devour — turned right round to
+ *  face the back, what the water refracts on its way across the plate. */
 const drawFinalC = (c: CanvasRenderingContext2D, shapes: Shapes, W: number, H: number) => {
-  const end = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
-  drawC(c, shapes, W / 2, H / 2, end, 0, css(CHOP_LIME), 45, 1, 1);
+  drawC(c, shapes, W / 2, H / 2, logoScaleOf(W, H), Math.PI, css(CHOP_LIME), 45, 1, 1);
 };
 
 /** Ease along a piecewise path, holding at each anchor to chew. */
@@ -773,8 +765,9 @@ const along = (u: number, path: ReadonlyArray<readonly [number, number]>) => {
  * `u` runs 0 → 1 across `T.devour`. The other three letters shrink back the
  * moment it opens its mouth; it runs the length of the word taking them one
  * at a time — mouth hinging open on the approach, snapping shut on the bite —
- * carries on past the end, then changes direction, arcs into the dead centre
- * and swells there, charging from bone to lime with every letter it has had.
+ * carries on past the end, turns right round to face the way it came, and
+ * glides into the dead centre — at the size it has always been, charging
+ * from bone to lime with every letter it has had.
  */
 const drawDevour = (
   c: CanvasRenderingContext2D, shapes: Shapes, L: Layout,
@@ -806,20 +799,23 @@ const drawDevour = (
   const y = homeY - arc * Math.min(H * 0.15, 130);
 
   const grow = inOut(band(u, RUN_END, 1));
-  const endScale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
-  const scale = mix(base, endScale, grow);
+  // It does not grow on the way home — same size, all the way to the centre.
+  const scale = base;
 
-  // Bank into the turn, then settle dead upright for the centre.
-  const rot = -0.17 * arc + 0.014 * Math.sin(now / 165) * band(u, 0.02, 0.16);
+  // Bank into the carry, then turn right round — mouth now pointing at the
+  // back, the way it came — and hold that way up for the centre.
+  const flip = inOut(band(u, RUN_END, TURN_DONE));
+  const rot = -0.17 * arc + Math.PI * flip + 0.014 * Math.sin(now / 165) * band(u, 0.02, 0.16);
 
-  // The jaw: open on the approach, shut on the bite, and open again as it
-  // swells at the centre — then home to the logo's own forty-five.
+  // The jaw: open on the approach, shut on the bite.
   let jaw = 0;
   for (const e of EAT) {
     const open = inOut(band(u, e - 0.17, e - 0.03));
     const shut = inOut(band(u, e - 0.03, e + 0.05));
     jaw = Math.max(jaw, 36 * open * (1 - 0.8 * shut));
   }
+  // One slow gulp through the turn: open as it comes round, shut by the
+  // time it is home — the cut back to the logo's own forty-five.
   jaw = Math.max(jaw, 32 * inOut(band(u, RUN_END, 0.88)) * (1 - inOut(band(u, 0.94, 1))));
   const mouth = 45 + jaw;
 
@@ -874,9 +870,309 @@ const drawDevour = (
   }
 
   const aura = 1 + 0.05 * (1 - grow * 0.45) + 0.012 * Math.sin(now / 140);
-  drawC(c, shapes, x, y, scale * aura, rot * 0.96, css(body), mouth + 5, squash, 0.16);
+  drawC(c, shapes, x, y, scale * aura, rot, css(body), mouth + 5, squash, 0.16);
   drawC(c, shapes, x, y, scale, rot, css(body), mouth, squash, 1);
   c.globalAlpha = 1;
+};
+
+/* ── The light under the water ──────────────────────────────────────────── */
+
+/**
+ * Caustics: the light the surface bends, writhing on the plate below. Two
+ * passes over one wobbling grid — a wide soft stroke and a thin bright one —
+ * added in `lighter` so they only ever add light, strongest at the floor.
+ */
+const drawCaustics = (c: CanvasRenderingContext2D, W: number, H: number, now: number, alpha: number) => {
+  if (alpha <= 0.01) return;
+  const S = 132;
+  const cols = Math.ceil(W / S) + 1;
+  const rows = Math.ceil(H / S) + 1;
+  const px = (i: number, j: number): [number, number] => [
+    i * S + Math.sin(now / 900 + i * 0.9 + j * 0.4) * 22,
+    j * S + Math.cos(now / 1150 + j * 0.8 + i * 0.5) * 20,
+  ];
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  c.lineCap = 'round';
+  const segment = (a: [number, number], b: [number, number]) => {
+    const my = (a[1] + b[1]) / 2;
+    // The floor gets the light; the ceiling barely does.
+    const depth = 0.22 + 0.78 * Math.min(1, Math.max(0, my / H));
+    const glow = 0.3 + 0.7 * Math.abs(Math.sin(now / 640 + a[0] * 0.013 + a[1] * 0.017));
+    const k = alpha * depth * glow;
+    if (k < 0.02) return;
+    c.beginPath();
+    c.moveTo(a[0], a[1]);
+    c.quadraticCurveTo(
+      (a[0] + b[0]) / 2 + Math.sin(now / 500 + my * 0.02) * 12,
+      (a[1] + b[1]) / 2,
+      b[0], b[1],
+    );
+    c.globalAlpha = 0.15 * k;
+    c.strokeStyle = '#bfe6fb';
+    c.lineWidth = 7;
+    c.stroke();
+    c.globalAlpha = 0.5 * k;
+    c.strokeStyle = '#eefaff';
+    c.lineWidth = 1.7;
+    c.stroke();
+  };
+  for (let j = 0; j < rows; j += 1) {
+    for (let i = 0; i < cols; i += 1) {
+      const p = px(i, j);
+      if (i < cols - 1) segment(p, px(i + 1, j));
+      if (j < rows - 1) segment(p, px(i, j + 1));
+    }
+  }
+  c.restore();
+};
+
+/* ── Real water ────────────────────────────────────────────────────────── */
+
+/**
+ * The splash crown: the burst caught in the photograph, blooming out of the
+ * spin and dying as the flood takes the screen. `k` runs 0 → 1 across the
+ * whole event; the picture is only in the air for the middle of it.
+ */
+const drawSplash = (
+  c: CanvasRenderingContext2D, W: number, H: number, now: number,
+  k: number, img: HTMLImageElement,
+) => {
+  if (k <= 0 || k >= 1 || !arrived(img)) return;
+  const size = Math.hypot(W, H) * (0.42 + 1.35 * out(k));
+  c.save();
+  // Light, not paint: the photograph is sprayed onto whatever is under it.
+  c.globalCompositeOperation = 'screen';
+  c.globalAlpha = Math.sin(Math.PI * Math.min(1, k * 1.06)) ** 0.7;
+  c.translate(W / 2, H / 2);
+  c.rotate(Math.sin(now / 900) * 0.05);
+  c.drawImage(img, -size / 2, -size / 2, size, size);
+  c.restore();
+};
+
+/**
+ * The C at the centre, spinning up into water.
+ *
+ * `u` runs 0 → 1 across `T.spin`. It arrives facing the back at the size it
+ * has always been, then turns — gradually, then fast — with a motion-blur
+ * trail widening behind it. Under the same rotation the photograph of the
+ * blob crossfades in, a second pose takes over, and by full speed the splash
+ * is already blooming out of it.
+ */
+const drawSpin = (
+  c: CanvasRenderingContext2D, shapes: Shapes, W: number, H: number,
+  dpr: number, now: number, u: number, water: Water,
+) => {
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.globalCompositeOperation = 'source-over';
+  c.globalAlpha = 1;
+  c.fillStyle = '#000000';
+  c.fillRect(0, 0, W, H);
+
+  const x = W / 2;
+  const y = H / 2;
+  const logo = logoScaleOf(W, H);
+  const R = 101 * logo;
+
+  // Gradual, then fast: the whole rotation eased in, so it never snaps.
+  const rot = Math.PI + TAU * 5.4 * (u * u);
+  const step = 0.1 + 1.5 * u * u; // radians between the blur ghosts
+  const melt = arrived(water.blob) ? band(u, 0.3, 0.62) : 0;
+  const pose2 = band(u, 0.5, 0.78);
+
+  // The lime it swallowed, letting go of the light.
+  const glow = band(u, 0, 0.14) * (1 - band(u, 0.3, 0.85));
+  if (glow > 0.01) {
+    const gr = c.createRadialGradient(x, y, R * 0.4, x, y, R * 3);
+    gr.addColorStop(0, `rgba(193,230,33,${0.24 * glow})`);
+    gr.addColorStop(1, 'rgba(193,230,33,0)');
+    c.fillStyle = gr;
+    c.fillRect(0, 0, W, H);
+  }
+
+  // The letter, still turning: a trail of itself behind the leading edge.
+  const letter = 1 - melt;
+  if (letter > 0.01) {
+    const ghosts = u > 0.12 ? 4 : 0;
+    for (let i = ghosts; i >= 1; i -= 1) {
+      drawC(c, shapes, x, y, logo, rot - step * i, css(CHOP_LIME), 45, 1,
+        letter * (0.05 + 0.09 * (1 - i / (ghosts + 1))) * (0.4 + u));
+    }
+    drawC(c, shapes, x, y, logo, rot, css(CHOP_LIME), 45, 1, letter);
+  }
+
+  // The photograph of real water, under the same rotation: the crossfade
+  // that turns the spin into liquid.
+  if (melt > 0.01) {
+    const size = R * 3;
+    const pulse = 1 + 0.03 * Math.sin(now / 110);
+    const pose = (img: HTMLImageElement, a: number) => {
+      if (a <= 0.01 || !arrived(img)) return;
+      c.save();
+      c.globalAlpha = a;
+      c.translate(x, y);
+      c.rotate(rot);
+      c.scale(pulse, 2 - pulse);
+      c.drawImage(img, -size / 2, -size / 2, size, size);
+      c.restore();
+    };
+    pose(water.blob, melt * (1 - pose2));
+    pose(water.blob2, melt * pose2);
+  }
+
+  // The splash, blooming out of the spin — it carries into the flood.
+  drawSplash(c, W, H, now, band(u, 0.72, 1) * 0.3, water.splash);
+  c.globalAlpha = 1;
+};
+
+/* ── The sheet the cursor wipes ────────────────────────────────────────── */
+
+/** The finished flood, painted once: what the wipe erases. */
+type WaterLayer = { cv: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
+let floodLayer: WaterLayer | null = null;
+const layerFor = (W: number, H: number, dpr: number): WaterLayer | null => {
+  const w = Math.round(W * dpr);
+  const h = Math.round(H * dpr);
+  if (floodLayer && floodLayer.cv.width === w && floodLayer.cv.height === h) return floodLayer;
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return null;
+    floodLayer = { cv, ctx };
+    return floodLayer;
+  } catch {
+    return null;
+  }
+};
+
+/** Paint the sheet: deep water with the photograph of water lit into it. */
+const paintLayer = (W: number, H: number, dpr: number, water: Water): WaterLayer | null => {
+  const l = layerFor(W, H, dpr);
+  if (!l) return null;
+  const { ctx } = l;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  const gr = ctx.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, WATER_TOP);
+  gr.addColorStop(0.3, 'rgba(11,30,48,0.95)');
+  gr.addColorStop(0.62, WATER_MID);
+  gr.addColorStop(0.86, WATER_DEEP);
+  gr.addColorStop(1, WATER_FLOOR);
+  ctx.fillStyle = gr;
+  ctx.fillRect(0, 0, W, H);
+  if (arrived(water.flood)) {
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = 0.95;
+    ctx.drawImage(water.flood, 0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+  return l;
+};
+
+/** Push the water out from under the cursor: a soft brush, eaten away. */
+const eraseAt = (l: WaterLayer, x: number, y: number, r: number, dpr: number) => {
+  const { ctx } = l;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalCompositeOperation = 'destination-out';
+  const g = ctx.createRadialGradient(x, y, r * 0.3, x, y, r);
+  g.addColorStop(0, 'rgba(0,0,0,0.62)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+};
+
+/**
+ * The wipe: the sheet as it stands, with light still drifting over it and
+ * the water piled along every stroke the cursor has made — a bright rim
+ * that swells and fades the way a real edge does when you push it.
+ */
+const drawWipe = (
+  c: CanvasRenderingContext2D, W: number, H: number, dpr: number, now: number,
+  layer: WaterLayer | null, water: Water,
+  strokes: Array<{ x: number; y: number; at: number; r: number }>,
+) => {
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.globalCompositeOperation = 'source-over';
+  c.globalAlpha = 1;
+  c.clearRect(0, 0, W, H);
+  if (!layer) return;
+  c.drawImage(layer.cv, 0, 0, W, H);
+
+  // Light still moving on the water — and on the glass where it has gone.
+  if (arrived(water.flood)) {
+    c.save();
+    c.globalCompositeOperation = 'screen';
+    c.globalAlpha = 0.07;
+    c.drawImage(water.flood,
+      Math.sin(now / 2600) * 12 - 6, Math.cos(now / 3100) * 9 - 4, W + 12, H + 8);
+    c.restore();
+  }
+
+  // The rim a stroke pushes up: bright, swelling, gone in under a second.
+  for (let i = strokes.length - 1; i >= 0; i -= 1) {
+    const s = strokes[i];
+    const age = now - s.at;
+    if (age > 700) { strokes.splice(i, 1); continue; }
+    const k = 1 - age / 700;
+    c.globalAlpha = 0.5 * k;
+    c.strokeStyle = '#eaf7ff';
+    c.lineWidth = 1 + 2.5 * k;
+    c.beginPath();
+    c.arc(s.x, s.y, s.r * (0.72 + 0.3 * (1 - k)), 0, TAU);
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+};
+
+/**
+ * The sheet leaves: whatever the cursor did not move sheets off the bottom
+ * of the screen under its own weight, with a bright lip at the edge where
+ * the water is letting go of the glass.
+ */
+const drawDrain = (
+  c: CanvasRenderingContext2D, W: number, H: number, dpr: number, now: number,
+  d: number, layer: WaterLayer | null,
+) => {
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.globalCompositeOperation = 'source-over';
+  c.globalAlpha = 1;
+  c.clearRect(0, 0, W, H);
+  if (!layer) return;
+
+  const drop = inOut(d) * H * 1.2;
+  c.save();
+  c.translate(0, drop);
+  c.globalAlpha = 1 - band(d, 0.7, 1);
+  c.drawImage(layer.cv, 0, 0, W, H);
+  c.restore();
+  c.globalAlpha = 1;
+
+  // The lip: water letting go of the top of the pane.
+  if (d < 0.92 && drop < H + 60) {
+    const lip = c.createLinearGradient(0, drop - 26, 0, drop + 34);
+    lip.addColorStop(0, 'rgba(234,247,253,0)');
+    lip.addColorStop(0.55, `rgba(234,247,253,${0.5 * (1 - d)})`);
+    lip.addColorStop(1, 'rgba(160,210,235,0)');
+    c.fillStyle = lip;
+    c.fillRect(0, drop - 26, W, 60);
+    // Drops still hanging off the leaving edge.
+    c.fillStyle = '#ffffff';
+    for (const dr of DROPS) {
+      const fy = drop + ((now * 0.0006 * dr.sp + dr.lag) % 1) * 90;
+      c.globalAlpha = 0.5 * (1 - d) * (1 - dr.lag);
+      c.beginPath();
+      c.ellipse((dr.a / TAU) * W, fy, dr.sz * 0.5, dr.sz * 0.9, 0, 0, TAU);
+      c.fill();
+    }
+    c.globalAlpha = 1;
+  }
 };
 
 /* ── The vault ─────────────────────────────────────────────────────────── */
@@ -1028,9 +1324,9 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
   const degRefs = useRef<Array<HTMLElement | null>>([]);
   const barRefs = useRef<Array<HTMLElement | null>>([]);
   const doneRef = useRef(onDone);
-  doneRef.current = onDone;
+  doneRef.current = () => { landOnHero(); onDone(); };
   const revealRef = useRef(onReveal);
-  revealRef.current = onReveal;
+  revealRef.current = () => { landOnHero(); onReveal(); };
 
   const vault = useRef<Vault>({
     started: false,
@@ -1046,6 +1342,8 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
   const [step, setStep] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);
+  /** The one line of instruction while the visitor holds the water. */
+  const [hint, setHint] = useState(false);
 
   // Off until asked for: a portfolio should not make noise uninvited.
   const [sound, setSound] = useState(false);
@@ -1179,6 +1477,9 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     // No canvas, no vault. Nobody is ever locked out of the site.
     if (!canvas || !c) { doneRef.current(); return; }
 
+    // Whatever brought them here, the site opens ON the hero.
+    landOnHero();
+
     const shapes = buildShapes();
     const v = vault.current;
     let raf = 0;
@@ -1192,11 +1493,27 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     let revealed = false;
     let layout: Layout | null = null;
 
+    /* The flood, then the wipe: real water the cursor pushes aside. */
+    const water = loadWater();
+    let layer: WaterLayer | null = null;
+    let wipe = false;
+    let draining = false;
+    let wipeAt = 0;
+    let drainAt = 0;
+    let moved = false;
+    let lastMove = 0;
+    let hintOn = false;
+    let marked = 0;
+    const strokes: Array<{ x: number; y: number; at: number; r: number }> = [];
+    const COLS = 48;
+    const ROWS = 30;
+    const grid = new Uint8Array(COLS * ROWS);
+
     const cues: Array<[number, 'bolt' | 'unlock' | 'splash' | 'glass']> = [
       [T.bolt[0], 'bolt'],
       [T.join[0], 'unlock'],
-      [T.splash[0] + 40, 'splash'],
-      [T.glass[0], 'glass'],
+      // The glass cue is not on the clock: it fires when the drain lets go.
+      [T.flood[0] + 40, 'splash'],
     ];
 
     const frame = (now: number) => {
@@ -1285,8 +1602,8 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         const before = t;
         t += dt;
         // Never open onto a homepage whose glass has not arrived yet.
-        if (before <= T.splash[0] && t > T.splash[0] && waited < MAX_WAIT_MS && !heroReady()) {
-          t = T.splash[0];
+        if (before <= T.flood[0] && t > T.flood[0] && waited < MAX_WAIT_MS && !heroReady()) {
+          t = T.flood[0];
           waited += dt;
         }
         if (cue < cues.length && t >= cues[cue][0]) {
@@ -1298,34 +1615,134 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
           soundRef.current?.chomp();
           chewed += 1;
         }
-        const fadeChrome = String(1 - span(t, [T.devour[0], T.devour[0] + 500]));
-        if (controlsRef.current) controlsRef.current.style.opacity = fadeChrome;
-        if (readoutRef.current) readoutRef.current.style.opacity = fadeChrome;
-        // Two moments, because they are two different things. The homepage
-        // is let in while the sheet is still running off the edges, so the
-        // headline rises through the water rather than after it. The overlay
-        // goes once the sheet has cleared the corners.
-        if (!revealed && t >= mix(T.glass[0], T.glass[1], REVEAL_AT)) {
+        // The chrome steps aside once the C starts its run — and comes back
+        // for the wipe, so Skip is there while the visitor is playing.
+        const readoutFade = String(1 - span(t, [T.devour[0], T.devour[0] + 500]));
+        if (controlsRef.current) {
+          controlsRef.current.style.opacity = (wipe && !draining) ? '1' : readoutFade;
+        }
+        if (readoutRef.current) readoutRef.current.style.opacity = readoutFade;
+        // The hero is let in behind the sheet as it closes over the page, so
+        // its headline rises through the water rather than after it.
+        if (!revealed && t >= mix(T.flood[0], T.flood[1], REVEAL_AT)) {
           revealed = true;
           revealRef.current();
         }
-        if (t >= mix(T.glass[0], T.glass[1], CLEAR_AT)) { cancelAnimationFrame(raf); doneRef.current(); return; }
+      }
+
+      // The flood has covered the screen: the sheet becomes the layer the
+      // cursor wipes, and time hands over to the visitor.
+      if (!wipe && !draining && t >= T.flood[1]) {
+        layer = paintLayer(W, H, dpr, water);
+        wipe = true;
+        wipeAt = now;
+        lastMove = now;
+        hintOn = true;
+        setHint(true);
+      }
+      // Enough has been moved — or nobody is moving it — and the rest of
+      // the sheet gives up and drains.
+      if (wipe && !draining) {
+        const idleAll = now - wipeAt;
+        if (marked >= Math.ceil(grid.length * 0.45)
+          || idleAll > 15000
+          || (moved && now - lastMove > 6500)
+          || (!moved && idleAll > 9000)) {
+          draining = true;
+          drainAt = now;
+          soundRef.current?.glass();
+          if (hintOn) { hintOn = false; setHint(false); }
+        }
+      }
+      if (draining && now - drainAt >= 1150) {
+        cancelAnimationFrame(raf);
+        doneRef.current();
+        return;
       }
 
       const box = layout as Layout;
-      if (t >= T.splash[0]) {
-        drawWater(c, W, H, dpr, now, span(t, T.splash), span(t, T.glass),
-          () => drawDevour(c, shapes, box, W, H, dpr, now, 1),
-          () => drawFinalC(c, shapes, W, H));
+      if (draining) {
+        drawDrain(c, W, H, dpr, now, out(Math.min(1, (now - drainAt) / 1150)), layer);
+      } else if (wipe) {
+        drawWipe(c, W, H, dpr, now, layer, water, strokes);
+      } else if (t >= T.flood[0]) {
+        const w = span(t, T.flood);
+        drawWater(c, W, H, dpr, now, w,
+          () => {
+            // The plate the flood runs across: the C, and the light of the
+            // surface writhing over it.
+            drawDevour(c, shapes, box, W, H, dpr, now, 1);
+            drawCaustics(c, W, H, now, 0.55 + 0.35 * band(w, 0, 0.5));
+          },
+          () => drawFinalC(c, shapes, W, H),
+          water);
+      } else if (t >= T.spin[0]) {
+        drawSpin(c, shapes, W, H, dpr, now, span(t, T.spin), water);
       } else if (t >= T.devour[0]) {
         drawDevour(c, shapes, box, W, H, dpr, now, span(t, T.devour));
       } else {
         drawVault(c, shapes, v, box, W, H, dpr, now, t, out(enter), guide * out(enter));
       }
     };
+    /* The cursor is the hand that clears the water: a soft brush that eats
+       the sheet away, joined up between move events so a fast flick still
+       leaves one continuous stroke. */
+    const onMove = (ev: MouseEvent) => {
+      if (!wipe || draining || !layer) return;
+      const rect = canvas.getBoundingClientRect();
+      const bw = rect.width || canvas.clientWidth;
+      const bh = rect.height || canvas.clientHeight;
+      if (!bw || !bh) return;
+      const x = ev.clientX - rect.left;
+      const y = ev.clientY - rect.top;
+      if (x < -100 || y < -100 || x > bw + 100 || y > bh + 100) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const r = Math.min(bw, bh) * 0.07 + 34;
+      const prev = strokes[strokes.length - 1];
+      const gap = prev ? Math.hypot(x - prev.x, y - prev.y) : 0;
+      const steps = gap > 1 ? Math.min(12, Math.ceil(gap / (r * 0.45))) : 1;
+      for (let i = 1; i <= steps; i += 1) {
+        const f = i / steps;
+        eraseAt(layer, prev ? mix(prev.x, x, f) : x, prev ? mix(prev.y, y, f) : y, r, dpr);
+      }
+      strokes.push({ x, y, at: performance.now(), r });
+      if (strokes.length > 120) strokes.splice(0, strokes.length - 120);
+      // What has been moved, counted on a coarse grid — the measure of enough.
+      const gx = Math.floor((x / bw) * COLS);
+      const gy = Math.floor((y / bh) * ROWS);
+      for (let j = -1; j <= 1; j += 1) {
+        for (let i = -1; i <= 1; i += 1) {
+          const ax = gx + i;
+          const ay = gy + j;
+          if (ax < 0 || ay < 0 || ax >= COLS || ay >= ROWS) continue;
+          const idx = ay * COLS + ax;
+          if (!grid[idx]) { grid[idx] = 1; marked += 1; }
+        }
+      }
+      if (!moved) { moved = true; hintOn = false; setHint(false); }
+      lastMove = performance.now();
+    };
+    // Wipe without a pointer: Space or Enter lets the sheet go.
+    const onKeyWipe = (e: KeyboardEvent) => {
+      if (!wipe || draining) return;
+      if (e.key !== ' ' && e.key !== 'Enter' && e.key !== 'Spacebar') return;
+      e.preventDefault();
+      draining = true;
+      drainAt = performance.now();
+      soundRef.current?.glass();
+      if (hintOn) { hintOn = false; setHint(false); }
+    };
+    const root = rootRef.current;
+    root?.addEventListener('pointermove', onMove as EventListener);
+    root?.addEventListener('pointerdown', onMove as EventListener);
+    window.addEventListener('keydown', onKeyWipe);
+
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
+      root?.removeEventListener('pointermove', onMove as EventListener);
+      root?.removeEventListener('pointerdown', onMove as EventListener);
+      window.removeEventListener('keydown', onKeyWipe);
       soundRef.current?.dispose();
       soundRef.current = null;
     };
@@ -1414,6 +1831,17 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
             </>
           )}
         </div>
+      </div>
+
+      {/* Over the water: the one instruction the visitor needs. */}
+      <div
+        aria-hidden={!hint}
+        className="pointer-events-none absolute inset-x-6 bottom-[14vh] flex justify-center text-center transition-opacity duration-500"
+        style={{ opacity: hint ? 1 : 0 }}
+      >
+        <p className="chop-guide font-display text-lg leading-tight text-[#f5f3ee] [word-spacing:0.12em] md:text-2xl">
+          Move to clear the water
+        </p>
       </div>
 
       {/* Under the dials: the combination as a bank of number wheels. */}
