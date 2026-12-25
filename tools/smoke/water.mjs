@@ -127,11 +127,10 @@ check('the flood runs — the water is clipped and its rim curves',
   await until(() => (counts.clip || 0) > 0 && (counts.quadraticCurveTo || 0) > 0, 14000),
   `${counts.clip || 0} clips, ${counts.quadraticCurveTo || 0} curves`);
 
-/* The hero is let in while the water is still over it: its headline starts
- * rising behind the sheet, seen faintly through it. */
-check('the hero is let in while the water is still covering it',
-  await until(() => !window.document.querySelector('[data-opening]'), 16000)
-  && !!overlay(), `sealed=${!!window.document.querySelector('[data-opening]')}`);
+/* Nothing wakes behind the water: the hero is asleep, held on its first
+ * frame, and all the visitor glimpses is the photograph through the sheet. */
+check('the page stays asleep behind the water',
+  !!window.document.querySelector('[data-opening]'));
 
 /* The sheet has covered the screen and gone on living: water is painted
  * afresh every frame, and the wipe is not open yet. */
@@ -169,11 +168,13 @@ while (overlay() && rounds < 40) {
 check('the sheet drains and the opening lets go of the page', !overlay(),
   `after ${rounds} sweep(s)`);
 
-/* The water is given a beat to live before the cursor may clear it: the wipe
- * comes after the title has begun, not before it. */
-check('the wipe waits for the water to live before it opens',
-  coveredAtMs > 0 && Date.now() - coveredAtMs >= 1400,
-  `${Date.now() - coveredAtMs}ms of water`);
+/* The water is given a beat to live before the cursor may clear it, and the
+ * homepage is woken by that push — not by the water. */
+check('the water lives a beat before the wipe opens',
+  coveredAtMs > 0 && Date.now() - coveredAtMs >= 1500,
+  `${Date.now() - coveredAtMs}ms from cover to open`);
+check('the homepage wakes only once the water is pushed off it',
+  !window.document.querySelector('[data-opening]'));
 
 /* The last word on the scroll is the opening's own: the site is handed over
  * standing on the hero. */

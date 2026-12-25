@@ -84,13 +84,10 @@ const RUN_END = 0.68;
 /** The turn is done — mouth pointing at the back — from here it only travels. */
 const TURN_DONE = 0.84;
 
-/** Where the hero is let in: as the splash blooms, early in the flood, so its
- *  headline starts rising while the water is still climbing the page —
- *  faintly at first, seen through the water. */
-const REVEAL_AT = 0.2;
-/** How long the water lives, with the hero rising behind it, before the
- *  cursor can start pushing it away. The wipe comes after the title. */
-const WIPE_DELAY = 1700;
+/** How long the water is given to live, once it has covered the page, before
+ *  the cursor may start pushing it away. The hero stays asleep behind it: it
+ *  is only a glimpse of the photograph, no headline, no glass. */
+const WIPE_DELAY = 2200;
 
 /* ── Dial geometry, in dial-local units ─────────────────────────────────── */
 
@@ -492,8 +489,8 @@ const WATER_FLOOR = '#030a11';
 /** How opaque the sheet is ever allowed to get, top to bottom. The page behind
  *  it — the hero, its headline rising — keeps breathing through the water
  *  instead of being switched off behind it. */
-const THIN_TOP = 0.8;
-const THIN_FLOOR = 0.92;
+const THIN_TOP = 0.9;
+const THIN_FLOOR = 0.96;
 const thinDown = (ctx: CanvasRenderingContext2D, W: number, H: number) => {
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, `rgba(0,0,0,${THIN_TOP})`);
@@ -631,11 +628,22 @@ const drawWater = (
         sctx.save();
         sctx.clip(filmPath);
         sctx.globalCompositeOperation = 'screen';
-        sctx.globalAlpha = 0.95;
+        sctx.globalAlpha = 0.55;
         // Never a still: the water in the sheet is already moving as it grows.
         sctx.drawImage(water.flood,
           Math.sin(now / 2600) * W * 0.03, Math.cos(now / 3100) * H * 0.03,
           W * 1.06, H * 1.06);
+        sctx.restore();
+        // Deep, not milky: the sheet has a floor.
+        sctx.save();
+        sctx.globalCompositeOperation = 'source-over';
+        const deep = sctx.createLinearGradient(0, 0, 0, H);
+        deep.addColorStop(0, 'rgba(3,10,17,0.12)');
+        deep.addColorStop(0.6, 'rgba(4,13,21,0.2)');
+        deep.addColorStop(1, 'rgba(2,7,12,0.28)');
+        sctx.fillStyle = deep;
+        sctx.clip(filmPath);
+        sctx.fillRect(0, 0, W, H);
         sctx.restore();
       }
 
@@ -1169,14 +1177,15 @@ const eraseAt = (sh: WaterSheet, x: number, y: number, r: number, dpr: number) =
   mctx.globalCompositeOperation = 'source-over';
 };
 
-/** One moving photograph of water, screened into the sheet. */
+/** One moving photograph of water, composited into the sheet. */
 const drift = (
   x: CanvasRenderingContext2D, img: HTMLImageElement, W: number, H: number,
-  cx: number, cy: number, rot: number, zoom: number, alpha: number,
+  mode: GlobalCompositeOperation, cx: number, cy: number,
+  rot: number, zoom: number, alpha: number,
 ) => {
   if (alpha <= 0.01 || !arrived(img)) return;
   x.save();
-  x.globalCompositeOperation = 'screen';
+  x.globalCompositeOperation = mode;
   x.globalAlpha = alpha;
   x.translate(cx, cy);
   x.rotate(rot);
@@ -1185,14 +1194,79 @@ const drift = (
   x.restore();
 };
 
+/** The light breaking on the surface: soft, organic blooms that drift, so the
+ *  sheet never wears the same pattern twice — and never a lattice. */
+const drawGlints = (
+  x: CanvasRenderingContext2D, W: number, H: number, now: number, alpha: number,
+) => {
+  if (alpha <= 0.01) return;
+  x.save();
+  x.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 7; i += 1) {
+    const px = W * (0.5 + Math.sin(now / (2100 + i * 380) + i * 1.7) * 0.42);
+    const py = H * (0.5 + Math.cos(now / (2600 + i * 310) + i * 2.3) * 0.4);
+    const r = 90 + i * 46 + Math.sin(now / 1400 + i) * 22;
+    const g = x.createRadialGradient(px, py, 0, px, py, r);
+    g.addColorStop(0, `rgba(214,240,253,${alpha * 0.5})`);
+    g.addColorStop(0.45, `rgba(160,214,240,${alpha * 0.22})`);
+    g.addColorStop(1, 'rgba(120,180,215,0)');
+    x.fillStyle = g;
+    x.beginPath();
+    x.arc(px, py, r, 0, TAU);
+    x.fill();
+  }
+  x.restore();
+};
+
+/**
+ * The hero photograph, laid out exactly as the page has laid it out, so the
+ * sheet can hold it *inside* the water and ripple it — the page itself stays
+ * sealed underneath, and the glimpse through the water is this one.
+ */
+type HeroPlate = { img: HTMLImageElement; dx: number; dy: number; dw: number; dh: number };
+let heroCache: { at: number; W: number; H: number; val: HeroPlate | null } =
+  { at: -1e9, W: 0, H: 0, val: null };
+const heroPlate = (W: number, H: number, now: number): HeroPlate | null => {
+  if (heroCache.W === W && heroCache.H === H && now - heroCache.at < 300) return heroCache.val;
+  let val: HeroPlate | null = null;
+  const el = document.querySelector<HTMLImageElement>('#hero img.hero-photo');
+  if (el && el.complete && el.naturalWidth > 0) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      // `object-fit: cover`, in the same terms the browser uses.
+      const fit = Math.max(r.width / el.naturalWidth, r.height / el.naturalHeight);
+      const dw = el.naturalWidth * fit;
+      const dh = el.naturalHeight * fit;
+      const [px, py] = (getComputedStyle(el).objectPosition || '50% 50%')
+        .trim()
+        .split(/\s+/)
+        .map((v) => (v.endsWith('%') ? parseFloat(v) / 100 : 0.5));
+      val = {
+        img: el,
+        dx: r.left + (r.width - dw) * (px || 0),
+        dy: r.top + (r.height - dh) * (py || 0),
+        dw,
+        dh,
+      };
+    }
+  }
+  heroCache = { at: now, W, H, val };
+  return val;
+};
+
 /**
  * Paint the living water for this frame and mask it to what the cursor has
  * left, then hand it back for compositing. `since` is how long the sheet has
- * held (ms), which only feeds its very first, quieter moments.
+ * held (ms): the hero comes up through the water as it settles.
+ *
+ * The water is not a wash laid over a picture — it darkens and textures what
+ * is under it (multiply), its ridges catch the light (screen), and the light
+ * on its surface keeps moving. That is what makes it water and not a tint.
  */
 const paintSheet = (
   c: CanvasRenderingContext2D, W: number, H: number, dpr: number, now: number,
-  sh: WaterSheet, water: Water, since: number, place?: { y?: number; alpha?: number },
+  sh: WaterSheet, water: Water, since: number,
+  place?: { y?: number; alpha?: number; glimpse?: number },
 ) => {
   const { wctx: x, scale } = sh;
   x.setTransform(scale, 0, 0, scale, 0, 0);
@@ -1212,44 +1286,77 @@ const paintSheet = (
   x.fillStyle = gr;
   x.fillRect(0, 0, W, H);
 
-  // Two currents of the same real water, sliding against each other.
-  drift(x, water.flood, W, H,
-    W / 2 + Math.sin(now / 3100) * W * 0.05, H / 2 + Math.cos(now / 3700) * H * 0.04,
-    0.02 * Math.sin(now / 5200), 1.18, 0.62);
-  drift(x, water.flood, W, H,
-    W / 2 + Math.cos(now / 2300) * W * 0.06, H / 2 + Math.sin(now / 2900) * H * 0.05,
-    -0.03 * Math.cos(now / 4400), 1.34, 0.4);
-  // The splash, still hanging in the water and slowly letting go of itself.
-  const splashK = 1 - band(since, 0, 2400);
-  drift(x, water.splash, W, H, W / 2, H / 2,
-    0.05 * Math.sin(now / 3600), 1.2 + splashK * 0.2, 0.12 * splashK);
-  // A third, very soft pass for the swell of the surface itself.
-  drift(x, water.blob, W, H, W / 2 + Math.sin(now / 4100) * 40, H / 2,
-    0.1 * Math.sin(now / 6100), 3.1, 0.16);
+  // The hero, held inside the water: the same photograph the page laid out,
+  // laid out again here, so it ripples with the sheet instead of sitting
+  // still underneath it. It comes up as the water settles over the page.
+  const plate = heroPlate(W, H, now);
+  const seeing = (0.12 + 0.56 * band(since, 0, 1000)) * (place?.glimpse ?? 1);
+  if (plate && seeing > 0.01) {
+    x.globalAlpha = seeing;
+    x.drawImage(plate.img, plate.dx, plate.dy, plate.dw, plate.dh);
+    x.globalAlpha = 1;
+  }
 
-  // The light of the surface crawling over it: the sheet is lit from within.
+  // Two currents of the same real water, sliding against each other: each
+  // pass darkens the sheet into the shape of its own ripples...
+  drift(x, water.flood, W, H, 'multiply',
+    W / 2 + Math.sin(now / 2400) * W * 0.09, H / 2 + Math.cos(now / 2900) * H * 0.06,
+    0.022 * Math.sin(now / 3800), 1.25, 0.7);
+  drift(x, water.flood, W, H, 'multiply',
+    W / 2 + Math.cos(now / 1900) * W * 0.1, H / 2 + Math.sin(now / 2300) * H * 0.07,
+    -0.03 * Math.cos(now / 3100), 1.5, 0.3);
+  // ...and the third catches the light on their ridges.
+  drift(x, water.flood, W, H, 'screen',
+    W / 2 + Math.cos(now / 2100) * W * 0.11, H / 2 + Math.sin(now / 2600) * H * 0.07,
+    -0.02 * Math.cos(now / 2900), 1.3, 0.26);
+  drift(x, water.blob2, W, H, 'screen',
+    W / 2 + Math.sin(now / 3300) * W * 0.07, H / 2 + Math.cos(now / 2700) * H * 0.08,
+    0.03 * Math.sin(now / 5200), 1.7, 0.16);
+  const splashK = 1 - band(since, 0, 2400);
+  drift(x, water.splash, W, H, 'screen', W / 2, H / 2,
+    0.05 * Math.sin(now / 3600), 1.4, 0.1 * splashK);
+
+  // The light of the surface, breaking and drifting.
+  drawGlints(x, W, H, now, 0.55);
+
+  // One long rake of light travelling across the face of the water, so the
+  // sheet is never lit the same way twice.
   x.save();
   x.globalCompositeOperation = 'lighter';
-  drawCaustics(x, W, H, now, 0.5);
+  const bx = ((now / 16) % (W * 2.2)) - W * 0.6;
+  const beam = x.createLinearGradient(bx - W * 0.22, 0, bx + W * 0.22, H * 0.5);
+  beam.addColorStop(0, 'rgba(255,255,255,0)');
+  beam.addColorStop(0.5, 'rgba(206,234,250,0.1)');
+  beam.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = beam;
+  x.fillRect(0, 0, W, H);
   x.restore();
 
   // Air still coming up through it.
   x.save();
-  x.strokeStyle = 'rgba(255,255,255,0.5)';
-  x.fillStyle = 'rgba(234,247,255,0.1)';
+  x.strokeStyle = 'rgba(255,255,255,0.4)';
+  x.fillStyle = 'rgba(234,247,255,0.08)';
   x.lineWidth = 1.1;
   for (const b of BUBBLES) {
-    const t = (now * 0.00013 * b.sp + b.y) % 1;
+    const t = (now * 0.00024 * b.sp + b.y) % 1;
     const by = H * (1 - t);
-    const bx = W * (0.5 + b.x * 0.55) + Math.sin(now / 640 + b.y * 17) * 10;
+    const bxp = W * (0.5 + b.x * 0.55) + Math.sin(now / 520 + b.y * 17) * 16;
     const rr = b.r * (0.7 + 0.3 * Math.sin(t * Math.PI));
-    x.globalAlpha = 0.5 * Math.sin(t * Math.PI);
+    x.globalAlpha = 0.45 * Math.sin(t * Math.PI);
     x.beginPath();
-    x.arc(bx, by, rr, 0, TAU);
+    x.arc(bxp, by, rr, 0, TAU);
     x.fill();
     x.stroke();
   }
   x.restore();
+
+  // Depth: the floor of the sheet is darker than its surface.
+  const veil = x.createLinearGradient(0, 0, 0, H);
+  veil.addColorStop(0, 'rgba(3,10,17,0.1)');
+  veil.addColorStop(0.55, 'rgba(4,13,21,0.16)');
+  veil.addColorStop(1, 'rgba(2,7,12,0.22)');
+  x.fillStyle = veil;
+  x.fillRect(0, 0, W, H);
 
   // Deep water, not paint — and then the shape the cursor has left of it.
   thinDown(x, W, H);
@@ -1264,12 +1371,28 @@ const paintSheet = (
   c.globalAlpha = 1;
   c.clearRect(0, 0, W, H);
   c.save();
-  c.translate(0, place?.y || 0);
+  c.translate(0, place?.y ?? 0);
   c.globalAlpha = place?.alpha ?? 1;
-  c.drawImage(sh.wet, 0, 0, W, H);
+  // The surface keeps moving: the sheet is drawn back in bands, each row
+  // pushed sideways by a travelling wave, so every highlight in the water is
+  // somewhere else a moment later. Water, not a photograph of water.
+  const bands = 30;
+  const bh = H / bands;
+  const amp = 12;
+  const s = sh.scale;
+  const shift = (y: number) =>
+    Math.sin(now / 640 + y * 0.013) * 7 + Math.sin(now / 430 + y * 0.029) * 3.5;
+  for (let i = 0; i < bands; i += 1) {
+    const y = i * bh;
+    const sy = Math.max(0, (y - 1.5) * s);
+    const sh2 = Math.min(sh.wet.height - sy, (bh + 3) * s);
+    if (sh2 <= 0) continue;
+    c.drawImage(sh.wet,
+      0, sy, sh.wet.width, sh2,
+      shift(y) - amp, y - 1.5, W + amp * 2, bh + 3);
+  }
   c.restore();
 };
-
 /**
  * The sheet covering the page: the water, alive, with the hero breathing
  * faintly underneath it. The plate is already gone by the time this takes
@@ -1317,7 +1440,9 @@ const drawDrain = (
   // It is still water on the way down, not a picture of water.
   const drop = inOut(d) * H * 1.2;
   paintSheet(c, W, H, dpr, now, sh, water, since,
-    { y: drop, alpha: 1 - band(d, 0.72, 1) });
+    // The glimpse goes as the water does: what is left above it is the page
+    // itself, at full strength.
+    { y: drop, alpha: 1 - band(d, 0.72, 1), glimpse: 1 - inOut(d) * 0.9 });
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.globalCompositeOperation = 'source-over';
   c.globalAlpha = 1;
@@ -1673,7 +1798,6 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     let coveredAt = 0;
     let drainAt = 0;
     let moved = false;
-    let lastMove = 0;
     let hintOn = false;
     let marked = 0;
     const strokes: Array<{ x: number; y: number; at: number; r: number }> = [];
@@ -1794,12 +1918,6 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
           controlsRef.current.style.opacity = (wipeOpen && !draining) ? '1' : readoutFade;
         }
         if (readoutRef.current) readoutRef.current.style.opacity = readoutFade;
-        // The hero is let in behind the sheet as it closes over the page, so
-        // its headline rises through the water rather than after it.
-        if (!revealed && t >= mix(T.flood[0], T.flood[1], REVEAL_AT)) {
-          revealed = true;
-          revealRef.current();
-        }
       }
 
       // The flood has covered the screen. The water goes on living, and the
@@ -1809,14 +1927,12 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         sheet = buildSheet(W, H, dpr);
         covered = true;
         coveredAt = now;
-        lastMove = now;
       }
       if (covered) {
         since = now - coveredAt;
         if (!wipeOpen && since >= WIPE_DELAY) {
           wipeOpen = true;
           wipeAt = now;
-          lastMove = now;
           hintOn = true;
           setHint(true);
         }
@@ -1824,16 +1940,20 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
       // Enough has been moved — or nobody is moving it — and the rest of
       // the sheet gives up and drains.
       if (wipeOpen && !draining) {
-        const idleAll = now - wipeAt;
-        if (marked >= Math.ceil(grid.length * 0.45)
-          || idleAll > 15000
-          || (moved && now - lastMove > 6500)
-          || (!moved && idleAll > 9000)) {
+        // Only the visitor's own hands take the water away — plus a long
+        // failsafe, so nobody is ever left holding a screen of water.
+        if (marked >= Math.ceil(grid.length * 0.45) || now - wipeAt > 45000) {
           draining = true;
           drainAt = now;
           soundRef.current?.glass();
           if (hintOn) { hintOn = false; setHint(false); }
         }
+      }
+      // The visitor has pushed the water off the page: only now does the
+      // homepage wake up — the split-flap headline, then the glass.
+      if (draining && !revealed) {
+        revealed = true;
+        revealRef.current();
       }
       if (draining && now - drainAt >= 1150) {
         cancelAnimationFrame(raf);
@@ -1902,7 +2022,6 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         }
       }
       if (!moved) { moved = true; hintOn = false; setHint(false); }
-      lastMove = performance.now();
     };
     // Wipe without a pointer: Space or Enter lets the sheet go.
     const onKeyWipe = (e: KeyboardEvent) => {
@@ -2022,7 +2141,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         style={{ opacity: hint ? 1 : 0 }}
       >
         <p className="chop-guide font-display text-lg leading-tight text-[#f5f3ee] [word-spacing:0.12em] md:text-2xl">
-          Move to clear the water
+          Move to sweep the water away
         </p>
       </div>
 

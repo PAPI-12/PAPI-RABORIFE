@@ -998,7 +998,15 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
               decoding="async"
               onError={(e) => { e.currentTarget.style.display = 'none'; }}
             />
-            <canvas ref={eraserRef} className="hero-rain absolute inset-0 w-full h-full pointer-events-none z-[3]" aria-hidden />
+            {/* The glass comes into effect only once the headline has
+                split-flapped in: before that there is nothing over the
+                photograph but the clean original. */}
+            <canvas
+              ref={eraserRef}
+              className="hero-rain absolute inset-0 w-full h-full pointer-events-none z-[3]"
+              aria-hidden
+              style={{ opacity: introComplete ? 1 : 0, transition: 'opacity 900ms ease' }}
+            />
           </>
         )}
       </div>
