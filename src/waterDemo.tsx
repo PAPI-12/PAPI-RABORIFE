@@ -13,6 +13,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import Hero from './components/Hero';
+import CustomCursor from './components/CustomCursor';
 import {
   LOOK, buildSheet, eraseAt, loadWater, paintSheet, resetSheet,
   type Water, type WaterSheet, type WaterLook,
@@ -87,6 +88,7 @@ const Lab = () => {
     const start = performance.now();
     let since = 0;
     const strokes: Array<{ x: number; y: number; at: number; r: number }> = [];
+    const at = { x: -9999, y: -9999, on: false };
     let frames = 0;
     let mark = performance.now();
     let tick = resetTick.current;
@@ -115,7 +117,9 @@ const Lab = () => {
       const vis = 1 - liftRef.current;
       c.setTransform(1, 0, 0, 1, 0, 0);
       if (vis <= 0.001) { c.clearRect(0, 0, w, h); return; }
-      paintSheet(c, W, H, dpr, now, sheet, water, held, { alpha: vis }, lookRef.current);
+      paintSheet(c, W, H, dpr, now, sheet, water, held,
+        { alpha: vis, pointer: at.on ? { x: at.x, y: at.y } : undefined },
+        lookRef.current);
 
       // The rim a stroke pushes up, so the wipe reads as water and not an
       // eraser — the opening draws the same thing.
@@ -152,11 +156,13 @@ const Lab = () => {
       const x = ev.clientX - rect.left;
       const y = ev.clientY - rect.top;
       if (x < 0 || y < 0 || x > W || y > H) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const r = Math.min(W, H) * 0.07 + 34;
-      eraseAt(sheet, x, y, r, dpr);
+      const r = Math.min(W, H) * 0.08 + 40;
+      eraseAt(sheet, x, y, r);
       strokes.push({ x, y, at: performance.now(), r });
       if (strokes.length > 120) strokes.splice(0, 120);
+      at.x = x;
+      at.y = y;
+      at.on = true;
     };
     canvas.addEventListener('pointermove', onMove);
     canvas.addEventListener('pointerdown', onMove);
@@ -176,10 +182,11 @@ const Lab = () => {
       <HeroBoundary>
         <Hero sealed />
       </HeroBoundary>
+      <CustomCursor />
 
       <canvas
         ref={canvasRef}
-        className="fixed inset-0 z-[60] h-full w-full cursor-none touch-none"
+        className="fixed inset-0 z-[60] h-full w-full touch-none"
         style={{ opacity: lift >= 1 ? 0 : 1 }}
         aria-hidden
       />

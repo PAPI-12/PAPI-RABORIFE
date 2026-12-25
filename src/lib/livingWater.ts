@@ -36,17 +36,17 @@ export type WaterLook = {
 export const LOOK: WaterLook = {
   glimpseBase: 0.12,
   glimpse: 0.56,
-  depth: 1,
-  light: 0.55,
+  depth: 1.3,
+  light: 0.45,
   motion: 1,
   amp: 12,
 };
 
-export const WATER_TOP = '#12324a';
-export const WATER_SURFACE = '#0b1f32';
-export const WATER_MID = '#081724';
-export const WATER_DEEP = '#050f1a';
-export const WATER_FLOOR = '#030a11';
+export const WATER_TOP = '#171a1c';
+export const WATER_SURFACE = '#101314';
+export const WATER_MID = '#0a0d0e';
+export const WATER_DEEP = '#06080a';
+export const WATER_FLOOR = '#040506';
 
 /** How opaque the sheet is ever allowed to get, top to bottom. The page behind
  *  it — the hero, its headline rising — keeps breathing through the water
@@ -120,9 +120,9 @@ export const drawGlints = (
     const py = H * (0.5 + Math.cos(now / (2600 + i * 310) + i * 2.3) * 0.4);
     const r = 90 + i * 46 + Math.sin(now / 1400 + i) * 22;
     const g = x.createRadialGradient(px, py, 0, px, py, r);
-    g.addColorStop(0, `rgba(214,240,253,${alpha * 0.5})`);
-    g.addColorStop(0.45, `rgba(160,214,240,${alpha * 0.22})`);
-    g.addColorStop(1, 'rgba(120,180,215,0)');
+    g.addColorStop(0, `rgba(255,255,255,${alpha * 0.5})`);
+    g.addColorStop(0.45, `rgba(232,238,243,${alpha * 0.22})`);
+    g.addColorStop(1, 'rgba(200,210,218,0)');
     x.fillStyle = g;
     x.beginPath();
     x.arc(px, py, r, 0, TAU);
@@ -221,13 +221,17 @@ export const resetSheet = () => {
 };
 
 /** Push the water out from under the cursor: a soft brush, eaten away. */
-export const eraseAt = (sh: WaterSheet, x: number, y: number, r: number, dpr: number) => {
-  const s = sh.scale / dpr;
+export const eraseAt = (sh: WaterSheet, x: number, y: number, r: number) => {
   const { mctx } = sh;
-  mctx.setTransform(s, 0, 0, s, 0, 0);
+  // The mask lives at the sheet's own scale: CSS pixels in, mask pixels out.
+  // Anything else and the brush trails behind the cursor on a retina screen.
+  mctx.setTransform(sh.scale, 0, 0, sh.scale, 0, 0);
   mctx.globalCompositeOperation = 'destination-out';
-  const g = mctx.createRadialGradient(x, y, r * 0.3, x, y, r);
-  g.addColorStop(0, 'rgba(0,0,0,0.62)');
+  // A firm core under a soft edge: one pass opens a clear hole, and what is
+  // left behind reads as water being pushed rather than an eraser.
+  const g = mctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, 'rgba(0,0,0,0.95)');
+  g.addColorStop(0.55, 'rgba(0,0,0,0.55)');
   g.addColorStop(1, 'rgba(0,0,0,0)');
   mctx.fillStyle = g;
   mctx.beginPath();
@@ -247,7 +251,7 @@ export const eraseAt = (sh: WaterSheet, x: number, y: number, r: number, dpr: nu
 export const paintSheet = (
   c: CanvasRenderingContext2D, W: number, H: number, dpr: number, now: number,
   sh: WaterSheet, water: Water, since: number,
-  place?: { y?: number; alpha?: number; glimpse?: number },
+  place?: { y?: number; alpha?: number; glimpse?: number; pointer?: { x: number; y: number } },
   look?: Partial<WaterLook>,
 ) => {
   const L = { ...LOOK, ...look };
@@ -285,17 +289,17 @@ export const paintSheet = (
   // pass darkens the sheet into the shape of its own ripples...
   drift(x, water.flood, W, H, 'multiply',
     W / 2 + Math.sin(t / 2400) * W * 0.09, H / 2 + Math.cos(t / 2900) * H * 0.06,
-    0.022 * Math.sin(t / 3800), 1.25, 0.7);
+    0.022 * Math.sin(t / 3800), 1.25, 0.8);
   drift(x, water.flood, W, H, 'multiply',
     W / 2 + Math.cos(t / 1900) * W * 0.1, H / 2 + Math.sin(t / 2300) * H * 0.07,
     -0.03 * Math.cos(t / 3100), 1.5, 0.3);
   // ...and the third catches the light on their ridges.
   drift(x, water.flood, W, H, 'screen',
     W / 2 + Math.cos(t / 2100) * W * 0.11, H / 2 + Math.sin(t / 2600) * H * 0.07,
-    -0.02 * Math.cos(t / 2900), 1.3, 0.26);
+    -0.02 * Math.cos(t / 2900), 1.3, 0.18);
   drift(x, water.blob2, W, H, 'screen',
     W / 2 + Math.sin(t / 3300) * W * 0.07, H / 2 + Math.cos(t / 2700) * H * 0.08,
-    0.03 * Math.sin(t / 5200), 1.7, 0.16);
+    0.03 * Math.sin(t / 5200), 1.7, 0.11);
   const splashK = 1 - band(since, 0, 2400);
   drift(x, water.splash, W, H, 'screen', W / 2, H / 2,
     0.05 * Math.sin(t / 3600), 1.4, 0.1 * splashK);
@@ -310,7 +314,7 @@ export const paintSheet = (
   const bx = ((t / 16) % (W * 2.2)) - W * 0.6;
   const beam = x.createLinearGradient(bx - W * 0.22, 0, bx + W * 0.22, H * 0.5);
   beam.addColorStop(0, 'rgba(255,255,255,0)');
-  beam.addColorStop(0.5, 'rgba(206,234,250,0.1)');
+  beam.addColorStop(0.5, 'rgba(244,247,250,0.1)');
   beam.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = beam;
   x.fillRect(0, 0, W, H);
@@ -342,6 +346,24 @@ export const paintSheet = (
   x.fillStyle = veil;
   x.fillRect(0, 0, W, H);
 
+  // The water knows where the cursor is: a soft light opens under it, so
+  // pushing it feels like touching water and not dragging an eraser.
+  const at = place?.pointer;
+  if (at) {
+    const hr = Math.min(W, H) * 0.2;
+    const hg = x.createRadialGradient(at.x, at.y, 0, at.x, at.y, hr);
+    hg.addColorStop(0, 'rgba(255,255,255,0.16)');
+    hg.addColorStop(0.5, 'rgba(230,238,244,0.06)');
+    hg.addColorStop(1, 'rgba(255,255,255,0)');
+    x.save();
+    x.globalCompositeOperation = 'lighter';
+    x.fillStyle = hg;
+    x.beginPath();
+    x.arc(at.x, at.y, hr, 0, TAU);
+    x.fill();
+    x.restore();
+  }
+
   // Deep water, not paint — and then the shape the cursor has left of it.
   thinDown(x, W, H);
   x.setTransform(1, 0, 0, 1, 0, 0);
@@ -360,20 +382,23 @@ export const paintSheet = (
   // The surface keeps moving: the sheet is drawn back in bands, each row
   // pushed sideways by a travelling wave, so every highlight in the water is
   // somewhere else a moment later. Water, not a photograph of water.
-  const bands = 30;
-  const bh = H / bands;
+  const bands = 64;
   const amp = L.amp;
   const s = sh.scale;
   const shift = (y: number) =>
     Math.sin(t / 640 + y * 0.013) * 7 + Math.sin(t / 430 + y * 0.029) * 3.5;
+  // Whole bands, edge to edge: overlapping them draws the same rows twice and
+  // every seam shows as a line across the water.
   for (let i = 0; i < bands; i += 1) {
-    const y = i * bh;
-    const sy = Math.max(0, (y - 1.5) * s);
-    const sh2 = Math.min(sh.wet.height - sy, (bh + 3) * s);
-    if (sh2 <= 0) continue;
+    const y0 = Math.round((i * H) / bands);
+    const y1 = Math.round(((i + 1) * H) / bands);
+    if (y1 <= y0) continue;
+    const sy = Math.min(sh.wet.height - 1, Math.round(y0 * s));
+    const sy1 = Math.min(sh.wet.height, Math.round(y1 * s));
+    if (sy1 <= sy) continue;
     c.drawImage(sh.wet,
-      0, sy, sh.wet.width, sh2,
-      shift(y) - amp, y - 1.5, W + amp * 2, bh + 3);
+      0, sy, sh.wet.width, sy1 - sy,
+      shift(y0) - amp, y0, W + amp * 2, y1 - y0);
   }
   c.restore();
 };

@@ -1083,8 +1083,10 @@ const drawSheet = (
   c: CanvasRenderingContext2D, W: number, H: number, dpr: number, now: number,
   sh: WaterSheet, water: Water, since: number,
   strokes: Array<{ x: number; y: number; at: number; r: number }>,
+  pointer: { x: number; y: number; on: boolean },
 ) => {
-  paintSheet(c, W, H, dpr, now, sh, water, since);
+  paintSheet(c, W, H, dpr, now, sh, water, since,
+    { pointer: pointer.on ? { x: pointer.x, y: pointer.y } : undefined });
 
   // The rim a stroke pushes up: bright, swelling, gone in under a second.
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1094,7 +1096,7 @@ const drawSheet = (
     if (age > 700) { strokes.splice(i, 1); continue; }
     const k = 1 - age / 700;
     c.globalAlpha = 0.5 * k;
-    c.strokeStyle = '#eaf7ff';
+    c.strokeStyle = '#f2f6f9';
     c.lineWidth = 1 + 2.5 * k;
     c.beginPath();
     c.arc(s.x, s.y, s.r * (0.72 + 0.3 * (1 - k)), 0, TAU);
@@ -1131,9 +1133,9 @@ const drawDrain = (
   // The lip: water letting go of the top of the pane.
   if (d < 0.92 && drop < H + 60) {
     const lip = c.createLinearGradient(0, drop - 26, 0, drop + 34);
-    lip.addColorStop(0, 'rgba(234,247,253,0)');
-    lip.addColorStop(0.55, `rgba(234,247,253,${0.5 * (1 - d)})`);
-    lip.addColorStop(1, 'rgba(160,210,235,0)');
+    lip.addColorStop(0, 'rgba(244,248,251,0)');
+    lip.addColorStop(0.55, `rgba(244,248,251,${0.5 * (1 - d)})`);
+    lip.addColorStop(1, 'rgba(206,216,224,0)');
     c.fillStyle = lip;
     c.fillRect(0, drop - 26, W, 60);
     // Drops still hanging off the leaving edge.
@@ -1482,6 +1484,8 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     let hintOn = false;
     let marked = 0;
     const strokes: Array<{ x: number; y: number; at: number; r: number }> = [];
+    /** Where the cursor is, for the light the water opens under it. */
+    const at = { x: -9999, y: -9999, on: false };
     const COLS = 48;
     const ROWS = 30;
     const grid = new Uint8Array(COLS * ROWS);
@@ -1647,7 +1651,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         drawDrain(c, W, H, dpr, now, out(Math.min(1, (now - drainAt) / 1150)),
           sheet, water, since);
       } else if (covered) {
-        drawSheet(c, W, H, dpr, now, sheet as WaterSheet, water, since, strokes);
+        drawSheet(c, W, H, dpr, now, sheet as WaterSheet, water, since, strokes, at);
       } else if (t >= T.flood[0]) {
         const w = span(t, T.flood);
         drawWater(c, W, H, dpr, now, w,
@@ -1671,7 +1675,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
        the sheet away, joined up between move events so a fast flick still
        leaves one continuous stroke. */
     const onMove = (ev: MouseEvent) => {
-      if (!wipeOpen || draining || !sheet) return;
+      if (!covered || draining || !sheet) return;
       const rect = canvas.getBoundingClientRect();
       const bw = rect.width || canvas.clientWidth;
       const bh = rect.height || canvas.clientHeight;
@@ -1679,14 +1683,19 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
       const x = ev.clientX - rect.left;
       const y = ev.clientY - rect.top;
       if (x < -100 || y < -100 || x > bw + 100 || y > bh + 100) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const r = Math.min(bw, bh) * 0.07 + 34;
+      // The water answers the cursor the moment it covers the page: a light
+      // opens under it wherever it goes. Pushing it away waits for the wipe.
+      at.x = x;
+      at.y = y;
+      at.on = true;
+      if (!wipeOpen) return;
+      const r = Math.min(bw, bh) * 0.08 + 40;
       const prev = strokes[strokes.length - 1];
       const gap = prev ? Math.hypot(x - prev.x, y - prev.y) : 0;
       const steps = gap > 1 ? Math.min(12, Math.ceil(gap / (r * 0.45))) : 1;
       for (let i = 1; i <= steps; i += 1) {
         const f = i / steps;
-        eraseAt(sheet, prev ? mix(prev.x, x, f) : x, prev ? mix(prev.y, y, f) : y, r, dpr);
+        eraseAt(sheet, prev ? mix(prev.x, x, f) : x, prev ? mix(prev.y, y, f) : y, r);
       }
       strokes.push({ x, y, at: performance.now(), r });
       if (strokes.length > 120) strokes.splice(0, strokes.length - 120);
