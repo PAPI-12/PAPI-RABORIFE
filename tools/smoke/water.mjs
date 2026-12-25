@@ -127,10 +127,25 @@ check('the flood runs — the water is clipped and its rim curves',
   await until(() => (counts.clip || 0) > 0 && (counts.quadraticCurveTo || 0) > 0, 14000),
   `${counts.clip || 0} clips, ${counts.quadraticCurveTo || 0} curves`);
 
-/* The sheet has covered the screen and handed over to the cursor: the wipe
- * clears the plate every frame. */
-check('the water holds for the cursor',
-  await until(() => (counts.clearRect || 0) > 0, 16000), `${counts.clearRect || 0} clearRects`);
+/* The hero is let in while the water is still over it: its headline starts
+ * rising behind the sheet, seen faintly through it. */
+check('the hero is let in while the water is still covering it',
+  await until(() => !window.document.querySelector('[data-opening]'), 16000)
+  && !!overlay(), `sealed=${!!window.document.querySelector('[data-opening]')}`);
+
+/* The sheet has covered the screen and gone on living: water is painted
+ * afresh every frame, and the wipe is not open yet. */
+let coveredAtMs = 0;
+check('the water covers the page and goes on living',
+  await until(() => {
+    if ((counts.clearRect || 0) > 0) { coveredAtMs = coveredAtMs || Date.now(); return true; }
+    return false;
+  }, 16000), `${counts.clearRect || 0} clearRects`);
+const wetAt = counts.drawImage || 0;
+await wait(400);
+check('the water keeps moving, frame after frame',
+  (counts.drawImage || 0) > wetAt && (counts.clearRect || 0) > 1,
+  `${counts.drawImage || 0} water draws`);
 
 /* Sweep the whole screen with the pointer until the water is gone: the brush
  * strokes it back and the sheet gives up and drains. */
@@ -146,13 +161,19 @@ sweep();
 check('the cursor pushes the water aside', (counts.arc || 0) > 0, `${counts.arc || 0} brush strokes`);
 
 let rounds = 0;
-while (overlay() && rounds < 24) {
+while (overlay() && rounds < 40) {
   await wait(400);
   if (overlay()) sweep();
   rounds += 1;
 }
 check('the sheet drains and the opening lets go of the page', !overlay(),
   `after ${rounds} sweep(s)`);
+
+/* The water is given a beat to live before the cursor may clear it: the wipe
+ * comes after the title has begun, not before it. */
+check('the wipe waits for the water to live before it opens',
+  coveredAtMs > 0 && Date.now() - coveredAtMs >= 1400,
+  `${Date.now() - coveredAtMs}ms of water`);
 
 /* The last word on the scroll is the opening's own: the site is handed over
  * standing on the hero. */
