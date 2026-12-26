@@ -62,15 +62,6 @@ const CustomCursor: React.FC = () => {
     };
   }, []);
 
-  // Hide the native arrow while the custom cursor owns the pointer
-  // (see the `html.papi-custom-cursor` rule in index.css).
-  useEffect(() => {
-    if (!enabled) return;
-    const root = document.documentElement;
-    root.classList.add('papi-custom-cursor');
-    return () => root.classList.remove('papi-custom-cursor');
-  }, [enabled]);
-
   useEffect(() => {
     if (!enabled) return;
 
@@ -125,9 +116,16 @@ const CustomCursor: React.FC = () => {
       placed = true;
     };
 
+    // The native arrow hides only while the circle is really on screen (see
+    // the `html.papi-custom-cursor` rule in index.css). Hiding it from mount
+    // meant the first seconds of a visit had no cursor at all: the arrow was
+    // gone and the circle had not been placed yet.
+    const root = document.documentElement;
+
     const showCursor = (on: boolean) => {
       if (on === shown) return;
       shown = on;
+      root.classList.toggle('papi-custom-cursor', on);
       ring.style.opacity = on ? '1' : '0';
       if (!on) {
         dot.style.opacity = '0';
@@ -265,6 +263,7 @@ const CustomCursor: React.FC = () => {
       window.removeEventListener('mouseover', handleMouseOver);
       document.documentElement.removeEventListener('pointerleave', hide);
       window.removeEventListener('blur', hide);
+      root.classList.remove('papi-custom-cursor');
     };
   }, [enabled, subscribe, position]);
 
