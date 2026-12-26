@@ -377,6 +377,24 @@ const FINGERS: Array<{ a: number; w: number; len: number }> = (() => {
   }));
 })();
 
+/**
+ * Beads of rain riding ON the sheet.
+ *
+ * The hero's window is beaded with rain; the water that bursts out of the C
+ * is that same glass, so the sheet wears the same beads. They are what makes
+ * the burst read as wet glass rather than as a grey wash, and they tie the
+ * splash to the pane the homepage opens behind.
+ */
+const BEADS: Array<{ a: number; d: number; s: number }> = (() => {
+  let s = 0x7f4a7c15;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  return Array.from({ length: 54 }, () => ({
+    a: rnd() * TAU,
+    d: 0.14 + Math.pow(rnd(), 0.6) * 0.82,
+    s: 0.006 + Math.pow(rnd(), 1.7) * 0.03,
+  }));
+})();
+
 /** Droplets left clinging to the pane as the sheet draws back. */
 const CLING: Array<{ a: number; d: number; sz: number; drop: number }> = (() => {
   let s = 0x6ac24e17;
@@ -520,6 +538,33 @@ const drawWater = (
       sctx.beginPath();
       wavy(sctx, x, y, r, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
       sctx.fill();
+
+      // The beads, riding the sheet and clipped to it.
+      if (r > 60) {
+        sctx.save();
+        sctx.beginPath();
+        wavy(sctx, x, y, r * 0.98, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
+        sctx.clip();
+        for (const b of BEADS) {
+          const bs = Math.max(1.6, r * b.s);
+          const bx = x + Math.cos(b.a) * r * b.d;
+          const by = y + Math.sin(b.a) * r * b.d;
+          const bg = sctx.createRadialGradient(bx - bs * 0.35, by - bs * 0.35, 0, bx, by, bs);
+          // A bead, not a bokeh: a bright core, a wet body and a darker
+          // rim, which is what makes a droplet read at any size.
+          bg.addColorStop(0, 'rgba(255,255,255,0.9)');
+          bg.addColorStop(0.5, 'rgba(250,247,240,0.5)');
+          bg.addColorStop(0.84, 'rgba(126,123,116,0.3)');
+          bg.addColorStop(1, 'rgba(126,123,116,0)');
+          sctx.globalAlpha = 0.75 * fade;
+          sctx.fillStyle = bg;
+          sctx.beginPath();
+          sctx.ellipse(bx, by, bs * 0.9, bs, b.a, 0, TAU);
+          sctx.fill();
+        }
+        sctx.restore();
+        sctx.globalAlpha = thin;
+      }
 
       // Foam collects on the tear, broken up rather than ruled round.
       sctx.globalAlpha = 0.6 * fade * thin;
@@ -773,9 +818,11 @@ const runOf = (L: Layout, W: number) => {
   const C_R = 101 * base;
   const at = (i: number) => L.cx + CHOP[i].x * base;
   const startX = at(0);
-  // Past the P by enough for the whole mark to clear it, still inside the
-  // frame: the wall it turns at.
-  const turnX = Math.min(W - C_R * 1.3, at(3) + C_R * 1.9);
+  // The wall it turns at: past the P by enough for the whole mark to clear it
+  // (a narrow phone leaves barely a mark's width between the P and the edge,
+  // and the turn used to land on the last bite), and never so far that the
+  // body is more than a nose off the screen.
+  const turnX = Math.min(Math.max(W - C_R * 1.25, at(3) + C_R * 1.35), W - C_R * 0.5);
   const span = Math.max(1, turnX - startX);
   return {
     startX,
