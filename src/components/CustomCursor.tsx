@@ -92,6 +92,18 @@ const CustomCursor: React.FC = () => {
     let size = 24;
     let lastSizePx = -1;
     let targetSize = 24;
+    /**
+     * Nothing shows until the visitor actually moves the pointer.
+     *
+     * Both springs start at (0, 0) — the top-left corner — so a cursor that
+     * renders on mount either parks in the corner while the page loads or, on
+     * the first mouse move, streaks the width of the screen from the corner to
+     * the pointer to catch up. Either one reads as a broken cursor. `placed`
+     * keeps the circle invisible until there is a real position to be at, and
+     * teleports it there instead of springing to it.
+     */
+    let placed = false;
+    let shown = false;
     // Previous target + smoothed target velocity for the feed-forward.
     let ptX = position.current.x;
     let ptY = position.current.y;
@@ -100,6 +112,31 @@ const CustomCursor: React.FC = () => {
 
     const resolveSize = () =>
       hoverRef.current ? 60 : sizeRef.current === 'large' ? 56 : 24;
+
+    /** Put both springs exactly on the pointer, with no travel. */
+    const place = () => {
+      rx = position.current.x;
+      ry = position.current.y;
+      rvx = 0; rvy = 0;
+      dx = rx; dy = ry;
+      dvx = 0; dvy = 0;
+      ptX = rx; ptY = ry;
+      mvx = 0; mvy = 0;
+      placed = true;
+    };
+
+    const showCursor = (on: boolean) => {
+      if (on === shown) return;
+      shown = on;
+      ring.style.opacity = on ? '1' : '0';
+      if (!on) {
+        dot.style.opacity = '0';
+        // Re-entering the window somewhere else must not drag the circle
+        // across the screen from where it left.
+        placed = false;
+      }
+      wake();
+    };
 
     const step = (now: number) => {
       const dt = lastT ? Math.min((now - lastT) / 1000, 0.032) : 1 / 60;
@@ -153,7 +190,7 @@ const CustomCursor: React.FC = () => {
         ring.style.height = `${sizePx}px`;
       }
       dot.style.transform = `translate3d(${dx - 3}px, ${dy - 3}px, 0)`;
-      dot.style.opacity = sizeRef.current === 'large' ? '0' : '1';
+      dot.style.opacity = shown && sizeRef.current !== 'large' ? '1' : '0';
 
       const settled =
         Math.abs(rx - tx) < 0.1 &&
@@ -187,7 +224,25 @@ const CustomCursor: React.FC = () => {
     };
 
     wakeRef.current = wake;
-    const unsubscribe = subscribe(wake);
+
+    /**
+     * Every real pointer move: show the circle (first move after load, or
+     * after a trip out of the window) and, if it has never been placed, put it
+     * straight on the pointer rather than letting it fly in from the corner.
+     */
+    const onPointer = () => {
+      if (!placed) place();
+      showCursor(true);
+      wake();
+    };
+    const unsubscribe = subscribe(onPointer);
+
+    // Out of the browser window: the circle goes with the pointer. It used to
+    // stay frozen against the last edge it touched, which reads as a stuck
+    // element over the page.
+    const hide = () => showCursor(false);
+    document.documentElement.addEventListener('pointerleave', hide, { passive: true });
+    window.addEventListener('blur', hide);
 
     const handleMouseOver = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
@@ -202,12 +257,14 @@ const CustomCursor: React.FC = () => {
     };
 
     window.addEventListener('mouseover', handleMouseOver, { passive: true });
-    wake();
+    if (placed) wake();
 
     return () => {
       if (raf) cancelAnimationFrame(raf);
       unsubscribe();
       window.removeEventListener('mouseover', handleMouseOver);
+      document.documentElement.removeEventListener('pointerleave', hide);
+      window.removeEventListener('blur', hide);
     };
   }, [enabled, subscribe, position]);
 
@@ -223,14 +280,14 @@ const CustomCursor: React.FC = () => {
     <>
       <div
         ref={ringRef}
-        className="custom-cursor fixed top-0 left-0 rounded-full border-[3px] border-[#d7ff4f] z-[9999] pointer-events-none hidden md:block"
-        style={{ width: 24, height: 24, willChange: 'transform', backfaceVisibility: 'hidden' }}
+        className="custom-cursor fixed top-0 left-0 rounded-full border-[3px] border-[#d7ff4f] z-[9999] pointer-events-none"
+        style={{ width: 24, height: 24, opacity: 0, willChange: 'transform', backfaceVisibility: 'hidden' }}
         aria-hidden
       />
       <div
         ref={dotRef}
-        className="custom-cursor fixed top-0 left-0 w-1.5 h-1.5 bg-[#d7c4aa] rounded-full z-[9999] pointer-events-none hidden md:block"
-        style={{ willChange: 'transform' }}
+        className="custom-cursor fixed top-0 left-0 w-1.5 h-1.5 bg-[#d7c4aa] rounded-full z-[9999] pointer-events-none"
+        style={{ opacity: 0, willChange: 'transform' }}
         aria-hidden
       />
     </>

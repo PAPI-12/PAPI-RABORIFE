@@ -310,7 +310,10 @@ html.lenis body {
    CULTURE LED CREATIVE no longer owns a lime rim, so the site's own lime
    cursor stays up over the hero and reads inside the orbiting label. */
 .custom-cursor {
-  transition: opacity 400ms var(--ease-luxury);
+  /* A cursor has to answer the pointer, not glide at it: the circle is shown
+     on the first real move and hidden the moment the pointer leaves the
+     window, and both have to land inside a frame or two of the hand. */
+  transition: opacity 180ms var(--ease-luxury);
 }
 
 /* While the custom cursor is live the native arrow hides: showing both

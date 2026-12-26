@@ -71,10 +71,8 @@ const T = {
   glass: [5780, 6940],
 } as const;
 
-/** Fractions of the devour at which each letter goes down. */
-const EAT = [0.13, 0.35, 0.57] as const;
-/** The C is past the end of the word here, and turns for the centre. */
-const RUN_END = 0.68;
+/** The C reaches the end of the corridor here and flips for the centre. */
+const RUN_END = 0.62;
 
 /** Where the sheet has drawn back far enough to show the glass — the
  *  homepage is let in here, while the water is still running off the edges. */
@@ -379,17 +377,6 @@ const FINGERS: Array<{ a: number; w: number; len: number }> = (() => {
   }));
 })();
 
-/** Perforations: a thin sheet does not stay in one piece. */
-const HOLES: Array<{ a: number; d: number; s: number }> = (() => {
-  let s = 0x1b873593;
-  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  return Array.from({ length: 11 }, () => ({
-    a: rnd() * TAU,
-    d: 0.16 + rnd() * 0.6,
-    s: 0.035 + rnd() * 0.1,
-  }));
-})();
-
 /** Droplets left clinging to the pane as the sheet draws back. */
 const CLING: Array<{ a: number; d: number; sz: number; drop: number }> = (() => {
   let s = 0x6ac24e17;
@@ -434,12 +421,24 @@ const wavy = (
   c.closePath();
 };
 
-const WATER_TOP = '#dff0fa';
-const WATER_MID = '#8cc4e4';
-const WATER_DEEP = '#2f6f9e';
-const WATER_FLOOR = '#123a56';
+/**
+ * Clear water, not blue water.
+ *
+ * The splash is the SAME water that is waiting on the hero's window: warm
+ * bone highlights over graphite, which is the palette of the rained-on pane
+ * the homepage opens behind (public/images/hero-rain-pane-*.webp). It used to
+ * be blue — the reflex — and no amount of foam could stop it reading as paint
+ * on a black plate, in a palette the rest of the site never uses. Water has no
+ * colour of its own; what gives it a body is the light it throws and what it
+ * refracts, so the sheet is drawn as a pale glass with the plate bent through
+ * it, and the hue is the pane's own.
+ */
+const WATER_TOP = 'rgba(247,244,237,0.92)';
+const WATER_MID = 'rgba(233,228,217,0.62)';
+const WATER_DEEP = 'rgba(203,198,188,0.46)';
+const WATER_FLOOR = 'rgba(120,117,110,0.52)';
 
-/** One offscreen sheet, so the thinning film can be perforated and composited. */
+/** One offscreen sheet, so the thinning film can be composited as one body. */
 type Sheet = { cv: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
 let sheet: Sheet | null = null;
 const sheetFor = (W: number, H: number, dpr: number): Sheet | null => {
@@ -462,12 +461,12 @@ const sheetFor = (W: number, H: number, dpr: number): Sheet | null => {
 /**
  * The burst, then the recession.
  *
- * The film is drawn onto its own surface so it can thin, tear and perforate
- * the way a real sheet does, then composited over the plate — with the plate
- * refracted back through it, smeared, which is what sells water as water
- * rather than as blue paint. During the recession there is no plate at all:
- * the hole in the film is the homepage showing through, and it leaves
- * droplets clinging to the glass behind it.
+ * The film is drawn onto its own surface so it can thin and tear the way a
+ * real sheet does, then composited over the plate — with the plate refracted
+ * back through it, smeared, which is what sells water as water rather than as
+ * paint. During the recession there is no plate at all: the hole in the film
+ * is the homepage showing through, and it leaves droplets clinging to the
+ * glass behind it.
  */
 const drawWater = (
   c: CanvasRenderingContext2D, W: number, H: number, dpr: number, now: number,
@@ -491,7 +490,7 @@ const drawWater = (
   const grad = (ctx: CanvasRenderingContext2D) => {
     const gr = ctx.createLinearGradient(0, 0, 0, H);
     gr.addColorStop(0, WATER_TOP);
-    gr.addColorStop(0.3, '#a9d2ea');
+    gr.addColorStop(0.3, 'rgba(240,236,226,0.74)');
     gr.addColorStop(0.62, WATER_MID);
     gr.addColorStop(0.86, WATER_DEEP);
     gr.addColorStop(1, WATER_FLOOR);
@@ -521,22 +520,6 @@ const drawWater = (
       sctx.beginPath();
       wavy(sctx, x, y, r, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
       sctx.fill();
-
-      // Perforations open as the film thins — you can see the plate through.
-      const ph = band(w, 0.4, 1);
-      if (ph > 0) {
-        sctx.globalCompositeOperation = 'destination-out';
-        sctx.globalAlpha = 1;
-        sctx.fillStyle = '#000000';
-        for (const h of HOLES) {
-          const hr = r * h.s * ph;
-          if (hr < 1.5) continue;
-          sctx.beginPath();
-          sctx.arc(x + Math.cos(h.a) * r * h.d, y + Math.sin(h.a) * r * h.d, hr, 0, TAU);
-          sctx.fill();
-        }
-        sctx.globalCompositeOperation = 'source-over';
-      }
 
       // Foam collects on the tear, broken up rather than ruled round.
       sctx.globalAlpha = 0.6 * fade * thin;
@@ -683,8 +666,8 @@ const drawWater = (
     c.globalAlpha = alpha;
     const gr = c.createRadialGradient(px - sz * 0.3, py - run - sz * 0.3, 0, px, py + run, sz);
     gr.addColorStop(0, 'rgba(255,255,255,0.95)');
-    gr.addColorStop(0.45, 'rgba(214,238,250,0.55)');
-    gr.addColorStop(1, 'rgba(120,175,210,0.12)');
+    gr.addColorStop(0.45, 'rgba(234,231,222,0.55)');
+    gr.addColorStop(1, 'rgba(150,148,140,0.14)');
     c.fillStyle = gr;
     c.beginPath();
     c.ellipse(px, py + run, sz * 0.78, sz, 0, 0, TAU);
@@ -692,7 +675,7 @@ const drawWater = (
     // The tail it leaves running down.
     if (run > 2) {
       c.globalAlpha = alpha * 0.5;
-      c.strokeStyle = 'rgba(226,244,253,0.8)';
+      c.strokeStyle = 'rgba(242,239,231,0.8)';
       c.lineWidth = Math.max(1, sz * 0.34);
       c.lineCap = 'round';
       c.beginPath();
@@ -721,60 +704,104 @@ const drawWater = (
 
 /* ── The devour ────────────────────────────────────────────────────────── */
 
+/** The half-angle of the mouth the logo already has. */
+const MOUTH_LOGO = 45;
+/** How much further the jaw opens when it is working. */
+const JAW = 34;
 /**
- * The C, drawn from its own parts with the mouth hinged open by a wedge cut
- * out of it. `mouth` is the half-angle of what is missing: 45 is the logo's
- * own cut, and anything above that is the jaw working.
+ * The radius the mouth is cut to, in letter units. The C's own parts reach
+ * 101; anything past that cuts clean through the mark and nothing else — the
+ * cut is a CLIP, so it can never paint anything, least of all black.
+ */
+const CUT_R = 168;
+
+/**
+ * The C, drawn from its own parts with the mouth cut clean out of it.
+ *
+ * `mouth` is the half-angle of what is MISSING: 45 is the logo's own cut, and
+ * anything above that is the jaw working. The cut is a real hole — the plate,
+ * or the water, shows through it — and never black paint laid over the mark.
+ *
+ * Painting the wedge black is what left a black shard hanging in the C's
+ * mouth: the wedge was wider than the letter, so it spilled past the artwork
+ * and stamped a dark pie-slice across the plate (and across the glow behind
+ * it) every time the jaw opened. Clipping to "everything except the wedge" is
+ * one even-odd path, needs no offscreen surface, and can only ever remove ink
+ * from the letter itself.
  */
 const drawC = (
   c: CanvasRenderingContext2D, shapes: Shapes,
   x: number, y: number, scale: number, rot: number,
-  fill: string, mouth: number, squash: number, alpha: number, mirror = 1,
+  fill: string, mouth: number, alpha: number,
 ) => {
   if (alpha <= 0.004) return;
   c.save();
   c.translate(x, y);
   c.rotate(rot);
-  c.scale(scale * mirror, scale * squash);
+  c.scale(scale, scale);
   c.globalAlpha = alpha;
+
+  c.beginPath();
+  c.rect(-CUT_R, -CUT_R, CUT_R * 2, CUT_R * 2);
+  c.moveTo(0, 0);
+  c.arc(0, 0, CUT_R, -mouth * RAD, mouth * RAD);
+  c.closePath();
+  c.clip('evenodd');
+
   c.fillStyle = fill;
   shapes.parts[0].forEach((p) => c.fill(p));
-  c.fillStyle = '#000000';
-  c.beginPath();
-  c.moveTo(0, 0);
-  c.arc(0, 0, 134, -mouth * RAD, mouth * RAD);
-  c.closePath();
-  c.fill();
   c.restore();
+};
+
+/**
+ * Where the C is, and where the other three letters fall, at any point of the
+ * devour.
+ *
+ * The run is ONE straight corridor across the word, walked at a constant pace
+ * — the way a Pac-Man walks a corridor. It does not crawl from letter to
+ * letter, it does not bank into the turn, and it never changes size on the
+ * move: it reaches the end of the corridor, flips on the spot, and comes back
+ * along the same line to the middle of the screen.
+ *
+ * The letters go down where the mouth actually arrives (`eats` is derived
+ * from the same geometry that moves the C), so the bite and the letter can
+ * never drift apart — which is what left letters vanishing before they were
+ * touched.
+ */
+const runOf = (L: Layout, W: number) => {
+  const base = L.logo;
+  const C_R = 101 * base;
+  const at = (i: number) => L.cx + CHOP[i].x * base;
+  const startX = at(0);
+  // Past the P by enough for the whole mark to clear it, still inside the
+  // frame: the wall it turns at.
+  const turnX = Math.min(W - C_R * 1.3, at(3) + C_R * 1.9);
+  const span = Math.max(1, turnX - startX);
+  return {
+    startX,
+    turnX,
+    /** 0..1 of the devour at which each of the other three letters goes down. */
+    eats: [1, 2, 3].map((i) => (RUN_END * (at(i) - startX)) / span),
+  };
 };
 
 /** The C as it stands at the end of the devour — what the film refracts. */
 const drawFinalC = (c: CanvasRenderingContext2D, shapes: Shapes, W: number, H: number) => {
   const end = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
-  drawC(c, shapes, W / 2, H / 2, end, 0, css(CHOP_LIME), 45, 1, 1);
-};
-
-/** Ease along a piecewise path, holding at each anchor to chew. */
-const along = (u: number, path: ReadonlyArray<readonly [number, number]>) => {
-  if (u <= path[0][0]) return path[0][1];
-  for (let i = 1; i < path.length; i += 1) {
-    if (u <= path[i][0]) {
-      const [a, xa] = path[i - 1];
-      const [b, xb] = path[i];
-      return mix(xa, xb, inOut((u - a) / (b - a)));
-    }
-  }
-  return path[path.length - 1][1];
+  // Facing the way it came in, mouth home at the logo's own cut: the last
+  // frame of the devour, exactly, so the burst has nothing to snap to.
+  drawC(c, shapes, W / 2, H / 2, end, Math.PI, css(CHOP_LIME), MOUTH_LOGO, 1);
 };
 
 /**
  * One frame of the C eating the word.
  *
- * `u` runs 0 → 1 across `T.devour`. The other three letters shrink back the
- * moment it opens its mouth; it runs the length of the word taking them one
- * at a time — mouth hinging open on the approach, snapping shut on the bite —
- * carries on past the end, then changes direction, arcs into the dead centre
- * and swells there, charging from bone to lime with every letter it has had.
+ * `u` runs 0 → 1 across `T.devour`. The C runs the corridor at the same size
+ * from end to end, jaw working, taking H, O and P as the mouth reaches them;
+ * at the wall it flips on the spot and comes back to the dead centre of the
+ * screen, still at the same size. Only once it is parked — eating over — does
+ * it swell, charging from bone to lime with every letter it has had, and the
+ * water inside it bursts.
  */
 const drawDevour = (
   c: CanvasRenderingContext2D, shapes: Shapes, L: Layout,
@@ -789,46 +816,45 @@ const drawDevour = (
   const base = L.logo;
   const homeX = W / 2;
   const homeY = H / 2;
-  const C_R = 101 * base;
-  const at = (i: number) => L.cx + CHOP[i].x * base;
+  const run = runOf(L, W);
 
-  // Left, then along the word, then past the end, then back to the centre.
-  const path: Array<readonly [number, number]> = [
-    [0, at(0)],
-    [EAT[0], at(1)],
-    [EAT[1], at(2)],
-    [EAT[2], at(3)],
-    [RUN_END, at(3) + C_R * 1.25],
-    [1, homeX],
-  ];
-  const x = along(u, path);
-  const arc = Math.sin(Math.PI * band(u, RUN_END, 1));
-  const y = homeY - arc * Math.min(H * 0.15, 130);
+  // One corridor, walked out and walked back — a straight line, at one pace,
+  // at one size.
+  const x = u <= RUN_END
+    ? mix(run.startX, run.turnX, u / RUN_END)
+    : mix(run.turnX, homeX, band(u, RUN_END, 1));
+  const y = homeY;
+  // The whole mark is symmetric under a half turn, so facing the other way is
+  // simply a rotation of the mouth: the body never flips or distorts.
+  const dir = u <= RUN_END ? 0 : Math.PI;
 
-  const grow = inOut(band(u, RUN_END, 1));
+  // The swell is the only change of scale in the devour, and it happens
+  // standing still in the middle once the eating is done.
+  const grow = inOut(band(u, 0.88, 1));
   const endScale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
   const scale = mix(base, endScale, grow);
 
-  // Bank into the turn, then settle dead upright for the centre.
-  const rot = -0.17 * arc + 0.014 * Math.sin(now / 165) * band(u, 0.02, 0.16);
-
-  // The jaw: open on the approach, shut on the bite, and open again as it
-  // swells at the centre — then home to the logo's own forty-five.
-  let jaw = 0;
-  for (const e of EAT) {
-    const open = inOut(band(u, e - 0.17, e - 0.03));
-    const shut = inOut(band(u, e - 0.03, e + 0.05));
-    jaw = Math.max(jaw, 36 * open * (1 - 0.8 * shut));
+  // The jaw works all the way along the corridor, is flung open as the mouth
+  // arrives at a letter, and SNAPS SHUT on it — the chomp is the bite. Then it
+  // closes to the logo's own cut as the mark settles, so the frame the water
+  // bursts from is the logo itself.
+  let jaw = JAW * (0.5 + 0.5 * Math.cos(now / 90));
+  for (const e of run.eats) {
+    const open = inOut(band(u, e - 0.17, e - 0.07));
+    const shut = inOut(band(u, e - 0.028, e + 0.014));
+    jaw = Math.max(jaw, JAW * open * (1 - shut));
   }
-  jaw = Math.max(jaw, 32 * inOut(band(u, RUN_END, 0.88)) * (1 - inOut(band(u, 0.94, 1))));
-  const mouth = 45 + jaw;
-
-  let bite = 0;
-  for (const e of EAT) bite = Math.max(bite, Math.sin(Math.PI * band(u, e - 0.045, e + 0.045)));
-  const squash = 1 - 0.14 * bite + 0.03 * Math.sin(now / 150) * band(u, 0.03, 0.14);
+  for (const e of run.eats) {
+    // Never open at the instant of the bite, whatever the free-running jaw
+    // was doing: the letter has to go between the jaws, not through them.
+    jaw = Math.min(jaw, JAW * (1 - Math.min(1, Math.abs(u - e) / 0.014)));
+  }
+  // Home at rest on the first frame (so it leaves the assembled wordmark
+  // looking exactly as it stood), home again at the end.
+  const mouth = MOUTH_LOGO + jaw * inOut(band(u, 0, 0.045)) * (1 - inOut(band(u, 0.94, 1)));
 
   // Charged by what it has swallowed, completed by the swell at the centre.
-  const eaten = EAT.filter((e) => u >= e).length;
+  const eaten = run.eats.filter((e) => u >= e).length;
   const tint = Math.min(1, 0.18 * eaten + 0.46 * inOut(band(u, 0.66, 0.96)));
   const body = rgb(CHOP_BONE, CHOP_LIME, tint);
 
@@ -843,19 +869,25 @@ const drawDevour = (
     c.restore();
   }
 
-  // The three letters, shrinking back the moment the mouth opens, then gone
-  // one by one as the C's own body passes over them.
-  const shrink = mix(1, 0.64, inOut(band(u, 0.01, 0.11)));
+  // The three letters stand their ground at FULL size until the mouth is on
+  // them — no shrinking back the moment the C opens, no bracing wobble as it
+  // comes — and are then drawn into the jaw in the tenth of a second it snaps
+  // shut. The C's body is already over them by then, so all the eye sees is
+  // the mouth take the letter and close on it.
   CHOP.forEach((_, i) => {
     if (i === 0) return;
-    const e = i === 1 ? EAT[0] : i === 2 ? EAT[1] : EAT[2];
-    const gone = inOut(band(u, e - 0.05, e));
-    const s = shrink * (1 - gone);
-    if (s <= 0.02) return;
-    const brace = 1 + 0.05 * Math.sin(now / 90 + i * 2) * band(u, e - 0.3, e - 0.06);
+    const e = run.eats[i - 1];
+    // Drawn down to half size as the mouth opens onto it — a letter smaller
+    // than the mouth, so the jaw can actually close around it — and then gone
+    // in the tenth of a second the jaw snaps shut.
+    const drawn = 1 - 0.5 * inOut(band(u, e - 0.17, e - 0.02));
+    const swallow = inOut(band(u, e - 0.03, e + 0.006));
+    if (swallow >= 1) return;
+    const keep = drawn * (1 - swallow);
     c.save();
     c.translate(L.cx + CHOP[i].x * base, homeY + CHOP[i].y * base);
-    c.scale(s * brace, s * brace);
+    c.scale(keep, keep);
+    c.globalAlpha = 1 - swallow;
     // The O has already turned lime; the rest are still bone.
     c.fillStyle = css(i === O ? rgb(CHOP_BONE, CHOP_LIME, 1) : CHOP_BONE);
     shapes.parts[i].forEach((p) => c.fill(p));
@@ -874,8 +906,8 @@ const drawDevour = (
   }
 
   const aura = 1 + 0.05 * (1 - grow * 0.45) + 0.012 * Math.sin(now / 140);
-  drawC(c, shapes, x, y, scale * aura, rot * 0.96, css(body), mouth + 5, squash, 0.16);
-  drawC(c, shapes, x, y, scale, rot, css(body), mouth, squash, 1);
+  drawC(c, shapes, x, y, scale * aura, dir, css(body), mouth + 5, 0.16);
+  drawC(c, shapes, x, y, scale, dir, css(body), mouth, 1);
   c.globalAlpha = 1;
 };
 
@@ -1293,8 +1325,10 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
           soundRef.current?.[cues[cue][1]]();
           cue += 1;
         }
-        // Each letter going down is its own small event.
-        if (chewed < EAT.length && t >= T.devour[0] + EAT[chewed] * (T.devour[1] - T.devour[0])) {
+        // Each letter going down is its own small event, on the same
+        // geometry the canvas bites on — so the chomp lands with the jaws.
+        const eats = runOf(layout as Layout, W).eats;
+        if (chewed < eats.length && t >= T.devour[0] + eats[chewed] * (T.devour[1] - T.devour[0])) {
           soundRef.current?.chomp();
           chewed += 1;
         }
