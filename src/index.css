@@ -658,6 +658,64 @@ html.lenis body {
 .hero-pop-late { animation-delay: 300ms; }
 .hero-fade { animation: hero-fade 850ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both; }
 .chop-guide { animation: hero-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* ── THE CREATIVE HOUSE OF PAPI ───────────────────────────────────────
+   The house line over the vault's dials, in the display face at 900 and set
+   in two registers: the first line solid bone, the second *cut out* of the
+   plate — stroked, no fill — so the headline reads as something made rather
+   than something labelled. Tracking is pulled tight on the second line and
+   opened up on the first, which is what makes the two lines sit as one
+   lockup instead of as two headings.
+
+   Every letter that lands re-mounts the block (keyed on the combination in
+   ChopOpening), which is what sets the cascade off again: each glyph is its
+   own span, tipped back on its top edge and falling into place 16 ms after
+   the one before it, and the stroke of the second line opens lime and
+   settles to bone. Nothing here is a fade. */
+.chop-house {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-weight: 900;
+  text-transform: uppercase;
+  line-height: 0.86;
+  color: #f5f3ee;
+  perspective: 800px;
+  text-rendering: geometricPrecision;
+  animation: chop-house-hit 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.chop-house-solid {
+  display: block;
+  font-size: clamp(1.1rem, 3.2vw, 2.5rem);
+  letter-spacing: 0.03em;
+}
+.chop-house-line {
+  display: block;
+  font-size: clamp(1.35rem, 4.3vw, 3.15rem);
+  letter-spacing: -0.05em;
+  color: transparent;
+  -webkit-text-stroke: 1.2px #f5f3ee;
+  paint-order: stroke fill;
+  animation: chop-stroke 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.chop-char {
+  display: inline-block;
+  transform-origin: 50% 0%;
+  will-change: transform, opacity;
+  animation: chop-char-in 640ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--i, 0) * 16ms);
+}
+@keyframes chop-char-in {
+  0%   { transform: translate3d(0, -0.62em, 0) rotateX(-82deg); opacity: 0; }
+  58%  { transform: translate3d(0, 0.07em, 0) rotateX(7deg); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes chop-house-hit {
+  0%   { filter: brightness(2.4); }
+  100% { filter: brightness(1); }
+}
+@keyframes chop-stroke {
+  0%   { -webkit-text-stroke-color: #c1e621; }
+  100% { -webkit-text-stroke-color: #f5f3ee; }
+}
 /* The combination, as a bank of number wheels under the dials: a machined
    rail, a letter, a drum that reads like a safe's wheel, and a bar showing
    how close that letter is to standing upright. */
@@ -843,7 +901,10 @@ html.lenis body {
   .sway,
   .hero-rise,
   .hero-pop,
-  .hero-fade { animation: none !important; opacity: 1 !important; transform: none !important; }
+  .hero-fade,
+  .chop-house,
+  .chop-char,
+  .chop-house-line { animation: none !important; opacity: 1 !important; transform: none !important; filter: none !important; }
 }
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }

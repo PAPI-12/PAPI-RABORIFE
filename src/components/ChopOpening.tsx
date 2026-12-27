@@ -190,6 +190,38 @@ const buildShapes = (): Shapes => ({
 
 /* ── The dial ───────────────────────────────────────────────────────────── */
 
+/**
+ * THE CREATIVE HOUSE OF PAPI, set over the dials.
+ *
+ * Two registers: the first line solid, the second cut out of the plate — the
+ * display face at 900, all of it tracking-tight, and the second line stroked
+ * with no fill so the vault's headline is a piece of typography rather than a
+ * label. Each glyph is its own span, tipped back on its top edge so it falls
+ * in rather than fading in, and the block is re-mounted on every letter that
+ * lands: that is what makes the cascade play again at each unlock, sixteen
+ * milliseconds per glyph, left to right.
+ */
+const VaultWord = ({ lock }: { lock: number }) => {
+  let n = 0;
+  return (
+    <h2 className="chop-house" data-lock={lock} aria-label="The creative house of Papi">
+      {(['THE CREATIVE', 'HOUSE OF PAPI'] as const).map((text, line) => (
+        <span key={line} className={line ? 'chop-house-line' : 'chop-house-solid'} aria-hidden>
+          {[...text].map((ch) => {
+            const i = n;
+            n += 1;
+            return (
+              <span key={i} className="chop-char" style={{ '--i': i } as React.CSSProperties}>
+                {ch === ' ' ? '\u00A0' : ch}
+              </span>
+            );
+          })}
+        </span>
+      ))}
+    </h2>
+  );
+};
+
 /* ── The two painted layers ───────────────────────────────────────────────
  *
  * A dial is drawn from three layers. Two of them never change: the bezel (the
@@ -1900,6 +1932,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
   const footageOn = useRef(false);
   const guideRef = useRef<HTMLDivElement>(null);
   const readoutRef = useRef<HTMLDivElement>(null);
+  const letterRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
   const dialRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const degRefs = useRef<Array<HTMLElement | null>>([]);
@@ -2121,6 +2154,22 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         const size = (RING_R + 14) * 2 * dial;
         if (guideRef.current) guideRef.current.style.transform = `translateY(calc(${top - 28 * dial}px - 100%))`;
         if (readoutRef.current) readoutRef.current.style.transform = `translateY(${layout.readout}px)`;
+        // The letter goes in the empty band between the combination and the
+        // buttons, centred in whatever height that band happens to have on
+        // this screen. The controls are measured rather than guessed at, so
+        // the plate can never end up under them on a short laptop window.
+        if (letterRef.current) {
+          const plate = W >= 768 ? 72 : 64;
+          const floor = layout.readout + 38;
+          const controlsTop = controlsRef.current ? controlsRef.current.offsetTop : H - 60;
+          const room = controlsTop - plate - floor;
+          const bandTop = room > 0 ? floor + room / 2 : floor;
+          // On a short window the band can be a few pixels too shallow for the
+          // plate. It shrinks rather than colliding — anchored by its top edge,
+          // so it grows down into the gap and never over the rail above it.
+          const fit = room > 0 ? 1 : Math.max(0.7, (controlsTop - floor) / plate);
+          letterRef.current.style.transform = `translateY(${bandTop}px) scale(${fit})`;
+        }
         dialRefs.current.forEach((el, i) => {
           if (!el) return;
           el.style.width = el.style.height = `${size}px`;
@@ -2221,6 +2270,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         const fadeChrome = String(1 - span(t, [T.devour[0], T.devour[0] + 500]));
         if (controlsRef.current) controlsRef.current.style.opacity = fadeChrome;
         if (readoutRef.current) readoutRef.current.style.opacity = fadeChrome;
+        if (letterRef.current) letterRef.current.style.opacity = fadeChrome;
         // The film's own end, read off the film. `ended` is only reported once
         // the last frame has been presented, so this is the real length of the
         // shot and the dissolve is timed off it rather than off a constant.
@@ -2412,24 +2462,30 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         />
       ))}
 
-      {/* Above the dials: what to do, one letter at a time. */}
-      <div ref={guideRef} aria-live="polite" className="pointer-events-none absolute inset-x-6 top-0 text-center">
-        <div
-          key={open ? 'open' : started ? LETTERS[step] : 'idle'}
-          className="chop-guide"
-        >
-          {!open && (
-            <>
-              <p className="font-display text-2xl leading-tight text-[#f5f3ee] [word-spacing:0.14em] md:text-4xl">
-                {`Turn the ${LETTERS[step]}`}
-              </p>
-              <p className="mt-2 text-sm text-[#b9b9b0] md:text-base">
-                {started
-                  ? 'Scroll, drag or tap it until it stands upright'
-                  : 'Scroll, drag or tap each letter until it stands upright'}
-              </p>
-            </>
-          )}
+      {/* Above the dials: the house, and then what to do, one letter at a
+          time. The wordmark sits outside the live region — it is the same
+          words every time — and is keyed to the combination so that every
+          letter that lands sets it off again. */}
+      <div ref={guideRef} className="pointer-events-none absolute inset-x-6 top-0 text-center">
+        <VaultWord key={step} lock={step} />
+        <div aria-live="polite">
+          <div
+            key={open ? 'open' : started ? LETTERS[step] : 'idle'}
+            className="chop-guide"
+          >
+            {!open && (
+              <>
+                <p className="font-display text-2xl leading-tight text-[#f5f3ee] [word-spacing:0.14em] md:text-4xl">
+                  {`Turn the ${LETTERS[step]}`}
+                </p>
+                <p className="mt-2 text-sm text-[#b9b9b0] md:text-base">
+                  {started
+                    ? 'Scroll, drag or tap it until it stands upright'
+                    : 'Scroll, drag or tap each letter until it stands upright'}
+                </p>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -2464,9 +2520,32 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         </div>
       </div>
 
+      {/* The letter that is being unlocked, standing in the empty band between
+          the combination and the buttons — it belongs with the readout, not
+          with the controls, and the band under the rail was the one piece of
+          the screen with nothing in it. It is placed from the same layout
+          numbers the rail is (see the frame loop), so it can never drift away
+          from it, and it is a readout rather than a control: every way of
+          turning a dial starts the vault, so there is nothing here to press. */}
+      <div
+        ref={letterRef}
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 flex justify-center"
+        style={{ transformOrigin: 'top center' }}
+      >
+        <span
+          className="chop-letter flex h-16 w-16 items-center justify-center rounded-full md:h-[4.5rem] md:w-[4.5rem]"
+          style={{ backgroundColor: css(CHOP_LIME) }}
+        >
+          <b className="font-display text-[2.1rem] leading-none text-[#000000] md:text-[2.4rem]">
+            {LETTERS[Math.min(step, P)]}
+          </b>
+        </span>
+      </div>
+
       <div
         ref={controlsRef}
-        className="absolute inset-x-4 bottom-6 grid grid-cols-[1fr_auto_1fr] items-center md:inset-x-10 md:bottom-8"
+        className="absolute inset-x-4 bottom-6 flex items-center justify-between md:inset-x-10 md:bottom-8"
       >
         <button
           type="button"
@@ -2487,25 +2566,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
           </span>
           Sound
         </button>
-        {/* The letter being unlocked, standing where the words used to be.
-            "Unlock combination" was a sentence about the vault; the letter is
-            the vault. It is the letter that is due — C, then H, O, P, and P
-            again once the word is open — so the plate reads the combination
-            back to the visitor as they work it. Pressing it starts the vault
-            (every other way of turning a dial does too); once the vault is
-            started there is nothing here to press, only something to read. */}
-        <button
-          type="button"
-          onClick={start}
-          disabled={started}
-          aria-label={`Combination letter ${LETTERS[Math.min(step, P)]}`}
-          className="chop-letter flex h-16 w-16 items-center justify-center justify-self-center rounded-full text-[#000000] disabled:pointer-events-none md:h-[4.5rem] md:w-[4.5rem]"
-          style={{ backgroundColor: css(CHOP_LIME) }}
-        >
-          <b className="font-display text-[2.1rem] leading-none md:text-[2.4rem]">
-            {LETTERS[Math.min(step, P)]}
-          </b>
-        </button>
+
         <button
           type="button"
           onClick={() => setLeaving(true)}
