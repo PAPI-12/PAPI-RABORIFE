@@ -659,6 +659,27 @@ html.lenis body {
 .hero-fade { animation: hero-fade 850ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both; }
 .chop-guide { animation: hero-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 
+/* ── MY JOURNEY: the dossier, flown ───────────────────────────────────
+   The copy changes six times over eleven screens of scroll. Each act is
+   keyed, so it re-mounts and plays its own entrance instead of swapping
+   text under a frozen frame: the number comes up first, then the lines of
+   type, a beat apart. */
+.journey-copy > * { animation: journey-in 720ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.journey-copy > *:nth-child(1) { animation-delay: 20ms; }
+.journey-copy > *:nth-child(2) { animation-delay: 90ms; }
+.journey-copy > *:nth-child(3) { animation-delay: 160ms; }
+.journey-copy > *:nth-child(4) { animation-delay: 230ms; }
+.journey-num { animation: journey-num 860ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+@keyframes journey-in {
+  from { opacity: 0; transform: translate3d(0, 18px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes journey-num {
+  from { opacity: 0; transform: translate3d(0, 30px, 0) scale(0.94); }
+  to   { opacity: 1; transform: none; }
+}
+
 /* ── THE CREATIVE HOUSE OF PAPI ───────────────────────────────────────
    The house line over the vault's dials, in the display face at 900 and set
    in two registers: the first line solid bone, the second *cut out* of the
@@ -928,6 +949,8 @@ html.lenis body {
   .hero-rise,
   .hero-pop,
   .hero-fade,
+  .journey-copy > *,
+  .journey-num,
   .chop-house,
   .chop-char,
   .chop-letter-live,

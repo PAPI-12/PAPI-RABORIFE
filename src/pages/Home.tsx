@@ -15,7 +15,6 @@ const projects = [
 
 const Home: React.FC<{ sealed?: boolean }> = ({ sealed }) => {
   const matrixHandoffRef = useRef<MatrixHandoff>({ source: null, active: false, revealed: false });
-
   return (
     // A single, viewport-locked ambient wash spans the ENTIRE home page — the
     // grain film used to be per-section, and each section's own film sliding

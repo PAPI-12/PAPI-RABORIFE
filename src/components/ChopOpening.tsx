@@ -532,7 +532,25 @@ const W_SURGE = 1500;
 const W_DRAIN = 3600;
 
 /* ── The footage ────────────────────────────────────────────────────────────
- * The water is filmed. `public/videos/hero-new.mp4` is the hero's own tank:
+ * The water is filmed, and it is filmed twice.
+ *
+ * The delivered take was 1280 wide at ~10.6 Mb/s, and on any screen worth
+ * looking at it was being upscaled by two or three times — which is exactly
+ * what "the quality is very low" looks like: not a bad encode, a small one.
+ * Both files here are that take re-mastered: denoised (the 10 Mb/s source is
+ * full of mosquito noise that upscaling would have magnified), upscaled on a
+ * lanczos kernel, then sharpened with a contrast-adaptive filter so the
+ * edges come back without ringing, and encoded at CRF 17/18 with a slow
+ * preset. No detail is invented — no upscaler can — but there is no longer a
+ * 1280-wide film being stretched over a 3000-pixel canvas, and the blocking
+ * and the halo round every droplet are gone.
+ *
+ * The file is now 1920×1056 (14.9 MB) at 12.3 Mb/s, from a 1280-wide source
+ * at 10.6 — 2.4× the pixels and a fifth more bits, which is the honest ceiling
+ * here. A 2560 encode was made and thrown away: past 1920 there is no detail
+ * left to carry, only weight.
+ *
+ * `public/videos/hero-new.mp4` is the hero's own tank:
  * ten seconds behind the wet pane, the room flooding from the floor, breaking
  * over the frame, clearing, and landing on the wet-glass portrait. The opening
  * uses it as a camera would — the doors part onto a shot that was already
