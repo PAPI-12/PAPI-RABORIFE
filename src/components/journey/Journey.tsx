@@ -1,56 +1,46 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { ACT_SPAN, CAM, buildWorld } from './world';
 
 /**
- * MY JOURNEY — the dossier, flown.
+ * MY JOURNEY — the dossier, in stipple.
  *
- * The About page's second act. A ten-screen scroll track with a one-screen
- * sticky stage, and inside the stage a single three.js Points cloud laid out
- * as one continuous place: Dobsonville, Maboneng and the Umuzi studio, the
- * Bree rank and the highway to Sandton, the Fuel studio and the ridge, the
- * hubs and the car, the 360 sphere and the horizon. The camera flies through
- * it as you scroll, on GSAP's ticker. It never cuts — the six acts are just
- * where the copy changes — which is the point: a career is not eight slides,
- * it is one long commute.
+ * Six keyframes, six chapters. Each frame is sampled into a 320 × 180 grid of
+ * grains (57,600 of them), and every grain takes its size, its opacity and its
+ * depth from the brightness of the pixel it stands for. Nothing is modelled:
+ * there is no box, no wireframe, no stick figure anywhere in this file. What
+ * is on screen is the photograph itself, cut into dust.
+ *
+ * Scrolling does not move a camera through a world — it morphs one frame into
+ * the next. Two weight uniforms carry the cross-dissolve, and while a morph is
+ * in flight every grain is scattered outward by its own random offset, so the
+ * picture comes apart and re-forms rather than simply fading. That scatter is
+ * what makes it read as particles changing their mind instead of a slideshow.
+ *
+ * The mouse does two things: it pushes grains aside wherever it passes, and
+ * because brighter grains sit nearer the lens, moving the cursor slides the
+ * near ones further than the far ones — parallax out of a flat image.
  *
  * HOW THE SCROLL WORKS, and why it is measured rather than delegated.
  *
  * The first version handed progress to a ScrollTrigger scrub. ScrollTrigger
- * caches the start and end of its trigger when it is created, so anything
- * that changed the page height afterwards — a hero image landing, a webfont
+ * caches the start and end of its trigger when it is created, so anything that
+ * changed the page height afterwards — a hero image landing, a webfont
  * reflowing the copy, the sticky stage resizing on a mobile URL bar — left it
- * scrubbing against stale geometry. The visible symptom was exactly the one
- * reported: the section played once and then let you scroll straight past it,
- * skipping chapters, and it never came back.
+ * scrubbing against stale geometry. The visible symptom was the one reported:
+ * the section played once and then let you scroll straight past it, skipping
+ * chapters, and it never came back.
  *
- * So progress is now measured, every frame, from the DOM: how far the track's
- * top has travelled above the viewport top, over the track's scrollable
- * height. Nothing is cached, nothing needs refreshing, resizing re-measures
- * for free, and scrolling back up runs the journey backwards because it is
- * the same measurement. The smoothing that a scrub used to give is done here
- * as an exponential ease on the measured value — time-based, so it behaves
- * identically at 30fps and 144fps, and it can never overshoot into a
- * different chapter. GSAP is still what drives the frame loop.
+ * So progress is measured, every frame, from the DOM: how far the track's top
+ * has travelled above the viewport top, over the track's scrollable height.
+ * Nothing is cached, nothing needs refreshing, resizing re-measures for free,
+ * and scrolling back up runs the journey backwards because it is the same
+ * measurement. The smoothing that a scrub used to give is done here as an
+ * exponential ease on the measured value — time-based, so it behaves
+ * identically at 30fps and 144fps, and it can never overshoot into a different
+ * chapter.
  *
- * Three things this revision is built around:
- *
- * 1. IT MUST ALWAYS WORK. No WebGL, a lost context, a failing shader, a
- *    blocked module: the section falls back to its copy on black, close to
- *    the intended design rather than to a hole in the page. The context is
- *    watched, and the renderer is rebuilt if it is ever lost.
- *
- * 2. IT MUST BE READABLE. The grains are bright, they are drawn in two
- *    passes (a body and a wide soft glow), the depth fade is gentle, and the
- *    world itself carries landscape — a rolling veld under every zone, ridge
- *    lines on the horizon, streetlights along the M1 — so there is always
- *    something to read, even in the gaps between places.
- *
- * 3. IT MUST ANSWER THE MOUSE. The pointer is not decoration: it leans the
- *    camera (a real orbit around the flight path, so you can look off to one
- *    side while the journey continues) and it disturbs the grain it passes
- *    over, pushing and lifting it, which is what makes the cloud feel like a
- *    substance rather than a picture.
+ * If WebGL never arrives, or the context is lost, the stage is still a lit
+ * black room with the dossier copy on it — never a hole in the page.
  */
 
 type Act = {
@@ -109,92 +99,114 @@ export const ACTS: Act[] = [
 /** The route, as the tracker reads it. Soweto at one end, the horizon at the other. */
 const STOPS = ['SOWETO', 'MABONENG', 'BREE → SANDTON', 'FUEL', 'THE HUBS', 'BOLD'];
 
+/** The stipple grid: 320 × 180 = 57,600 grains a frame. */
+const GW = 320;
+const GH = 180;
+const COUNT = GW * GH;
+
+/** The frames, in chapter order. */
+const FRAMES = [1, 2, 3, 4, 5, 6].map((i) => `/journey/act${i}.jpg`);
+
 const VERT = /* glsl */ `
-  attribute float aSeed;
-  attribute float aShade;
+  attribute vec2 aGrid;
+  attribute float aS0;
+  attribute float aS1;
+  attribute float aS2;
+  attribute float aS3;
+  attribute float aS4;
+  attribute float aS5;
 
-  uniform float uFade;
-  uniform float uMotion;
-  uniform float uEdge;
-
+  uniform float uW0;
+  uniform float uW1;
+  uniform float uW2;
+  uniform float uW3;
+  uniform float uW4;
+  uniform float uW5;
   uniform float uTime;
   uniform float uSize;
   uniform float uPixel;
-  uniform float uSizeMul;
-  uniform float uAlphaMul;
-  uniform vec2 uPointer;
-  uniform float uHover;
   uniform float uAspect;
+  uniform float uHover;
+  uniform float uDepth;
+  uniform float uScatter;
+  uniform vec2 uPointer;
 
   varying float vAlpha;
-  varying float vSeed;
 
   void main() {
-    vSeed = aSeed;
-    vec3 p = position;
+    // the frame's own light, in the mix the scroll is asking for
+    float s = aS0 * uW0 + aS1 * uW1 + aS2 * uW2 + aS3 * uW3 + aS4 * uW4 + aS5 * uW5;
 
-    // Ambient drift: everything breathes a few centimetres. It is what makes
-    // the world feel like air rather than a model, and it is free — it is
-    // vertex work on a cloud that is already being transformed.
-    float t = uTime * 0.35 + aSeed * 26.0;
-    float amp = 0.09 * uMotion;
-    p.x += sin(t) * amp;
-    p.y += sin(t * 1.31 + 1.7) * amp * 0.9;
-    p.z += cos(t * 0.87 + 0.4) * amp;
+    // clip-space position of this grain's cell
+    vec2 p = vec2((aGrid.x - 0.5) * 2.0, (0.5 - aGrid.y) * 2.0);
 
-    vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    float depth = max(0.4, -mv.z);
+    // ambient: the whole picture breathes, a couple of pixels at a time
+    float t = uTime * 0.45;
+    p.x += sin(t + aGrid.y * 7.3) * 0.0028;
+    p.y += cos(t * 0.78 + aGrid.x * 6.1) * 0.0028;
 
-    // ── the pointer ──────────────────────────────────────────────────────
-    // Each grain measures itself against the cursor in screen space, and if
-    // it is near it gets pushed outward, swirled, lifted toward the lens and
-    // lit. Because the push is scaled by depth, the effect is the same size
-    // on screen near and far — a hand drawn through the field, not a bug.
-    vec4 clip = projectionMatrix * mv;
-    vec2 ndc = clip.xy / max(0.0001, clip.w);
-    vec2 d = (ndc - uPointer) * vec2(uAspect, 1.0);
+    // depth: brightness stands toward the lens, and two grains never agree
+    float noise = fract(sin(aGrid.x * 127.1 + aGrid.y * 311.7) * 43758.5453);
+    float z = s * uDepth + (noise - 0.5) * uDepth * 0.55;
+
+    // a morph throws the grains off their marks, then gathers them again
+    vec2 dir = vec2(
+      fract(sin(aGrid.x * 269.5 + aGrid.y * 183.3) * 43758.5453) - 0.5,
+      fract(sin(aGrid.x * 419.2 + aGrid.y * 371.9) * 43758.5453) - 0.5
+    );
+    p += dir * uScatter;
+
+    // the cursor: pushed aside where it passes, and lifted by the near grains
+    vec2 d = (p - uPointer) * vec2(uAspect, 1.0);
     float dist = length(d);
-    float infl = (1.0 - smoothstep(0.0, 0.4, dist)) * uHover;
-    if (infl > 0.001) {
-      vec2 dir = dist > 0.0001 ? d / dist : vec2(0.0);
-      vec2 tang = vec2(-dir.y, dir.x);
-      mv.xy += (dir * 0.85 + tang * 0.45) * infl * 0.06 * depth;
-      mv.z += infl * 0.55;
-      clip = projectionMatrix * mv;
-    }
+    float infl = (1.0 - smoothstep(0.0, 0.5, dist)) * uHover;
+    p += normalize(d + 1e-5) * infl * 0.045;
+    p += vec2(uPointer.x, -uPointer.y) * z * 0.05;
 
-    float size = (uSize * uPixel / depth) * (1.0 + infl * 0.85) * uSizeMul;
-    gl_PointSize = clamp(size, 1.0 * uPixel, 3.0 * uPixel * uSizeMul);
+    gl_Position = vec4(p, 0.0, 1.0);
 
-    // Depth is brightness, gently: the far city is silver haze, not soot.
-    float far = 1.0 - smoothstep(150.0, 460.0, depth);
-    float near = 1.0 - smoothstep(2.0, 30.0, depth) * 0.36;
-    float twinkle = 0.72 + 0.28 * sin(uTime * 1.1 + aSeed * 40.0);
-    // A frame dissolving at its border, so it never reads as a card with an
-    // edge: the picture thins into the same dust it is made of.
-    float border = max(abs(position.x), abs(position.y)) * 2.0;
-    float rim = mix(1.0, smoothstep(1.0, 0.55, border), uEdge);
+    float size = uSize * uPixel * (0.42 + s * 1.3) * (1.0 + infl * 1.1);
+    gl_PointSize = clamp(size, 1.0 * uPixel, 4.2 * uPixel);
 
-    vAlpha = far * near * twinkle * uAlphaMul * (1.0 + infl * 1.8) * uFade * aShade * rim;
-
-    gl_Position = clip;
+    // a dark pixel is not drawn at all: the silhouette stays crisp
+    vAlpha = smoothstep(0.06, 0.55, s) * (0.4 + s * 0.62) * (1.0 + infl * 1.6);
   }
 `;
 
 const FRAG = /* glsl */ `
   varying float vAlpha;
-  varying float vSeed;
 
   void main() {
-    // A soft round grain with a hot core, additive: white and cold silver,
-    // never warm. Multiple grains overlapping bloom into a silver ridge.
-    vec2 d = gl_PointCoord - vec2(0.5);
-    float r = dot(d, d);
+    vec2 q = gl_PointCoord - vec2(0.5);
+    float r = dot(q, q);
     if (r > 0.25) discard;
-    float core = smoothstep(0.25, 0.0, r);
-    float halo = smoothstep(0.25, 0.1, r) * 0.35;
-    vec3 col = mix(vec3(0.78, 0.83, 0.9), vec3(1.0), core);
-    gl_FragColor = vec4(col, (core + halo) * vAlpha);
+    float core = smoothstep(0.25, 0.02, r);
+    gl_FragColor = vec4(vec3(0.96, 0.975, 1.0), core * vAlpha);
+  }
+`;
+
+const DUST_VERT = /* glsl */ `
+  attribute float aSeed;
+  uniform float uTime;
+  uniform float uPixel;
+  varying float vAlpha;
+  void main() {
+    vec3 p = position;
+    p.y += sin(uTime * 0.12 + aSeed * 12.0) * 0.06;
+    p.x += cos(uTime * 0.09 + aSeed * 21.0) * 0.05;
+    vec4 clip = vec4(p.xy, 0.0, 1.0);
+    gl_Position = clip;
+    gl_PointSize = (0.9 + aSeed * 1.5) * uPixel;
+    vAlpha = 0.1 + aSeed * 0.18;
+  }
+`;
+
+const DUST_FRAG = /* glsl */ `
+  varying float vAlpha;
+  void main() {
+    vec2 q = gl_PointCoord - vec2(0.5);
+    if (dot(q, q) > 0.25) discard;
+    gl_FragColor = vec4(vec3(0.9, 0.94, 1.0), vAlpha);
   }
 `;
 
@@ -215,125 +227,188 @@ const Journey = () => {
     const canvas = canvasRef.current;
     if (!section || !track || !stage || !canvas) return;
 
-    const reduced =
-      typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    /* ── three ─────────────────────────────────────────────────────────── */
-    // No WebGL (an old browser, a headless test, a locked-down device): the
-    // section degrades to its copy on black rather than to an error.
+    // Headless runs (the smoke test) have no WebGL at all. The copy is the
+    // fallback, so leave quietly rather than throwing on construction.
     if (typeof WebGLRenderingContext === 'undefined') return;
 
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1600);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
         canvas,
         antialias: false,
-        alpha: false,
+        alpha: true,
         powerPreference: 'high-performance',
-        failIfMajorPerformanceCaveat: false,
       });
     } catch {
       return;
     }
-    renderer.setClearColor(0x050505, 1);
 
-    // A context can be lost at any time — a tab backgrounded for hours, a
-    // laptop switching GPUs. Losing it must not leave a dead frame behind.
-    let dead = false;
-    canvas.addEventListener(
-      'webglcontextlost',
-      (e) => {
-        e.preventDefault();
-        dead = true;
-      },
-      false,
-    );
-    canvas.addEventListener(
-      'webglcontextrestored',
-      () => {
-        dead = false;
-      },
-      false,
-    );
-
-    // How much grain this device can actually push. The cloud is one draw
-    // call either way, so the count is limited by fill rate, not by CPU.
-    const grainCount = () => {
-      const w = window.innerWidth;
-      let base = 300000;
-      if (w < 1400) base = 220000;
-      if (w < 900) base = 140000;
-      if (w < 520) base = 80000;
-      // A phone or a low-core laptop can push points happily; it cannot push
-      // them at this density. Ask the device rather than assume.
-      const cores = navigator.hardwareConcurrency ?? 8;
-      const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
-      if (cores <= 4 || mem <= 4) base = Math.round(base * 0.62);
-      return base;
-    };
-
-    let world = buildWorld(grainCount());
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(world.positions, 3));
-    geometry.setAttribute('aSeed', new THREE.BufferAttribute(world.seeds, 1));
-    geometry.setAttribute('aShade', new THREE.BufferAttribute(new Float32Array(world.count).fill(1), 1));
+    const scene = new THREE.Scene();
+    // Clip space is the picture frame: an orthographic camera at unit scale
+    // means a grain's grid coordinate is its final screen coordinate.
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
     const shared = {
       uTime: { value: 0 },
       uPointer: { value: new THREE.Vector2(2, 2) },
-      uHover: { value: 1 },
+      uHover: { value: 0 },
       uAspect: { value: 1 },
       uPixel: { value: Math.min(window.devicePixelRatio || 1, 2) },
+      uSize: { value: 2.4 },
+      uDepth: { value: 0.05 },
+      uScatter: { value: 0 },
+      uW0: { value: 1 },
+      uW1: { value: 0 },
+      uW2: { value: 0 },
+      uW3: { value: 0 },
+      uW4: { value: 0 },
+      uW5: { value: 0 },
     };
 
-    const makeMaterial = (
-      size: number,
-      sizeMul: number,
-      alpha: number,
-      motion = 1,
-      fade: { value: number } | null = null,
-      edge = 0,
-    ) =>
-      new THREE.ShaderMaterial({
-        uniforms: {
-          ...shared,
-          uSize: { value: size },
-          uSizeMul: { value: sizeMul },
-          uAlphaMul: { value: alpha },
-          uMotion: { value: motion },
-          uFade: fade ?? { value: 1 },
-          uEdge: { value: edge },
-        },
-        vertexShader: VERT,
-        fragmentShader: FRAG,
-        transparent: true,
-        depthWrite: false,
-        depthTest: false,
-        blending: THREE.AdditiveBlending,
+    /* ── the grid ─────────────────────────────────────────────────────── */
+    const grid = new Float32Array(COUNT * 2);
+    for (let y = 0; y < GH; y += 1) {
+      for (let x = 0; x < GW; x += 1) {
+        const i = y * GW + x;
+        grid[i * 2] = (x + 0.5) / GW;
+        grid[i * 2 + 1] = (y + 0.5) / GH;
+      }
+    }
+
+    const shades = FRAMES.map(() => new Float32Array(COUNT));
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COUNT * 3), 3));
+    geometry.setAttribute('aGrid', new THREE.BufferAttribute(grid, 2));
+    const shadeAttrs = shades.map((arr, i) => {
+      const attr = new THREE.BufferAttribute(arr, 1);
+      geometry.setAttribute(`aS${i}`, attr);
+      return attr;
+    });
+
+    const material = new THREE.ShaderMaterial({
+      uniforms: shared,
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+    });
+
+    const cloud = new THREE.Points(geometry, material);
+    cloud.frustumCulled = false;
+    scene.add(cloud);
+
+    /* ── the dust that floats in front of the picture ──────────────────── */
+    const DUST = 900;
+    const dustPos = new Float32Array(DUST * 3);
+    const dustSeed = new Float32Array(DUST);
+    for (let i = 0; i < DUST; i += 1) {
+      dustPos[i * 3] = Math.random() * 2 - 1;
+      dustPos[i * 3 + 1] = Math.random() * 2 - 1;
+      dustPos[i * 3 + 2] = 0;
+      dustSeed[i] = Math.random();
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+    dustGeo.setAttribute('aSeed', new THREE.BufferAttribute(dustSeed, 1));
+    const dustMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: shared.uTime, uPixel: shared.uPixel },
+      vertexShader: DUST_VERT,
+      fragmentShader: DUST_FRAG,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const dust = new THREE.Points(dustGeo, dustMat);
+    dust.frustumCulled = false;
+    scene.add(dust);
+
+    /* ── sampling the frames ───────────────────────────────────────────── */
+    const pixels: ImageData[] = [];
+    let loaded = 0;
+
+    // Each frame is exposed to the same ceiling, using its own highlights,
+    // so a dark frame is not lost and a bright one is not blown to paper.
+    const expose = (arr: Float32Array) => {
+      const probe: number[] = [];
+      for (let i = 0; i < arr.length; i += 3) if (arr[i] > 0.05) probe.push(arr[i]);
+      probe.sort((a, b) => a - b);
+      const mid = probe[Math.floor(probe.length * 0.7)] || 0.5;
+      const gain = Math.min(2.0, Math.max(0.9, 0.55 / Math.max(0.08, mid)));
+      for (let i = 0; i < arr.length; i += 1) arr[i] = Math.min(1, arr[i] * gain);
+    };
+
+    const sample = () => {
+      const aspect = (stage.clientWidth || 1) / Math.max(1, stage.clientHeight || 1);
+      const frameRatio = 16 / 9;
+      // cover, never letterbox: the frame always fills the stage
+      let uw = 1;
+      let vh = 1;
+      let u0 = 0;
+      let v0 = 0;
+      if (aspect > frameRatio) {
+        vh = frameRatio / aspect;
+        v0 = (1 - vh) / 2;
+      } else {
+        uw = aspect / frameRatio;
+        u0 = (1 - uw) / 2;
+      }
+      pixels.forEach((img, a) => {
+        const { data, width, height } = img;
+        const arr = shades[a];
+        for (let y = 0; y < GH; y += 1) {
+          const sy = Math.min(height - 1, Math.max(0, Math.floor((v0 + ((y + 0.5) / GH) * vh) * height)));
+          for (let x = 0; x < GW; x += 1) {
+            const sx = Math.min(width - 1, Math.max(0, Math.floor((u0 + ((x + 0.5) / GW) * uw) * width)));
+            const o = (sy * width + sx) * 4;
+            arr[y * GW + x] = Math.max(data[o], data[o + 1], data[o + 2]) / 255;
+          }
+        }
+        expose(arr);
+        shadeAttrs[a].needsUpdate = true;
       });
+    };
 
-    // Two passes over the same buffer: a tight bright body, and a wide soft
-    // glow behind it. Two draw calls, and the field reads as light rather
-    // than as dots.
-    const bodyMat = makeMaterial(30, 1, 0.46);
-    const glowMat = makeMaterial(30, 2.6, 0.17);
-    const body = new THREE.Points(geometry, bodyMat);
-    const glow = new THREE.Points(geometry, glowMat);
-    body.frustumCulled = false;
-    glow.frustumCulled = false;
-    scene.add(glow);
-    scene.add(body);
+    const buffer = document.createElement('canvas');
+    buffer.width = 720;
+    buffer.height = 405;
+    const bctx = buffer.getContext('2d', { willReadFrequently: true });
 
-    const posCurve = new THREE.CatmullRomCurve3(CAM.map((c) => new THREE.Vector3(...c.pos)));
-    const tgtCurve = new THREE.CatmullRomCurve3(CAM.map((c) => new THREE.Vector3(...c.tgt)));
-    const camPos = new THREE.Vector3();
-    const camTgt = new THREE.Vector3();
-    const toCam = new THREE.Vector3();
-    const axis = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
+    FRAMES.forEach((src, a) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        if (!bctx) return;
+        bctx.fillStyle = '#050505';
+        bctx.fillRect(0, 0, buffer.width, buffer.height);
+        bctx.imageSmoothingQuality = 'high';
+        bctx.drawImage(img, 0, 0, buffer.width, buffer.height);
+        pixels[a] = bctx.getImageData(0, 0, buffer.width, buffer.height);
+        loaded += 1;
+        if (loaded === FRAMES.length || a === 0) sample();
+      };
+      img.src = src;
+    });
+
+    /* ── the scroll: measured from the DOM, never cached ───────────────── */
+    const measure = (): number => {
+      const rect = track.getBoundingClientRect();
+      const span = rect.height - window.innerHeight;
+      if (span <= 0) return 0;
+      return Math.min(1, Math.max(0, -rect.top / span));
+    };
+
+    let shown = -1;
+    let prev = 0;
+    let lastAct = -1;
+    let visible = true;
+    let dead = false;
+    let torn = false;
+    let stopTicker: (() => void) | null = null;
 
     const resize = () => {
       const w = stage.clientWidth || window.innerWidth;
@@ -341,88 +416,57 @@ const Journey = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
-      camera.aspect = w / Math.max(1, h);
-      camera.updateProjectionMatrix();
       shared.uPixel.value = dpr;
-      shared.uAspect.value = camera.aspect;
-      const want = grainCount();
-      if (world.count < want * 0.7) {
-        // Crossing into a bigger screen: rebuild once, at the new size.
-        world = buildWorld(want);
-        geometry.setAttribute('position', new THREE.BufferAttribute(world.positions, 3));
-        geometry.setAttribute('aSeed', new THREE.BufferAttribute(world.seeds, 1));
-        geometry.setAttribute('aShade', new THREE.BufferAttribute(new Float32Array(world.count).fill(1), 1));
-      }
+      shared.uAspect.value = w / Math.max(1, h);
+      // one grain per sample cell, at whatever the stage actually is
+      shared.uSize.value = (w / GW) * 1.15;
+      if (pixels.length) sample();
     };
-    resize();
 
-    /* ── the mouse: one tracker, two jobs ──────────────────────────────── */
+    /* ── the pointer: it disturbs the grain and slides the near ones ───── */
     const ptr = { x: 0, y: 0, tx: 0, ty: 0 };
-    const look = { x: 0, y: 0 };
-    const ndc = { x: 2, y: 2 };
     const onMove = (e: PointerEvent) => {
-      const w = window.innerWidth || 1;
-      const h = window.innerHeight || 1;
-      ptr.tx = (e.clientX / w - 0.5) * 2;
-      ptr.ty = (e.clientY / h - 0.5) * 2;
-      const rect = canvas.getBoundingClientRect();
-      ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-      ndc.y = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+      const rect = stage.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+      ptr.tx = x;
+      ptr.ty = -y;
+      shared.uPointer.value.set(x, -y);
+      shared.uHover.value = 1;
     };
     const onLeave = () => {
-      ndc.x = 2;
-      ndc.y = 2;
+      shared.uHover.value = 0;
     };
     window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerleave', onLeave, { passive: true });
+    window.addEventListener('pointerleave', onLeave);
 
-    /* ── scroll: measured every frame, eased, never cached ─────────────── */
-    let stopTicker: (() => void) | null = null;
-    let visible = true;
-    let torn = false;
-    let lastAct = -1;
-    let shown = 0;
+    resize();
 
-    const measure = (): number => {
-      const rect = track.getBoundingClientRect();
-      const span = track.offsetHeight - window.innerHeight;
-      if (span <= 0) return 0;
-      return Math.min(1, Math.max(0, -rect.top / span));
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      dead = true;
     };
+    canvas.addEventListener('webglcontextlost', onLost);
 
     import('gsap')
       .then((mod) => {
         if (torn) return;
         const gsap = mod.gsap ?? mod.default;
-        // The ticker is only a clock; it pauses on a hidden tab for free.
-        let prev = 0;
 
         const draw = (time: number) => {
           if (torn || dead) return;
           shared.uTime.value = reduced ? 0 : time;
-          shared.uPointer.value.set(ndc.x, ndc.y);
 
           if (!reduced) {
-            ptr.x += (ptr.tx - ptr.x) * 0.05;
-            ptr.y += (ptr.ty - ptr.y) * 0.05;
-            look.x += (ptr.x - look.x) * 0.07;
-            look.y += (ptr.y - look.y) * 0.07;
+            ptr.x += (ptr.tx - ptr.x) * 0.06;
+            ptr.y += (ptr.ty - ptr.y) * 0.06;
           }
 
-          // The measurement is the truth. The ease only softens the read:
-          // ~110ms of travel, time-based, so a trackpad flick and a scrollbar
-          // drag both settle the same way and no boundary can be skipped.
           const raw = measure();
           const dt = prev === 0 ? 16 : Math.min(64, Math.max(4, (time - prev) * 1000));
           prev = time;
-          if (shown === 0 && Math.abs(raw) > 0) shown = raw; // first frame: land, don't travel
+          if (shown < 0) shown = raw; // first frame: land, don't travel
 
-          // Eased, then rate-limited. The ease is the scrub the site used to
-          // get from ScrollTrigger; the cap is the promise that no chapter can
-          // be skipped — however hard the wheel or the scrollbar is thrown,
-          // the journey cannot advance faster than about one full pass per
-          // second, so every act is on screen for at least ~180ms on its way
-          // past, and usually far longer.
           const eased = (raw - shown) * (1 - Math.exp(-dt / 110));
           const cap = 0.9 * (dt / 1000);
           shown += Math.sign(eased) * Math.min(Math.abs(eased), cap);
@@ -430,52 +474,43 @@ const Journey = () => {
 
           if (!visible) return;
 
-          const actFloat = Math.min(5.999, Math.max(0, shown * ACTS.length));
-          const idxAct = Math.floor(actFloat);
-          const u = smoothstep01(actFloat - idxAct);
-          const [from, to] = ACT_SPAN[idxAct];
-          const idx = from + (to - from) * u;
-          const t = idx / (CAM.length - 1);
-
-          posCurve.getPoint(t, camPos);
-          tgtCurve.getPoint(t, camTgt);
-
-          // ── free look ─────────────────────────────────────────────────
-          // The camera orbits the point it is looking at, by up to ~18° of
-          // yaw and ~9° of pitch. The journey keeps running underneath: the
-          // scroll still owns where you are, the mouse only owns where you
-          // are looking, which is the difference between a film and a room.
-          toCam.copy(camPos).sub(camTgt);
-          const yaw = look.x * 0.32;
-          const pitch = -look.y * 0.16;
-          const cy = Math.cos(yaw);
-          const sy = Math.sin(yaw);
-          const ox = toCam.x * cy - toCam.z * sy;
-          const oz = toCam.x * sy + toCam.z * cy;
-          toCam.set(ox, toCam.y, oz);
-          axis.copy(toCam).cross(up).normalize();
-          toCam.applyAxisAngle(axis, pitch);
-          camPos.copy(camTgt).add(toCam);
-
-          if (!reduced) camPos.y += Math.sin(time * 0.3) * 0.16;
-
-          camera.position.copy(camPos);
-          camera.lookAt(camTgt);
-          camera.updateMatrixWorld();
+          /* ── the morph ────────────────────────────────────────────────
+           * Six chapters, one frame each. Progress picks the pair and the
+           * mix; the scatter peaks exactly halfway between two frames, so
+           * the picture comes apart as it changes and is whole when it
+           * arrives.
+           */
+          const actFloat = Math.min(5.999, Math.max(0, shown * 6));
+          const idx = Math.floor(actFloat);
+          const u = smoothstep01(actFloat - idx);
+          const w = [
+            idx === 0 ? 1 - u : 0,
+            idx === 1 ? 1 - u : 0,
+            idx === 2 ? 1 - u : 0,
+            idx === 3 ? 1 - u : 0,
+            idx === 4 ? 1 - u : 0,
+            idx === 5 ? 1 - u : 0,
+          ];
+          if (idx < 5) w[idx + 1] = u;
+          shared.uW0.value = w[0];
+          shared.uW1.value = w[1];
+          shared.uW2.value = w[2];
+          shared.uW3.value = w[3];
+          shared.uW4.value = w[4];
+          shared.uW5.value = w[5];
+          shared.uScatter.value = reduced ? 0 : Math.sin(Math.PI * u) * 0.028;
 
           try {
             renderer.render(scene, camera);
           } catch {
-            // A lost context throws here. Stop drawing rather than throwing
-            // sixty times a second; the restore handler below revives it.
             dead = true;
             return;
           }
 
           if (railRef.current) railRef.current.style.transform = `scaleY(${shown.toFixed(4)})`;
-          if (idxAct !== lastAct) {
-            lastAct = idxAct;
-            setAct(idxAct);
+          if (idx !== lastAct) {
+            lastAct = idx;
+            setAct(idx);
           }
         };
 
@@ -483,15 +518,16 @@ const Journey = () => {
         stopTicker = () => gsap.ticker.remove(draw);
       })
       .catch(() => {
-        // gsap could not load (a blocked chunk, an odd network). The copy is
-        // already on screen and the field holds its first frame, which is
-        // still a readable picture rather than a hole in the page.
+        // gsap could not load; the copy is already on screen
       });
 
     /* ── only draw what is on screen ───────────────────────────────────── */
-    const io = new IntersectionObserver((entries) => {
-      visible = entries.some((e) => e.isIntersecting);
-    }, { rootMargin: '150px' });
+    const io = new IntersectionObserver(
+      (entries) => {
+        visible = entries.some((e) => e.isIntersecting);
+      },
+      { rootMargin: '150px' },
+    );
     io.observe(section);
 
     const ro = new ResizeObserver(resize);
@@ -506,9 +542,11 @@ const Journey = () => {
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerleave', onLeave);
+      canvas.removeEventListener('webglcontextlost', onLost);
       geometry.dispose();
-      bodyMat.dispose();
-      glowMat.dispose();
+      material.dispose();
+      dustGeo.dispose();
+      dustMat.dispose();
       renderer.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
