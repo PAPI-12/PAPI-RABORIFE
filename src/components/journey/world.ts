@@ -290,21 +290,6 @@ const house = (e: Emit, cx: number, cz: number, w: number, d: number, h: number,
   }
 };
 
-/** A street grid over a rectangle — the thing that makes an aerial read as a map. */
-const mapGrid = (e: Emit, n: number, x0: number, z0: number, w: number, d: number, step: number, seed: number): void => {
-  const cols = Math.round(w / step);
-  const rows = Math.round(d / step);
-  const per = Math.max(2, Math.round(n / (cols + rows)));
-  for (let c = 0; c <= cols; c += 1) {
-    const x = x0 + (c / cols) * w;
-    seg(e, [x, 0, z0], [x, 0, z0 + d], per, seed + c * 13, 0.04);
-  }
-  for (let r = 0; r <= rows; r += 1) {
-    const z = z0 + (r / rows) * d;
-    seg(e, [x0, 0, z], [x0 + w, 0, z], per, seed + 500 + r * 17, 0.04);
-  }
-};
-
 /* ── Act 01: Dobsonville, before the sun ─────────────────────────────────── */
 
 const township = (e: Emit, n: number, seed: number): void => {
@@ -506,42 +491,95 @@ const dawnSet = (e: Emit, n: number, seed: number): void => {
 
 /* ── Act 02: the CBD map, into Maboneng, into the studio ─────────────────── */
 
+/**
+ * Maboneng: the street itself, not a diagram of a city. Rows of converted
+ * warehouses and factories on both sides, windows picked out as dense
+ * clusters, sawtooth roofs behind, lamps throwing pools on the road, cables
+ * across the sky and a little traffic — the frame the approved reference
+ * tracks down.
+ */
 const cbd = (e: Emit, n: number, seed: number): void => {
-  mapGrid(e, Math.round(n * 0.26), 93, -18, 40, 36, 5.2, seed + 23);
-  const rows = 6;
-  const cols = 7;
-  const per = (n * 0.74) / (rows * cols);
-  for (let r = 0; r < rows; r += 1) {
-    for (let c = 0; c < cols; c += 1) {
-      const i = r * cols + c;
-      const cx = 96 + c * 5.2;
-      const cz = -15 + r * 5.6;
-      const tall = hash(i, 41);
-      const h = tall > 0.68 ? 5 + hash(i, 42) * 12 : 1.2 + hash(i, 43) * 2.6;
-      const w = 2.2 + hash(i, 44) * 1.6;
-      const d = 2.2 + hash(i, 45) * 1.4;
-      const share = Math.max(6, Math.round(per));
-      box(e, [cx, 0, cz], w, h, d, share, seed + i * 53, 0.04);
-      // facade grain on the tall ones, so they are not just cages
-      if (tall > 0.68) {
-        const cap = Math.round(share * 0.9);
-        for (let k = 0; k < cap; k += 1) {
-          const face = hash(i * 97 + k, 46) > 0.5 ? 1 : -1;
-          e(
-            cx + face * (w / 2) * (hash(i * 97 + k, 47) > 0.5 ? 1 : 0.93),
-            hash(i * 97 + k, 48) * h,
-            cz + (hash(i * 97 + k, 49) - 0.5) * d,
-          );
+  const x0 = 88;
+  const x1 = 134;
+  const half = 6.4;
+
+  // road, kerbs, centre line
+  const road = Math.round(n * 0.14);
+  for (const z of [-half, half]) seg(e, [x0, 0.03, z], [x1, 0.03, z], Math.round(road * 0.18), seed + 11, 0.04);
+  for (let k = 0; k < 18; k += 1) {
+    const x = x0 + k * 2.6;
+    seg(e, [x, 0.03, 0], [x + 1.4, 0.03, 0], Math.round(road * 0.03), seed + 40 + k, 0.03);
+  }
+  for (let k = 0; k < Math.round(road * 0.4); k += 1) {
+    e(x0 + hash(seed + k, 61) * (x1 - x0), 0.03, -half + hash(seed + k, 62) * half * 2);
+  }
+
+  // two rows of buildings: warehouses, converted factories, a corner block
+  const buildings = Math.round(n * 0.52);
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 7; k += 1) {
+      const bx = x0 + 3 + k * 6.6;
+      const bz = side * (half + 5.5 + hash(k + (side > 0 ? 40 : 0), 63) * 1.5);
+      const w = 5.4 + hash(k + side, 64) * 1.4;
+      const d = 8 + hash(k + side, 65) * 4;
+      const h = 5.5 + hash(k + side, 66) * 5;
+      const per = Math.round(buildings / 14);
+      box(e, [bx, 0, bz], w, h, d, Math.round(per * 0.42), seed + 100 + (k + 7 * (side > 0 ? 1 : 0)) * 37, 0.03);
+      // window clusters up the facade that faces the street
+      const face = bz - side * (d / 2);
+      const rows = Math.max(2, Math.round(h / 2.2));
+      const cols = 4;
+      for (let r = 1; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          const wx = bx - w / 2 + ((c + 0.5) / cols) * w;
+          const wy = (r / rows) * h;
+          const win = Math.max(2, Math.round((per * 0.34) / (rows * cols)));
+          for (let q = 0; q < win; q += 1) e(wx + jit(seed + q + r * 7 + c, 67, 0.22), wy + jit(seed + q + r, 68, 0.26), face);
         }
+      }
+      // sawtooth roof on the older ones
+      if (hash(k + side, 69) > 0.45) {
+        const teeth = Math.round(d / 2.2);
+        for (let t = 0; t < teeth; t += 1) {
+          const z = bz - d / 2 + (t + 0.5) * (d / teeth);
+          seg(e, [bx - w / 2, h, z], [bx + w / 2, h, z], Math.max(2, Math.round((per * 0.1) / teeth)), seed + 300 + t, 0.03);
+          seg(e, [bx + w / 2, h, z], [bx + w / 2, h + 0.9, z + 0.6], Math.max(2, Math.round((per * 0.06) / teeth)), seed + 340 + t, 0.02);
+        }
+      }
+      // rooftop clutter
+      for (let q = 0; q < Math.round(per * 0.05); q += 1) {
+        e(bx + jit(seed + q, 70, w / 2), h + 0.4 + jit(seed + q, 71, 0.3), bz + jit(seed + q, 72, d / 2));
       }
     }
   }
+
+  // lamps, poles, cables, traffic
+  const infra = Math.round(n * 0.34);
+  for (let k = 0; k < 5; k += 1) {
+    const lx = x0 + 4 + k * 10;
+    const lz = k % 2 ? half + 0.6 : -half - 0.6;
+    seg(e, [lx, 0, lz], [lx, 7.4, lz], Math.round(infra * 0.012), seed + 500 + k * 13, 0.02);
+    seg(e, [lx, 7.4, lz], [lx - Math.sign(lz) * 1.6, 7.3, lz], Math.round(infra * 0.008), seed + 540 + k * 13, 0.02);
+    for (let q = 0; q < Math.round(infra * 0.05); q += 1) {
+      const a = hash(seed + q + k * 31, 73) * Math.PI * 2;
+      const rr = Math.pow(hash(seed + q + k * 31, 74), 0.6) * 4.2;
+      e(lx + Math.cos(a) * rr, 0.04, lz - Math.sign(lz) * 2 + Math.sin(a) * rr * 0.6);
+    }
+    if (k < 4) catenary(e, [lx, 7.2, lz], [lx + 10, 7.0, lz], 0.7, Math.round(infra * 0.02), seed + 600 + k * 17);
+  }
+  van(e, [x0 + 12, 0.03, -2.6], 0.02, 1.0, Math.round(infra * 0.1), seed + 700, 0.1);
+  van(e, [x0 + 30, 0.03, 2.9], Math.PI, 0.95, Math.round(infra * 0.1), seed + 720, 0.1);
 };
 
-/** A room's back wall — verticals and a rail, so an interior has a horizon. */
+/**
+ * Umuzi: a room you dolly straight down the middle of — desk left, desk
+ * right, the DSLR on its legs at the far end, and the lights that taught me
+ * graphic design, photography and videography standing either side.
+ */
+/** A room's wall, running in Z: verticals, a rail, and two courses. */
 const wall = (e: Emit, cx: number, y1: number, z: number, w: number, n: number, seed: number): void => {
   const cols = 9;
-  const rows = 5;
+  const rows = 4;
   const per = Math.max(2, Math.round(n / (cols + rows)));
   for (let c = 0; c <= cols; c += 1) {
     const x = cx - w / 2 + (c / cols) * w;
@@ -556,7 +594,7 @@ const wall = (e: Emit, cx: number, y1: number, z: number, w: number, n: number, 
 /** The same wall, standing across X at the far end of a room. */
 const wallX = (e: Emit, cz: number, y1: number, x: number, d: number, n: number, seed: number): void => {
   const cols = 9;
-  const rows = 5;
+  const rows = 4;
   const per = Math.max(2, Math.round(n / (cols + rows)));
   for (let c = 0; c <= cols; c += 1) {
     const z = cz - d / 2 + (c / cols) * d;
@@ -568,70 +606,74 @@ const wallX = (e: Emit, cz: number, y1: number, x: number, d: number, n: number,
   }
 };
 
-/**
- * Umuzi: a room you dolly straight down the middle of — desk left, desk
- * right, the DSLR on its legs at the far end, and the lights that taught me
- * graphic design, photography and videography standing either side.
- */
 const umuzi = (e: Emit, n: number, seed: number): void => {
   const cx = 134.5;
   const cz = 5;
-  // floor, ruled — the room's perspective comes from this grid
-  const floor = Math.round(n * 0.1);
+  const backX = cx + 7.4;
+
+  // floor, ruled, and the ceiling strip that lights it
+  const floor = Math.round(n * 0.08);
   const lines = 8;
   for (let k = 0; k < lines; k += 1) {
     const t = k / (lines - 1);
     seg(e, [cx - 7, 0, cz - 5 + t * 10], [cx + 7, 0, cz - 5 + t * 10], Math.round(floor / lines), seed + 1000 + k * 17, 0.04);
     seg(e, [cx - 7 + t * 14, 0, cz - 5], [cx - 7 + t * 14, 0, cz + 5], Math.round(floor / lines), seed + 2000 + k * 19, 0.04);
   }
-  // the room's two far walls, faint — they are background, not subject
-  wallX(e, cz, 4.8, cx + 7.2, 10, Math.round(n * 0.045), seed + 2500);
-  wall(e, cx, 4.8, cz + 5.2, 14, Math.round(n * 0.035), seed + 2700);
-  // a strip light across the ceiling
-  seg(e, [cx - 2.4, 4.6, cz], [cx + 2.4, 4.6, cz], Math.round(n * 0.012), seed + 2600, 0.02);
+  seg(e, [cx - 2.4, 4.7, cz], [cx + 2.4, 4.7, cz], Math.round(n * 0.012), seed + 2600, 0.02);
+  // side wall with a window band on the left, a plain wall right
+  wall(e, cx, 4.8, cz + 5.2, 14, Math.round(n * 0.03), seed + 2700);
+  for (let q = 0; q < Math.round(n * 0.03); q += 1) {
+    e(cx - 6.4 + jit(seed + q, 251, 0.25), 1.6 + hash(seed + q, 252) * 2.0, cz - 4.6 + hash(seed + q, 253) * 9);
+  }
 
-  // two workstations, left and right of the dolly
-  const desks: Array<[number, number]> = [[cx - 0.6, cz - 2.6], [cx + 2.2, cz + 2.4]];
-  desks.forEach(([dx, dz], d) => {
-    plate(e, dx, dz, 4.6, 1.8, 0.75, Math.round(n * 0.05), seed + 3000 + d * 71, 0.01);
-    seg(e, [dx - 2.3, 0, dz - 0.9], [dx - 2.3, 0.75, dz - 0.9], 10, seed + 3100 + d, 0.01);
-    seg(e, [dx + 2.3, 0, dz + 0.9], [dx + 2.3, 0.75, dz + 0.9], 10, seed + 3200 + d, 0.01);
-    // monitor, facing the seat
-    const mz = dz + (d === 0 ? -0.4 : 0.4);
-    rectXY(e, dx - 0.6, 1.34, mz, 1.7, 1.0, Math.round(n * 0.045), seed + 3300 + d * 31, 0.008);
-    // glyphs on the screen — a grid, because it is a design tool
-    const gl = Math.round(n * 0.014);
-    for (let k = 0; k < gl; k += 1) {
-      e(dx - 1.2 + hash(seed + k + d * 13, 51) * 1.2, 0.98 + hash(seed + k + d * 13, 52) * 0.72, mz + (d === 0 ? -0.02 : 0.02));
+  // the projector wall: a poster layout being explained
+  wallX(e, cz, 4.8, backX, 10, Math.round(n * 0.03), seed + 2800);
+  const poster = Math.round(n * 0.05);
+  rectXY(e, backX - 0.06, 2.9, cz, 3.4, 2.2, Math.round(poster * 0.45), seed + 2900, 0.02);
+  for (let r = 0; r < 4; r += 1) {
+    seg(e, [backX - 0.06, 2.1 + r * 0.4, cz - 1.5], [backX - 0.06, 2.1 + r * 0.4, cz + (r === 0 ? 1.5 : 0.4)], Math.round((poster * 0.4) / 4), seed + 2950 + r, 0.015);
+  }
+
+  // two rows of long desks running away from the back of the room
+  const rowsZ = [cz - 2.6, cz + 2.4];
+  const deskN = Math.round(n * 0.2);
+  rowsZ.forEach((dz, r) => {
+    const per = Math.round(deskN / 2);
+    plate(e, cx + 0.4, dz, 9.4, 1.5, 0.75, Math.round(per * 0.3), seed + 3000 + r * 71, 0.02);
+    // six places along the row
+    for (let seat = 0; seat < 6; seat += 1) {
+      const sx = cx - 3.8 + seat * 1.6;
+      // monitor, tipped toward the seat
+      rectXY(e, sx, 1.34, dz - 0.45, 1.15, 0.72, Math.round(per * 0.07), seed + 3100 + r * 37 + seat * 13, 0.012);
+      for (let q = 0; q < Math.round(per * 0.012); q += 1) {
+        e(sx - 0.42 + hash(seed + q + seat * 7, 255) * 0.84, 1.1 + hash(seed + q, 256) * 0.42, dz - 0.42);
+      }
+      // keyboard, papers, mug
+      seg(e, [sx - 0.35, 0.76, dz + 0.2], [sx + 0.35, 0.76, dz + 0.2], Math.max(2, Math.round(per * 0.02)), seed + 3200 + seat, 0.02);
+      // and the student, seated, back to us
+      if (r === 0 || seat % 2 === 0) {
+        human(e, [sx, 0, dz + 1.45], 1.6, Math.round(per * 0.1), seed + 3300 + r * 41 + seat * 17, 0.1);
+      }
     }
-    // chair
-    rectXY(e, dx - 1.5, 0.95, dz + (d === 0 ? 1.1 : -1.1), 1.1, 1.0, Math.round(n * 0.02), seed + 3400 + d * 41, 0.01);
   });
 
-  // the DSLR, at the end of the room, on three legs
-  const camX = cx + 5.4;
-  const camZ = cz + 0.2;
-  box(e, [camX, 1.3, camZ], 0.8, 0.5, 0.56, Math.round(n * 0.06), seed + 4000, 0.006);
-  ellipse(e, [camX + 0.5, 1.55, camZ], 0.22, 0.22, Math.round(n * 0.03), seed + 4100, 0.004, 'x');
-  for (const [ox, oz] of [[-0.55, -0.55], [0.55, -0.4], [0.05, 0.6]]) {
-    seg(e, [camX, 1.3, camZ], [camX + ox, 0, camZ + oz], Math.round(n * 0.022), seed + 4200 + ox * 17, 0.006);
-  }
+  // the tutor, standing at the projector wall with an arm out
+  human(e, [backX - 1.5, 0, cz - 1.1], 1.74, Math.round(n * 0.05), seed + 4000, 0);
+  seg(e, [backX - 1.5, 1.22, cz - 1.1], [backX - 2.4, 1.35, cz - 0.4], Math.round(n * 0.012), seed + 4100, 0.02);
 
-  // lights either side of the subject
-  for (let L = 0; L < 2; L += 1) {
-    const lx = cx + 3.4;
-    const lz = cz + (L === 0 ? -4.2 : 4.2);
-    seg(e, [lx, 0, lz], [lx, 2.7, lz], Math.round(n * 0.022), seed + 5000 + L * 61, 0.006);
-    const sm = Math.round(n * 0.06);
-    for (let k = 0; k < sm; k += 1) {
-      const u = hash(seed + k + L * 29, 55) - 0.5;
-      const v = hash(seed + k + L * 29, 56);
-      e(lx + v * 0.5, 2.7 + v * 1.0, lz + u * 1.6 * (1 - v * 0.1));
-    }
+  // the tripod and the DSLR, right of frame near the lens
+  const camX = cx - 5.2;
+  const camZ = cz + 4.0;
+  box(e, [camX, 1.3, camZ], 0.62, 0.4, 0.5, Math.round(n * 0.04), seed + 4200, 0.008);
+  ellipse(e, [camX + 0.4, 1.5, camZ], 0.2, 0.2, Math.round(n * 0.02), seed + 4300, 0.005, 'x');
+  for (const [ox, oz] of [[-0.5, -0.5], [0.5, -0.35], [0.05, 0.55]]) {
+    seg(e, [camX, 1.3, camZ], [camX + ox, 0, camZ + oz], Math.round(n * 0.016), seed + 4400 + ox * 17, 0.008);
   }
-
-  // and me, at the right-hand desk
-  human(e, [cx + 1.2, 0, cz + 3.9], 1.72, Math.round(n * 0.05), seed + 6000, 0.15);
+  // cables looping on the floor
+  for (let c = 0; c < 3; c += 1) {
+    const z0 = cz - 4 + c * 3.4;
+    poly(e, [[cx - 6.6, 0.02, z0], [cx - 3, 0.02, z0 + 1.4], [cx + 1, 0.02, z0 - 0.8], [cx + 5.6, 0.02, z0 + 0.9]], Math.round(n * 0.02), seed + 4600 + c * 29, 0.02);
+  }
 };
 
 /* ── Act 03: the rank, the highway, the skyline ──────────────────────────── */
@@ -1064,8 +1106,8 @@ export type Pose = { pos: Vec3; tgt: Vec3 };
 export const CAM: Pose[] = [
   { pos: [-19, 24, 41], tgt: [11, 0, -5] }, // 00 raking aerial over Dobsonville
   { pos: [4.6, 2.05, 8.0], tgt: [12.2, 1.3, 1.2] }, // 01 street level, the taxi
-  { pos: [78, 24, 22], tgt: [110, 6, 0] }, // 02 across the CBD to Maboneng
-  { pos: [127.8, 2.25, 5.0], tgt: [137, 1.85, 5.0] }, // 03 dolly into Umuzi
+  { pos: [76, 11, 9], tgt: [112, 3.4, -1] }, // 02 low aerial down the Maboneng street
+  { pos: [127.9, 2.15, 5.0], tgt: [139.4, 1.95, 5.0] }, // 03 from the back of the classroom
   { pos: [190, 3.6, 11], tgt: [214, 2.4, 0] }, // 04 Bree rank, tracking north
   { pos: [243, 17, 26], tgt: [270, 10, 0] }, // 05 up into Sandton
   { pos: [349.4, 1.5, 13.2], tgt: [356.6, 4.0, 17.2] }, // 06 crane into Fuel
@@ -1092,13 +1134,13 @@ export const ACT_SPAN: Array<[number, number]> = [
 
 /** Share of the cloud each structure gets. Sums to ~1; normalised below. */
 const SHARE: Array<[string, number]> = [
-  ['terrain', 0.1],
+  ['terrain', 0.09],
   ['farRidges', 0.045],
   ['township', 0.225],
   ['taxi', 0.092],
   ['taxiFigures', 0.016],
-  ['cbd', 0.074],
-  ['umuzi', 0.072],
+  ['cbd', 0.13],
+  ['umuzi', 0.1],
   ['highway', 0.036],
   ['streetlights', 0.014],
   ['sandton', 0.064],
@@ -1112,7 +1154,7 @@ const SHARE: Array<[string, number]> = [
   ['wireframes', 0.04],
   ['corridor', 0.02],
   ['horizon', 0.05],
-  ['dust', 0.07],
+  ['dust', 0.06],
 ];
 
 export type World = {
