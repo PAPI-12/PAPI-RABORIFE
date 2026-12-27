@@ -162,7 +162,7 @@ const VERT = /* glsl */ `
 
     // Depth is brightness, gently: the far city is silver haze, not soot.
     float far = 1.0 - smoothstep(150.0, 460.0, depth);
-    float near = 1.0 - smoothstep(2.0, 34.0, depth) * 0.45;
+    float near = 1.0 - smoothstep(2.0, 30.0, depth) * 0.36;
     float twinkle = 0.72 + 0.28 * sin(uTime * 1.1 + aSeed * 40.0);
     vAlpha = far * near * twinkle * uAlphaMul * (1.0 + infl * 1.8);
 
@@ -252,10 +252,10 @@ const Journey = () => {
     // call either way, so the count is limited by fill rate, not by CPU.
     const grainCount = () => {
       const w = window.innerWidth;
-      let base = 92000;
-      if (w < 1400) base = 68000;
-      if (w < 900) base = 42000;
-      if (w < 520) base = 26000;
+      let base = 300000;
+      if (w < 1400) base = 220000;
+      if (w < 900) base = 140000;
+      if (w < 520) base = 80000;
       // A phone or a low-core laptop can push points happily; it cannot push
       // them at this density. Ask the device rather than assume.
       const cores = navigator.hardwareConcurrency ?? 8;
@@ -296,8 +296,8 @@ const Journey = () => {
     // Two passes over the same buffer: a tight bright body, and a wide soft
     // glow behind it. Two draw calls, and the field reads as light rather
     // than as dots.
-    const bodyMat = makeMaterial(30, 1, 0.82);
-    const glowMat = makeMaterial(30, 2.6, 0.22);
+    const bodyMat = makeMaterial(30, 1, 0.46);
+    const glowMat = makeMaterial(30, 2.6, 0.17);
     const body = new THREE.Points(geometry, bodyMat);
     const glow = new THREE.Points(geometry, glowMat);
     body.frustumCulled = false;

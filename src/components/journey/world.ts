@@ -377,55 +377,239 @@ const taxiProfile: Vec3[] = [
 const van = (e: Emit, c: Vec3, rot: number, s: number, n: number, seed: number, doorOpen = 0): void => {
   const cs = Math.cos(rot);
   const sn = Math.sin(rot);
-  const put = (x: number, y: number, z: number) => e(c[0] + (x * cs - z * sn) * s, c[1] + y * s, c[2] + (x * sn + z * cs) * s);
-  const shell = (pts: Vec3[], count: number, sd: number) => {
-    for (const zz of [-0.82, 0.82]) {
-      const world: Vec3[] = pts.map((p) => [p[0] - 2.3, p[1], p[2] + zz] as Vec3);
-      poly((x, y, z) => put(x, y, z), world, Math.round(count / 2), sd, 0.012);
-    }
-    // the roof and the floor, tying the two sides into a solid
-    for (let k = 0; k < Math.round(count * 0.25); k += 1) {
-      const t = hash(seed + k, 31);
-      put(0.55 + t * 3.3 - 2.3, 1.93 + jit(seed + k, 32, 0.02), (hash(seed + k, 33) - 0.5) * 1.64);
-    }
-  };
-  shell(taxiProfile, n * 0.52, seed);
-  // window band
-  const win = Math.round(n * 0.14);
-  const w2 = (x: number, y: number, z: number) => put(x - 2.3, y, z);
-  const sideWindow = (z: number): Vec3[] => [
-    [0.62, 1.32, z],
-    [3.85, 1.32, z],
-    [3.85, 1.72, z],
-    [0.62, 1.72, z],
-    [0.62, 1.32, z],
+  /** The body's own frame: x 0 tail → 4.6 nose, y 0 ground, z ±0.82 flanks. */
+  const W = (x: number, y: number, z: number): Vec3 => [
+    c[0] + ((x - 2.3) * cs - z * sn) * s,
+    c[1] + y * s,
+    c[2] + ((x - 2.3) * sn + z * cs) * s,
   ];
-  poly(w2, sideWindow(0.83), win, seed + 501, 0.01);
-  poly(w2, sideWindow(-0.83), win, seed + 601, 0.01);
-  // wheels
-  const wheel = Math.round(n * 0.1);
-  for (const wx of [1.05, 3.75]) {
-    const cx = c[0] + (wx - 2.3) * cs * s;
-    const cz = c[2] + (wx - 2.3) * sn * s;
-    ellipse(e, [cx, c[1] + 0.36 * s, cz], 0.36 * s, 0.36 * s, wheel, seed + wx * 13, 0.01, 'x');
+  const put = (x: number, y: number, z: number): void => {
+    const q = W(x, y, z);
+    e(q[0], q[1], q[2]);
+  };
+  const SIDES: Array<[number, number]> = [
+    [-0.82, 11],
+    [0.82, 12],
+  ];
+  /** A quad in the body's own frame. */
+  const quad = (pts: Array<[number, number, number]>, count: number, sd: number, spread = 0.006): void => {
+    poly(e, pts.map((q) => W(q[0], q[1], q[2])), count, sd, spread);
+  };
+
+  // the two flanks, cut from the full silhouette so the body has an outline
+  for (const [z, k] of SIDES) {
+    quad(
+      taxiProfile.map((q) => [q[0], q[1], z] as [number, number, number]),
+      Math.round(n * 0.1),
+      seed + k,
+      0.01,
+    );
   }
-  // the sliding door — a panel that has been pulled back, so the opening reads
-  const door = Math.round(n * 0.16);
-  const slide = 1.05 + doorOpen * 0.9;
-  const dz = -0.86;
-  poly(
-    (x, y, z) => put(x, y, z),
+  // the lines that turn that outline into a solid: roof edges, waist crease,
+  // sill, door seams and the rail the sliding door runs on
+  for (const [z, k] of SIDES) {
+    seg(e, W(0.55, 1.86, z), W(3.9, 1.96, z), Math.round(n * 0.012), seed + 30 + k, 0.01);
+    seg(e, W(3.9, 1.96, z), W(4.55, 1.56, z), Math.round(n * 0.008), seed + 34 + k, 0.01);
+    seg(e, W(0.6, 0.36, z), W(4.35, 0.41, z), Math.round(n * 0.012), seed + 38 + k, 0.01);
+    seg(e, W(0.62, 0.74, z), W(4.5, 0.7, z), Math.round(n * 0.01), seed + 42 + k, 0.006);
+    seg(e, W(0.55, 0.4, z), W(0.55, 1.84, z), Math.round(n * 0.006), seed + 46 + k, 0.005);
+    seg(e, W(2.62, 0.4, z), W(2.62, 1.9, z), Math.round(n * 0.006), seed + 50 + k, 0.005);
+    seg(e, W(1.0, 1.3, z), W(2.8, 1.3, z), Math.round(n * 0.005), seed + 54 + k, 0.005);
+    seg(e, W(0.9, 0.46, z), W(4.3, 0.5, z), Math.round(n * 0.008), seed + 58 + k, 0.004);
+  }
+  // a spray inside each flank, so the panel reads as a surface and not a wire
+  const inside = (x: number, y: number): boolean => {
+    let hit = false;
+    for (let a = 0, b = taxiProfile.length - 1; a < taxiProfile.length; b = a, a += 1) {
+      const [ax, ay] = taxiProfile[a];
+      const [bx, by] = taxiProfile[b];
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) hit = !hit;
+    }
+    return hit;
+  };
+  const fill = Math.round(n * 0.11);
+  for (const [z, k] of SIDES) {
+    let made = 0;
+    for (let i = 0; made < fill && i < fill * 10; i += 1) {
+      const x = 0.04 + hash(seed + i, 71 + k) * 4.5;
+      const y = 0.36 + hash(seed + i, 73 + k) * 1.56;
+      if (!inside(x, y)) continue;
+      put(x, y, z * 0.97);
+      made += 1;
+    }
+  }
+  // the roof plane, so the top does not read as empty air
+  const roof = Math.round(n * 0.055);
+  for (let k = 0; k < roof; k += 1) {
+    put(0.6 + hash(seed + k, 31) * 3.5, 1.925 + jit(seed + k, 32, 0.018), (hash(seed + k, 33) - 0.5) * 1.58);
+  }
+  // glass: two side windows, the windscreen, the rear screen
+  for (const [z, k] of SIDES) {
+    quad(
+      [
+        [0.72, 1.34, z],
+        [3.72, 1.34, z],
+        [3.72, 1.74, z],
+        [0.72, 1.74, z],
+        [0.72, 1.34, z],
+      ],
+      Math.round(n * 0.038),
+      seed + 60 + k,
+      0.008,
+    );
+  }
+  quad(
     [
-      [0.5 + slide - 2.3, 0.55, dz],
-      [2.25 + slide - 2.3, 0.55, dz],
-      [2.25 + slide - 2.3, 1.9, dz],
-      [0.5 + slide - 2.3, 1.9, dz],
-      [0.5 + slide - 2.3, 0.55, dz],
+      [3.95, 1.9, -0.72],
+      [4.5, 1.56, -0.72],
+      [4.5, 1.56, 0.72],
+      [3.95, 1.9, 0.72],
+      [3.95, 1.9, -0.72],
+    ],
+    Math.round(n * 0.028),
+    seed + 70,
+    0.006,
+  );
+  quad(
+    [
+      [0.62, 1.4, -0.7],
+      [0.62, 1.4, 0.7],
+      [0.18, 1.72, 0.7],
+      [0.18, 1.72, -0.7],
+      [0.62, 1.4, -0.7],
+    ],
+    Math.round(n * 0.016),
+    seed + 74,
+    0.005,
+  );
+  // four wheels, each a tyre, a rim and a hub, with an arch cut above it
+  const wheel = Math.round(n * 0.05);
+  for (const wx of [1.02, 3.62]) {
+    for (const [z, k] of SIDES) {
+      const wc = W(wx, 0.34, z * 1.02);
+      ellipse(e, wc, 0.33 * s, 0.33 * s, wheel, seed + 80 + Math.round(wx * 31) + k, 0.007, 'z');
+      ellipse(e, wc, 0.2 * s, 0.2 * s, Math.round(wheel * 0.5), seed + 84 + Math.round(wx * 17) + k, 0.004, 'z');
+      ellipse(e, wc, 0.07 * s, 0.07 * s, Math.round(wheel * 0.2), seed + 88 + k, 0.003, 'z');
+      const arch: Vec3[] = [];
+      for (let a = 0; a <= 12; a += 1) {
+        const ang = Math.PI * (a / 12);
+        arch.push(W(wx + Math.cos(ang) * 0.43, 0.38 + Math.sin(ang) * 0.43, z * 1.01));
+      }
+      poly(e, arch, Math.round(wheel * 0.6), seed + 92 + k + Math.round(wx * 5), 0.004);
+    }
+  }
+  // the nose: grille slats, bumper, plate, both headlamps, wipers
+  const det = Math.round(n * 0.05);
+  for (let g = 0; g < 3; g += 1) {
+    seg(e, W(4.57, 0.84 + g * 0.13, -0.66), W(4.57, 0.84 + g * 0.13, 0.66), Math.round(det * 0.14), seed + 200 + g, 0.004);
+  }
+  seg(e, W(4.6, 0.44, -0.78), W(4.6, 0.44, 0.78), Math.round(det * 0.16), seed + 205, 0.005);
+  for (const z of [-0.55, 0.55]) {
+    quad(
+      [
+        [4.56, 1.0, z - 0.17],
+        [4.56, 1.0, z + 0.17],
+        [4.56, 1.24, z + 0.17],
+        [4.56, 1.24, z - 0.17],
+        [4.56, 1.0, z - 0.17],
+      ],
+      Math.round(det * 0.12),
+      seed + 210 + Math.round(z * 10),
+      0.003,
+    );
+  }
+  quad(
+    [
+      [4.6, 0.54, -0.25],
+      [4.6, 0.54, 0.25],
+      [4.6, 0.74, 0.25],
+      [4.6, 0.74, -0.25],
+      [4.6, 0.54, -0.25],
+    ],
+    Math.round(det * 0.1),
+    seed + 216,
+    0.003,
+  );
+  for (const z of [-0.58, 0.58]) {
+    quad(
+      [
+        [0.03, 0.92, z - 0.1],
+        [0.03, 0.92, z + 0.1],
+        [0.03, 1.34, z + 0.1],
+        [0.03, 1.34, z - 0.1],
+        [0.03, 0.92, z - 0.1],
+      ],
+      Math.round(det * 0.1),
+      seed + 220 + Math.round(z * 10),
+      0.003,
+    );
+  }
+  seg(e, W(4.36, 1.66, -0.46), W(4.14, 1.86, -0.24), Math.round(det * 0.08), seed + 230, 0.003);
+  seg(e, W(4.36, 1.66, 0.14), W(4.14, 1.86, 0.4), Math.round(det * 0.08), seed + 232, 0.003);
+  // mirrors on their stalks
+  for (const z of [-1, 1]) {
+    seg(e, W(3.8, 1.55, z * 0.86), W(3.76, 1.6, z * 1.04), Math.round(det * 0.06), seed + 240, 0.003);
+    quad(
+      [
+        [3.7, 1.54, z * 1.06],
+        [3.84, 1.54, z * 1.06],
+        [3.84, 1.68, z * 1.06],
+        [3.7, 1.68, z * 1.06],
+        [3.7, 1.54, z * 1.06],
+      ],
+      Math.round(det * 0.1),
+      seed + 244 + z,
+      0.003,
+    );
+  }
+  // the destination board above the windscreen, and the aerial
+  quad(
+    [
+      [4.04, 1.99, -0.52],
+      [4.34, 1.98, -0.52],
+      [4.34, 1.98, 0.52],
+      [4.04, 1.99, 0.52],
+      [4.04, 1.99, -0.52],
+    ],
+    Math.round(det * 0.34),
+    seed + 250,
+    0.004,
+  );
+  seg(e, W(3.95, 1.94, -0.55), W(3.66, 2.44, -0.62), 8, seed + 256, 0.002);
+  // the two passengers you can see through the pulled-back door
+  for (const x of [1.5, 2.15]) {
+    ellipse(e, W(x, 1.3, -0.4), 0.1 * s, 0.11 * s, Math.round(n * 0.012), seed + 260 + Math.round(x * 10), 0.004, 'x');
+    seg(e, W(x, 0.98, -0.4), W(x, 1.2, -0.4), Math.round(n * 0.008), seed + 264 + Math.round(x * 10), 0.004);
+  }
+  // the sliding door — a panel pulled back, so the opening reads as an opening
+  const door = Math.round(n * 0.09);
+  const slide = 1.05 + doorOpen * 0.9;
+  quad(
+    [
+      [0.5 + slide, 0.55, -0.86],
+      [2.25 + slide, 0.55, -0.86],
+      [2.25 + slide, 1.9, -0.86],
+      [0.5 + slide, 1.9, -0.86],
+      [0.5 + slide, 0.55, -0.86],
     ],
     door,
     seed + 901,
     0.008,
   );
+  // the door's own window and handle, so the panel is not a blank sheet
+  quad(
+    [
+      [0.66 + slide, 1.38, -0.87],
+      [2.1 + slide, 1.38, -0.87],
+      [2.1 + slide, 1.76, -0.87],
+      [0.66 + slide, 1.76, -0.87],
+      [0.66 + slide, 1.38, -0.87],
+    ],
+    Math.round(n * 0.02),
+    seed + 910,
+    0.005,
+  );
+  seg(e, W(1.35 + slide, 1.1, -0.88), W(1.55 + slide, 1.1, -0.88), 6, seed + 920, 0.003);
 };
 
 /**
@@ -465,7 +649,7 @@ const dawnSet = (e: Emit, n: number, seed: number): void => {
   catenary(e, [16.5, 8.6, 5.4], [16.5, 7.6, -30], 0.8, Math.round(n * 0.03), seed + 580);
 
   // headlights: two beams of lit air, and the pool they throw
-  const beam = Math.round(n * 0.11);
+  const beam = Math.round(n * 0.06);
   for (const side of [-1, 1]) {
     for (let k = 0; k < beam / 2; k += 1) {
       const t = Math.pow(hash(seed + k + (side > 0 ? 5000 : 0), 601), 0.8);
@@ -1249,7 +1433,7 @@ const SHARE: Array<[string, number]> = [
   ['terrain', 0.09],
   ['farRidges', 0.045],
   ['township', 0.225],
-  ['taxi', 0.092],
+  ['taxi', 0.105],
   ['taxiFigures', 0.016],
   ['cbd', 0.13],
   ['umuzi', 0.1],
@@ -1306,8 +1490,8 @@ export const buildWorld = (count: number): World => {
         township(emit, n, (seed += 1000));
         break;
       case 'taxi':
-        van(emit, [10, 0, 0], 0.06, 1.35, Math.round(n * 0.5), (seed += 1000), 0.85);
-        dawnSet(emit, Math.round(n * 0.5), seed + 4000);
+        van(emit, [10, 0, 0], 0.06, 1.35, Math.round(n * 0.62), (seed += 1000), 0.85);
+        dawnSet(emit, Math.round(n * 0.38), seed + 4000);
         break;
       case 'taxiFigures':
         human(emit, [5.4, 0, 3.4], 1.72, Math.round(n * 0.55), (seed += 1000), 0.1);
