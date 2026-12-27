@@ -910,8 +910,8 @@ const sourceSize = (src: CanvasImageSource) => {
  */
 const HERO_W = 1920;
 const HERO_H = 1353;
-/** The ground the section is painted in: the room the shot is played inside. */
-const GROUND = '#000000';
+/** The ground the shot melts into: the pale wall it was filmed against. */
+const GROUND = '#e6e4de';
 
 /** The waterline, as a function of x: a slow swell with a fast chop on it. */
 const swellAt = (x: number, now: number) =>
@@ -992,10 +992,11 @@ const drawFootage = (
   c.drawImage(clip, dx, dy, dw, dh);
 
   // Feathered into the room at the top and the foot, the way the mask on the
-  // element does it: nothing at the frame's edge, solid by 14 %. The reach is
-  // capped, though — the head sits inside the top fifth of this shot, and what
-  // the feather has to lose is the end of the picture, not his forehead.
-  const gf = Math.min(H * 0.14, H * 0.06 + Math.max(bandTop, bandBottom));
+  // element does it: transparent 0 → 12 %, solid to 88 %, transparent at 100 %.
+  // The reach is capped, though — the top of his head sits inside the first
+  // twentieth of this shot, and what the feather has to lose is the end of the
+  // picture, not his forehead.
+  const gf = Math.min(H * 0.12, H * 0.06 + Math.max(bandTop, bandBottom));
   if (gf > 1) {
     c.save();
     c.globalCompositeOperation = 'destination-out';
