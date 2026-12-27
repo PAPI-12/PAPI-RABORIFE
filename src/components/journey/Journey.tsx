@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ACT_SPAN, CAM, buildWorld } from './world';
+import { SHOT_COUNT, loadShot, type Shot } from './dioramas';
 
 /**
  * MY JOURNEY — the dossier, flown.
@@ -313,6 +314,36 @@ const Journey = () => {
     const axis = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
 
+    /* ── the approved frames, as grain ──────────────────────────────────
+     * Each moment's picked frame is baked into a relief point cloud and hung
+     * in the world where the camera stops. At the stop it fills the lens
+     * exactly; as the camera moves on it dissolves back into dust. The
+     * procedural world is the room around these pictures, not a substitute
+     * for them.
+     */
+    const shots: Shot[] = [];
+    const fitShots = () => {
+      for (let k = 0; k < shots.length; k += 1) {
+        const c = CAM[k];
+        if (!c) continue;
+        shots[k].fit(new THREE.Vector3(...c.pos), new THREE.Vector3(...c.tgt), camera);
+      }
+    };
+    const shotStep = window.innerWidth < 900 ? 2 : 1;
+    Promise.all(Array.from({ length: SHOT_COUNT }, (_, k) => loadShot(k, shared.uPixel, shotStep)))
+      .then((list) => {
+        if (torn) return;
+        list.forEach((shot, k) => {
+          if (!shot) return;
+          shots[k] = shot;
+          scene.add(shot.points);
+        });
+        fitShots();
+      })
+      .catch(() => {
+        /* no binaries: the journey still runs on the procedural world */
+      });
+
     const resize = () => {
       const w = stage.clientWidth || window.innerWidth;
       const h = stage.clientHeight || window.innerHeight;
@@ -323,6 +354,7 @@ const Journey = () => {
       camera.updateProjectionMatrix();
       shared.uPixel.value = dpr;
       shared.uAspect.value = camera.aspect;
+      fitShots();
       const want = grainCount();
       if (world.count < want * 0.7) {
         // Crossing into a bigger screen: rebuild once, at the new size.
@@ -435,6 +467,25 @@ const Journey = () => {
           camPos.copy(camTgt).add(toCam);
 
           if (!reduced) camPos.y += Math.sin(time * 0.3) * 0.16;
+
+          // ── the moments ────────────────────────────────────────────
+          // A frame is fully on where its camera stops and gone by the time
+          // the camera is most of a waypoint away; the room dims under it so
+          // the picture reads, then comes back up in the gaps.
+          let lit = 0;
+          for (let k = 0; k < shots.length; k += 1) {
+            const shot = shots[k];
+            if (!shot) continue;
+            const d = idx - k;
+            const rise = smoothstep01(Math.min(1, Math.max(0, (d + 0.65) / 0.47)));
+            const fall = 1 - smoothstep01(Math.min(1, Math.max(0, (d - 0.3) / 0.5)));
+            const f = rise * fall;
+            shot.fade.value = f;
+            shot.points.visible = f > 0.01;
+            if (f > lit) lit = f;
+          }
+          bodyMat.uniforms.uAlphaMul.value = 0.46 * (1 - 0.5 * lit);
+          glowMat.uniforms.uAlphaMul.value = 0.17 * (1 - 0.35 * lit);
 
           camera.position.copy(camPos);
           camera.lookAt(camTgt);
