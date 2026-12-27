@@ -945,19 +945,23 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
     <section
       id="hero"
       ref={heroRef}
-      className="relative h-screen w-screen min-h-[540px] flex items-center justify-center overflow-hidden bg-[#e6e4de]"
+      className="relative w-screen h-screen flex items-center justify-center overflow-hidden bg-[#e6e4de]"
     >
       <div id="hero-stage" className="absolute inset-0 z-0">
         {/* The original photograph — the one plate every visitor lands on,
             and what the desktop wipe reveals. Never filtered, never
-            re-rendered: this is the real me. */}
+            re-rendered: this is the real me. It is also the only thing the
+            film hands over to, so it is held back (opacity-0, not unmounted)
+            while the opening is up and comes up under the film's last frames:
+            one photograph, in one place, at full strength the moment the film
+            is gone. There is no second copy of it anywhere in the stage. */}
         <img
           ref={photoRef}
           src="/images/hero-landscape-1920.webp"
           srcSet="/images/hero-landscape-1280.webp 1280w, /images/hero-landscape-1920.webp 1920w, /images/hero-landscape-2560.webp 2559w, /images/hero-landscape-3840.webp 3840w, /images/hero-landscape-7680.webp 7680w"
           sizes="max(100vw, 142svh, 767px)"
           alt="Papi Raborife"
-          className="hero-photo absolute inset-0 h-full w-full object-cover"
+          className={`hero-photo absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${sealed ? 'opacity-0' : 'opacity-100'}`}
           width="2559"
           height="1803"
           loading="eager"
@@ -1048,7 +1052,7 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
           >
             <SplitFlapText
               target="AWESOMENESS"
-              startDelay={815}
+              startDelay={0}
               step={163}
               interval={70}
               inView={!sealed}
