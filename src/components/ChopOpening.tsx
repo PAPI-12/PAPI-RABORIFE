@@ -58,8 +58,9 @@ const MAX_NOTCHES = 6;
  * Beats after the last letter lands, in ms.
  *
  * bolt → join → lime → tagline: the vault finishes opening and the logo
- * assembles. devour: the C eats the word and takes the centre. splash →
- * glass: the water goes everywhere, then draws back onto the pane.
+ * assembles. devour: the C eats the word and takes the centre. water: the C
+ * turns to liquid, bursts, holds the frame and drains off the glass — the
+ * four stages of it live in the water section, as offsets inside this span.
  */
 const T = {
   bolt: [80, 520],
@@ -67,15 +68,11 @@ const T = {
   lime: [1000, 1420],
   tagline: [1300, 1680],
   devour: [1700, 4600],
-  splash: [4600, 5780],
-  glass: [5780, 6940],
+  water: [4600, 7150],
 } as const;
 
 /** The C reaches the end of the corridor here and flips for the centre. */
 const RUN_END = 0.62;
-
-/** Where it has cleared the corners: the overlay itself can go. */
-const CLEAR_AT = 0.8;
 
 /* ── Dial geometry, in dial-local units ─────────────────────────────────── */
 
@@ -98,10 +95,13 @@ const PITCH = 318;
 const BOLT = 20;
 /** The C's own box in logo units — the scale of the devour hangs off it. */
 const C_UNIT_W = 172;
+/** The C's body radius in logo units: the disc its mouth is cut out of. */
+const BODY_R = 101;
 const C_UNIT_H = 210;
 
 /** How long the finish may wait for the hero's photographs. */
 const MAX_WAIT_MS = 2500;
+/** The Skip button fades the overlay out. The water does not: it unmounts. */
 const FADE_MS = 260;
 
 const TAU = Math.PI * 2;
@@ -346,276 +346,675 @@ const drawDialFace = (
 /* ── The water ─────────────────────────────────────────────────────────── */
 
 /**
- * The burst is a PHOTOGRAPH.
- *
- * It used to be painted: a vector sheet with a gradient, foam strokes and
- * punched droplets, which read as blue paint on a black plate and matched
- * nothing else on the site. Water is not a shape you can draw with paths — it
- * is light in a torn surface — so the sheet is a real high-speed photograph,
- * keyed off its black background (alpha from luminance, colour un-premultiplied
- * so it composites honestly over anything) and shipped as one 1000px WebP.
- *
- * Everything around it is still drawn: the torn hole the burst tears in the
- * plate, the spray thrown past the sheet, and the droplets it leaves on the
- * glass. Those are what animate it.
+ * Offsets from the frame the C locks into place, in ms — one timeline, four
+ * stages, no crossfade between any two of them and none at the end.
  */
-const BURST_SRC = '/images/water-burst-1000.webp';
-let burstImg: HTMLImageElement | null = null;
+const W_MORPH = 650;
+const W_SURGE = 1450;
+const W_DRAIN = 2550;
 
-const burstOf = (): HTMLImageElement | null => {
-  if (!burstImg) {
-    try {
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = BURST_SRC;
-      burstImg = img;
-    } catch {
-      burstImg = null;
+/**
+ * The C does not fade out of the opening. It becomes water.
+ *
+ *   0.00–0.65  THE C TURNS LIQUID. Its own silhouette is pulled off the mark
+ *              into an offscreen field, blurred, and cut back with an alpha
+ *              threshold — four multiplications of the blurred alpha, so the
+ *              halo of the blur is gone but the body has a skin instead of an
+ *              edge — with a few rim lobes riding on it so the surface pulls
+ *              against itself. Then: travelling internal ripples, wet
+ *              specular on the shoulder, and a dark refracting rim, on the
+ *              black plate that reads through it as depth.
+ *   0.65–1.45  IT DETONATES. A radial impulse throws the body into hundreds of
+ *              droplets and torn sheets, with gravity, bouncing off the left,
+ *              right and top walls; they are metaballs, so they merge when
+ *              they collide and tear apart when they leave. Behind them a
+ *              staggered cell grid swells until translucent water holds every
+ *              pixel of the frame, and the black plate is withdrawn under it.
+ *   1.45–2.55  THE HANDOFF AND THE DRAIN. On the exact frame the sheet closes,
+ *              `onReveal` fires (the hero's rain pane is already decoded
+ *              underneath) and the sheet starts falling down the glass behind
+ *              an undulating meniscus, leaving beads and rivulets, until its
+ *              waterline is past the bottom edge.
+ *   2.55       GONE. No opacity fade: the canvas unmounts and the visitor's
+ *              cursor is on the hero's glass, where the rain is the only thing
+ *              left to wipe.
+ *
+ * Everything is a pure function of the clock — no per-frame state — so a
+ * dropped frame can never tear the sequence or leave the water somewhere it
+ * cannot be caught up from.
+ */
+
+/** Where a thing lands between two walls, as if it had bounced off both. */
+const reflect = (v: number, lo: number, hi: number) => {
+  const len = Math.max(1, hi - lo);
+  const m = (((v - lo) % (2 * len)) + 2 * len) % (2 * len);
+  return lo + (m <= len ? m : 2 * len - m);
+};
+
+const rngOf = (seed: number) => {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+};
+
+/** A droplet, in units of the C's body radius. */
+type Spray = { a: number; sp: number; sz: number; lag: number; wob: number };
+const SPRAY: Spray[] = (() => {
+  const rnd = rngOf(0x51ed270b);
+  return Array.from({ length: 240 }, () => ({
+    a: rnd() * TAU,
+    // Outward impulse: the body lets go all at once, so most of it is fast —
+    // slow droplets stay bunched around the mark and the burst reads as a
+    // splat with a fringe instead of as spray.
+    sp: 2.4 + (rnd() ** 0.6) * 9,
+    sz: 0.04 + (rnd() ** 2.4) * 0.13,
+    lag: rnd() * 0.16,
+    wob: rnd() * TAU,
+  }));
+})();
+
+/** Torn ligaments — water leaves a body in sheets before it leaves in drops. */
+type Ligament = { a: number; len: number; w: number; lag: number };
+const LIGAMENTS: Ligament[] = (() => {
+  const rnd = rngOf(0x2545f491);
+  return Array.from({ length: 40 }, (_, i) => ({
+    a: (i / 40) * TAU + (rnd() - 0.5) * 0.42,
+    len: 1 + rnd() * 3.2,
+    w: 0.2 + rnd() * 0.34,
+    lag: rnd() * 0.12,
+  }));
+})();
+
+/**
+ * The cell grid the surge closes the frame with. Fixed, edge to edge, with a
+ * staggered delay — a sheet rolls over the screen, it does not pop.
+ */
+const SURGE: Array<{ x: number; y: number; r: number; d: number }> = (() => {
+  const rnd = rngOf(0x6ac24e17);
+  const cells: Array<{ x: number; y: number; r: number; d: number }> = [];
+  const COLS = 6;
+  const ROWS = 4;
+  for (let j = 0; j < ROWS; j += 1) {
+    for (let i = 0; i < COLS; i += 1) {
+      cells.push({
+        x: ((i + 0.5) / COLS) * 1.2 - 0.1,
+        y: ((j + 0.5) / ROWS) * 1.2 - 0.1,
+        r: 0.46 + rnd() * 0.2,
+        d: rnd() * 0.36,
+      });
     }
   }
-  return burstImg && burstImg.complete && burstImg.naturalWidth > 0 ? burstImg : null;
-};
+  return cells;
+})();
 
-/** Start the download early; the burst must not arrive mid-splash. */
-const burstReady = () => {
-  burstOf();
-  return !!burstImg && burstImg.complete && burstImg.naturalWidth > 0;
+/** What the drain leaves on the glass: beads that arrive as it is uncovered. */
+type Bead = { x: number; y: number; s: number; run: number; tail: boolean };
+const BEADS: Bead[] = (() => {
+  const rnd = rngOf(0x1b873593);
+  return Array.from({ length: 70 }, () => ({
+    x: rnd(),
+    y: rnd(),
+    s: 2.4 + (rnd() ** 2) * 8,
+    run: 12 + rnd() * 80,
+    tail: rnd() > 0.72,
+  }));
+})();
+
+/** How far the body's halves are unioned to close the artwork's hairline. */
+const SEAM = 2;
+
+/** The scratch the metaballs are built in, kept across frames. */
+type Mask = {
+  W: number; H: number; k: number; w: number; h: number;
+  field: HTMLCanvasElement;
+  mid: HTMLCanvasElement;
+  body: HTMLCanvasElement;
+  g: CanvasRenderingContext2D;
+  m1: CanvasRenderingContext2D;
+  m2: CanvasRenderingContext2D;
 };
+let maskCache: Mask | null = null;
 
 /**
- * Spray thrown out ahead of the burst, fixed for the life of the page so the
- * explosion is the same shape every time rather than a new random one each
- * frame — which is what makes it read as one event and not as static.
+ * The field is built at a fraction of the canvas: the blur is a fixed cost in
+ * device pixels, small droplets survive the cut better at a smaller size, and
+ * the upscale softens the skin in exactly the way water does.
  */
-type Drop = { a: number; sp: number; sz: number; lag: number; spin: number };
-const DROPS: Drop[] = (() => {
-  let s = 0x51ed270b;
-  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  return Array.from({ length: 170 }, () => ({
-    a: rnd() * TAU,
-    sp: 0.34 + rnd() * 0.95,
-    sz: 1.4 + Math.pow(rnd(), 2) * 11,
-    lag: rnd() * 0.34,
-    spin: rnd() * TAU,
-  }));
-})();
-
-/** Long ligaments torn off the leading edge — water does not tear round. */
-const FINGERS: Array<{ a: number; w: number; len: number }> = (() => {
-  let s = 0x2545f491;
-  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  return Array.from({ length: 15 }, (_, i) => ({
-    a: (i / 15) * TAU + rnd() * 0.36,
-    w: 0.2 + rnd() * 0.3,
-    len: 0.1 + Math.pow(rnd(), 1.6) * 0.42,
-  }));
-})();
-
-/** Droplets left clinging to the pane as the water clears off it. */
-const CLING: Array<{ a: number; d: number; sz: number; drop: number }> = (() => {
-  let s = 0x6ac24e17;
-  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  return Array.from({ length: 54 }, () => ({
-    a: rnd() * TAU,
-    d: 0.12 + Math.pow(rnd(), 0.75) * 0.95,
-    sz: 2.5 + Math.pow(rnd(), 2) * 9,
-    drop: rnd() * 46,
-  }));
-})();
+const maskFor = (W: number, H: number): Mask | null => {
+  if (maskCache && maskCache.W === W && maskCache.H === H) return maskCache;
+  const k = Math.min(0.8, 900 / Math.max(W, H, 1));
+  const w = Math.max(2, Math.round(W * k));
+  const h = Math.max(2, Math.round(H * k));
+  const make = (ww: number, hh: number) => {
+    const cv = document.createElement('canvas');
+    cv.width = ww;
+    cv.height = hh;
+    return cv;
+  };
+  const field = make(w, h);
+  const mid = make(w, h);
+  const body = make(w, h);
+  const g = field.getContext('2d');
+  const m1 = mid.getContext('2d');
+  const m2 = body.getContext('2d');
+  if (!g || !m1 || !m2) return null;
+  maskCache = { W, H, k, w, h, field, mid, body, g, m1, m2 };
+  return maskCache;
+};
 
 /**
- * The rim's radius at an angle: a slow tear, plus the ligaments that a real
- * sheet throws off as it comes apart.
+ * Blur the fields, then multiply the blurred alpha by itself twice: a halo of
+ * a third survives nothing, a body of a half survives once. That is the whole
+ * metaball / alpha-threshold pass — soft where the water thins, hard where it
+ * holds — and it is done with composite ops, so nothing is read back.
  */
-const rim = (a: number, r: number, amp: number, phase: number, fingerScale: number) => {
-  let k = 1 + amp * (0.5 * Math.sin(a * 3 + phase)
-    + 0.32 * Math.sin(a * 5 - phase * 1.4)
-    + 0.2 * Math.sin(a * 8 + phase * 0.6)
-    + 0.13 * Math.sin(a * 13 + phase * 0.3));
-  for (const f of FINGERS) {
-    let d = Math.atan2(Math.sin(a - f.a), Math.cos(a - f.a));
-    const q = Math.abs(d) / f.w;
-    if (q < 1) k += f.len * fingerScale * Math.pow(Math.cos((q * Math.PI) / 2), 2);
-  }
-  return r * k;
+const cutBody = (m: Mask) => {
+  m.m1.setTransform(1, 0, 0, 1, 0, 0);
+  m.m1.globalCompositeOperation = 'source-over';
+  m.m1.globalAlpha = 1;
+  m.m1.filter = 'none';
+  m.m1.clearRect(0, 0, m.w, m.h);
+  m.m1.drawImage(m.field, 0, 0);
+  m.m1.globalCompositeOperation = 'source-in';
+  m.m1.drawImage(m.field, 0, 0);
+
+  m.m2.setTransform(1, 0, 0, 1, 0, 0);
+  m.m2.globalCompositeOperation = 'source-over';
+  m.m2.globalAlpha = 1;
+  m.m2.filter = 'none';
+  m.m2.clearRect(0, 0, m.w, m.h);
+  m.m2.drawImage(m.mid, 0, 0);
+  m.m2.globalCompositeOperation = 'source-in';
+  m.m2.drawImage(m.mid, 0, 0);
+
+  // Close it up. The C is artwork, and artwork has a hairline between its two
+  // jaws — the threshold would open that hairline into a black crack running
+  // through the water. Three copies, two pixels apart, unioned: water has no
+  // seams in it, and at this size the thickening is invisible.
+  m.m2.globalCompositeOperation = 'source-over';
+  m.m2.drawImage(m.mid, 0, -SEAM);
+  m.m2.drawImage(m.mid, 0, SEAM);
+  m.m2.globalCompositeOperation = 'source-over';
+  return m.m2;
 };
 
-/** A torn circle — water has no perfect edge. */
-const wavy = (
-  c: CanvasRenderingContext2D, x: number, y: number, r: number,
-  phase: number, amp: number, fingerScale = 1,
-) => {
-  const N = 176;
-  c.moveTo(x + rim(0, r, amp, phase, fingerScale), y);
-  for (let i = 1; i <= N; i += 1) {
-    const a = (i / N) * TAU;
-    const rr = rim(a, r, amp, phase, fingerScale);
-    c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-  }
-  c.closePath();
+/** Water is not a colour: it is a bright rim, a cold middle and a dark edge. */
+const tintBody = (m: Mask, dim = 1) => {
+  m.m2.globalCompositeOperation = 'source-in';
+  const gr = m.m2.createLinearGradient(0, 0, 0, m.h);
+  gr.addColorStop(0, `rgba(255,255,255,${0.62 * dim})`);
+  gr.addColorStop(0.42, `rgba(240,238,231,${0.54 * dim})`);
+  gr.addColorStop(1, `rgba(152,150,142,${0.44 * dim})`);
+  m.m2.fillStyle = gr;
+  m.m2.fillRect(0, 0, m.w, m.h);
+
+  // Everything after this is clipped to the body without a clip path.
+  m.m2.globalCompositeOperation = 'source-atop';
+
+  // One key light, top left. A flat fill of water is grey paint; the same fill
+  // under a diagonal that lifts one side and sinks the other reads as a body
+  // with a top and a bottom, which is all a sphere needs.
+  const light = m.m2.createLinearGradient(0, 0, m.w, m.h);
+  light.addColorStop(0, 'rgba(255,255,255,0.5)');
+  light.addColorStop(0.42, 'rgba(255,255,255,0.05)');
+  light.addColorStop(0.66, 'rgba(16,16,15,0.16)');
+  light.addColorStop(1, 'rgba(10,10,9,0.38)');
+  m.m2.fillStyle = light;
+  m.m2.fillRect(0, 0, m.w, m.h);
+  return m.m2;
 };
 
 /**
- * The burst, then the drain.
+ * One frame of the water.
  *
- * `w` runs 0 → 1 while the water comes out of the C; `g` runs 0 → 1 while it
- * clears off the glass. In both halves the hero is BEHIND the canvas: the
- * black plate the C stood on is not painted away, it is TORN away — a torn,
- * soft-edged hole opens from the mark outwards while the burst comes through
- * it, so what the water breaks into is the homepage hero and nothing else.
- *
- * Then the drain: the same torn hole opens inside the burst itself and eats it
- * outward until the hero is standing there, with a few drops still running off
- * the glass he is behind.
+ * `ms` is the time since the C locked into place. The mark's geometry is the
+ * mark's own, recomputed here rather than carried over: the C's body has to be
+ * in the same place, at the same size, with the same mouth, or the first frame
+ * of the water would jump off the last frame of the devour.
  */
 const drawWater = (
-  c: CanvasRenderingContext2D, W: number, H: number, dpr: number, now: number,
-  w: number, g: number, under: (() => void) | null,
+  c: CanvasRenderingContext2D, shapes: Shapes,
+  W: number, H: number, dpr: number, now: number, ms: number,
 ) => {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.globalCompositeOperation = 'source-over';
   c.globalAlpha = 1;
 
+  const k = Math.max(0, ms);
   const x = W / 2;
   const y = H / 2;
-  const reach = Math.hypot(Math.max(x, W - x), Math.max(y, H - y)) * 1.2 + 10;
-  const phase = now / 340;
-  const burst = burstOf();
-  const min = Math.min(W, H);
+  const scale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
+  /** The C's body radius — the unit every droplet in the burst is measured in. */
+  const r0 = BODY_R * scale;
+  const tau = Math.max(0, (k - W_MORPH) / 1000);
 
-  /** Everything except a torn hole, for even-odd clips. */
-  const around = (hole: number, fingers: number) => {
-    c.beginPath();
-    c.rect(-W * 0.15, -H * 0.15, W * 1.3, H * 1.3);
-    wavy(c, x, y, hole, phase, 0.12, fingers);
-  };
+  if (k < W_SURGE) {
+    /* ── stages 1 and 2: the mark, then the burst ─────────────────────── */
 
-  if (g <= 0) {
-    /* --- the burst --- */
-    if (under) under();
-    else { c.fillStyle = '#000000'; c.fillRect(0, 0, W, H); }
-
-    // The plate the C stood on is TORN away from the middle out — punched out
-    // of the film, not faded — and the hero is what is behind it. The tear
-    // leads the burst by a beat so the water is already hitting a visible
-    // homepage when it arrives, instead of arriving onto a black plate and
-    // being replaced by the hero afterwards.
-    const hole = reach * Math.pow(band(w, 0.16, 0.86), 1.25);
-    if (hole > 2) {
-      c.save();
-      c.globalCompositeOperation = 'destination-out';
-      // Soft, ragged edge: solid well inside the tear, gone at its rim.
-      const soft = c.createRadialGradient(x, y, hole * 0.55, x, y, hole * 1.04);
-      soft.addColorStop(0, 'rgba(0,0,0,1)');
-      soft.addColorStop(0.55, 'rgba(0,0,0,0.96)');
-      soft.addColorStop(0.85, 'rgba(0,0,0,0.5)');
-      soft.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = soft;
-      c.beginPath();
-      wavy(c, x, y, hole, phase, 0.14, mix(0.25, 1, band(w, 0.1, 0.7)));
-      c.fill();
-      c.restore();
+    // The plate the mark stands on. Black is not the absence of water here —
+    // it is the depth in it, right up until the sheet closes over the frame.
+    const plate = 1 - band(k, W_MORPH + 520, W_SURGE - 60);
+    if (plate > 0) {
+      c.globalAlpha = plate;
+      c.fillStyle = '#000000';
+      c.fillRect(0, 0, W, H);
+      c.globalAlpha = 1;
     }
 
-    // The sheet itself: it comes out of the mark and keeps opening toward the
-    // camera until it is past the frame.
-    if (burst) {
-      const d = min * mix(0.46, 2.4, out(band(w, 0, 0.7)));
-      c.save();
-      c.globalAlpha = Math.min(1, band(w, 0, 0.08)) * mix(1, 0.84, band(w, 0.5, 1));
-      c.translate(x, y);
-      c.rotate(-0.05 + 0.17 * out(band(w, 0, 1)));
-      c.drawImage(burst, -d / 2, -d / 2, d, d);
-      c.restore();
+    // The lime mark hands over to the liquid one: same silhouette, so what the
+    // eye reads is the letter itself going wet.
+    // On the first frame this is exactly the frame the devour ended on — same
+    // mark, same place, same size, no added glow — so the splice is invisible.
+    const flat = 1 - band(k, 100, 430);
+    if (flat > 0) {
+      drawC(c, shapes, x, y, scale, Math.PI, css(CHOP_LIME), MOUTH_LOGO, flat);
     }
 
-    // Spray thrown past the sheet, so the burst keeps moving after the
-    // photograph has said everything it can.
-    c.fillStyle = '#ffffff';
-    for (const d of DROPS) {
-      const k = Math.max(0, band(w, d.lag * 0.3, 0.66));
-      if (k <= 0) continue;
-      const rr = reach * 0.72 * d.sp * out(k);
-      c.globalAlpha = 0.7 * (1 - k * k);
-      c.beginPath();
-      c.ellipse(x + Math.cos(d.a) * rr, y + Math.sin(d.a) * rr,
-        d.sz * (1 + k * 1.7), d.sz * 0.6, d.a + d.spin, 0, TAU);
-      c.fill();
+    const mask = maskFor(W, H);
+    if (!mask) return;
+    const g = mask.g;
+
+    /**
+     * The liquid body, built rather than traced.
+     *
+     * The C is artwork: a disc split in two by a horizontal cut, with a jaw
+     * taking a wedge out of the other side. A threshold opens that cut into a
+     * black crack running through the middle of the water, and a water body
+     * with a crack in it is not water. So the body is the disc with the cut
+     * closed and only the MOUTH taken out — which is the mark, since the cut
+     * is the only thing the disc does not already have.
+     */
+    const fillBody = (
+      ctx: CanvasRenderingContext2D, cx: number, cy: number, sc: number, mouth: number,
+    ) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, BODY_R * sc, 0, TAU);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, CUT_R * sc, Math.PI - mouth * RAD, Math.PI + mouth * RAD);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+    };
+
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+    g.clearRect(0, 0, mask.w, mask.h);
+    g.setTransform(mask.k, 0, 0, mask.k, 0, 0);
+    g.fillStyle = '#ffffff';
+    g.filter = 'none';
+
+    if (k < W_MORPH) {
+      /* ── 1. the C, as a liquid body ─────────────────────────────────── */
+      const turn = band(k, 0, W_MORPH);
+      // Blur is what turns an edge into a skin; it closes down over the morph.
+      g.filter = `blur(${mix(2.4, 4.4, turn) * mask.k * 1.6}px)`;
+
+      // The body: the mark itself, breathing, plus lobes riding on its rim so
+      // the surface is pulling against itself instead of being a bitmap.
+      fillBody(g, x, y, scale * (1 + 0.008 * Math.sin(now / 190)), MOUTH_LOGO);
+      for (let i = 0; i < 10; i += 1) {
+        const a = (i / 10) * TAU + now / 2800;
+        // Nothing rides over the mouth: the C has to stay the C.
+        const local = Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI));
+        if (Math.abs(local) < (MOUTH_LOGO + 26) * RAD) continue;
+        const rr = r0 * (0.87 + 0.055 * Math.sin(now / 230 + i * 1.7));
+        const sr = r0 * (0.075 + 0.035 * Math.sin(now / 310 + i));
+        g.beginPath();
+        g.arc(x + Math.cos(a) * rr, y + Math.sin(a) * rr, sr, 0, TAU);
+        g.fill();
+      }
+      g.filter = 'none';
+
+      cutBody(mask);
+      const body = tintBody(mask);
+      body.setTransform(mask.k, 0, 0, mask.k, 0, 0);
+
+      // Depth: the rim refracts away into the black behind it.
+      const depth = body.createRadialGradient(x, y, r0 * 0.15, x, y, r0 * 1.12);
+      depth.addColorStop(0, 'rgba(0,0,0,0)');
+      depth.addColorStop(0.58, 'rgba(0,0,0,0)');
+      depth.addColorStop(1, 'rgba(14,14,13,0.55)');
+      body.fillStyle = depth;
+      body.fillRect(0, 0, W, H);
+
+      // Ripples travelling through the body, concentric with its own circle.
+      for (let i = 0; i < 5; i += 1) {
+        const rr = r0 * (0.24 + i * 0.155) + Math.sin(now / 320 + i * 1.3) * r0 * 0.03;
+        body.strokeStyle = `rgba(255,255,255,${0.17 - i * 0.026})`;
+        body.lineWidth = 2.4;
+        body.beginPath();
+        body.arc(x, y, rr, -0.8 + Math.sin(now / 900) * 0.2, 2.1);
+        body.stroke();
+      }
+
+      // Wet specular: the shoulder catching the key light.
+      const hi = body.createRadialGradient(
+        x - r0 * 0.34, y - r0 * 0.42, 0,
+        x - r0 * 0.34, y - r0 * 0.42, r0 * 0.62,
+      );
+      hi.addColorStop(0, 'rgba(255,255,255,0.6)');
+      hi.addColorStop(0.5, 'rgba(255,255,255,0.16)');
+      hi.addColorStop(1, 'rgba(255,255,255,0)');
+      body.fillStyle = hi;
+      body.fillRect(0, 0, W, H);
+      const hi2 = body.createRadialGradient(
+        x + r0 * 0.42, y + r0 * 0.3, 0,
+        x + r0 * 0.42, y + r0 * 0.3, r0 * 0.3,
+      );
+      hi2.addColorStop(0, 'rgba(255,255,255,0.34)');
+      hi2.addColorStop(1, 'rgba(255,255,255,0)');
+      body.fillStyle = hi2;
+      body.fillRect(0, 0, W, H);
+
+      // The body arrives under the lime mark rather than instead of it.
+      c.globalAlpha = band(k, 30, 260);
+      c.drawImage(mask.body, 0, 0, mask.w, mask.h, 0, 0, W, H);
+      c.globalAlpha = 1;
+      return;
     }
+
+    /* ── 2. detonation: droplets, sheets and the surge ───────────────── */
+    const burst = band(k, W_MORPH, W_SURGE);
+    const GRAV = 2600;
+    const BLUR = `${1.9 * mask.k * 1.6}px`;
+
+    /** Clear the field, ready to be filled in css coordinates. */
+    const open = () => {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 1;
+      g.clearRect(0, 0, mask.w, mask.h);
+      g.setTransform(mask.k, 0, 0, mask.k, 0, 0);
+      g.fillStyle = '#ffffff';
+      g.filter = `blur(${BLUR})`;
+      g.beginPath();
+    };
+    /** Fill what was drawn, cut it, and hand back the tinted body. */
+    const shut = (dim: number) => {
+      g.fill();
+      g.filter = 'none';
+      cutBody(mask);
+      const body = tintBody(mask, dim);
+      body.setTransform(mask.k, 0, 0, mask.k, 0, 0);
+      return body;
+    };
+
+    const at = (d: Spray) => {
+      const tt = Math.max(0, tau - d.lag);
+      const v = d.sp * r0;
+      const px = reflect(x + Math.cos(d.a) * v * tt, -r0 * 0.6, W + r0 * 0.6);
+      const py = reflect(y + Math.sin(d.a) * v * tt + 0.5 * GRAV * tt * tt, -r0 * 0.6, H + r0 * 0.6);
+      const rr = r0 * d.sz * (1 + 0.16 * Math.sin(now / 110 + d.wob));
+      return { px, py, rr };
+    };
+
+    // The air the burst is throwing: a soft body of spray, under everything.
+    const mist = Math.min(1, band(k, W_MORPH + 40, W_MORPH + 240));
+    if (mist > 0) {
+      const mr = r0 * mix(0.4, 1.5, out(band(tau, 0, 0.5)));
+      const mg = c.createRadialGradient(x, y, r0 * 0.08, x, y, mr);
+      mg.addColorStop(0, `rgba(255,255,255,${0.1 * mist})`);
+      mg.addColorStop(0.5, `rgba(238,236,229,${0.05 * mist})`);
+      mg.addColorStop(1, 'rgba(238,236,229,0)');
+      c.fillStyle = mg;
+      c.fillRect(0, 0, W, H);
+    }
+
+    // (a) The surge — one wave leaving the mark, closing the frame. It is drawn
+    //     on its own, and dimmer, because a sheet as solid as the droplets in
+    //     front of it is not water, it is milk on the glass.
+    const front = out(band(k, W_MORPH + 470, W_SURGE - 90));
+    if (front > 0) {
+      open();
+      const reach = Math.hypot(W, H) * 0.34;
+      for (const s of SURGE) {
+        const dist = Math.min(1, Math.hypot(s.x - 0.5, s.y - 0.5) / 0.78);
+        const grow = out(band(front, dist * 0.66, Math.min(1, dist * 0.66 + 0.5)));
+        if (grow <= 0) continue;
+        const rr = reach * s.r * grow;
+        const px = s.x * W;
+        const py = s.y * H;
+        g.moveTo(px + rr, py);
+        g.arc(px, py, rr, 0, TAU);
+      }
+      shut(0.46);
+      c.globalAlpha = 1;
+      c.drawImage(mask.body, 0, 0, mask.w, mask.h, 0, 0, W, H);
+    }
+
+    // (b) The droplets, the sheets torn off the body, and the body itself on
+    //     its way apart — solid, lit, and in front of the surge.
+    open();
+
+    for (const d of SPRAY) {
+      const { px, py, rr } = at(d);
+      if (px < -rr * 3 || px > W + rr * 3 || py < -rr * 3 || py > H + rr * 3) continue;
+      g.moveTo(px + rr, py);
+      g.arc(px, py, rr, 0, TAU);
+    }
+
+    // Sheets: each is a chain of discs along its direction, so after the cut
+    // it becomes a ligament with a heavy head and a thin, breaking tail.
+    for (const s of LIGAMENTS) {
+      const tt = Math.max(0, tau - s.lag);
+      if (tt <= 0) continue;
+      const v = 2.6 * r0;
+      const len = Math.min(s.len * r0 * 3.4, v * tt);
+      for (let i = 0; i < 6; i += 1) {
+        const f = i / 5;
+        const d = len * f;
+        const px = reflect(x + Math.cos(s.a) * d, -r0, W + r0);
+        const py = reflect(y + Math.sin(s.a) * d + 0.5 * GRAV * tt * tt * f, -r0, H + r0);
+        const rr = r0 * s.w * (1 - f * 0.72);
+        if (rr <= 0.4) continue;
+        g.moveTo(px + rr, py);
+        g.arc(px, py, rr, 0, TAU);
+      }
+    }
+
+    const body = shut(1);
+
+    // Caustics: the bright nets that form where the water is thickest.
+    for (let i = 0; i < 7; i += 1) {
+      const py0 = H * (0.12 + i * 0.13);
+      body.strokeStyle = `rgba(255,255,255,${0.16 + 0.09 * Math.sin(now / 500 + i)})`;
+      body.lineWidth = 2.2;
+      body.beginPath();
+      for (let px = 0; px <= W; px += W / 26) {
+        const py = py0 + Math.sin(px / (W / 5.5) + now / 620 + i) * H * 0.018;
+        if (px === 0) body.moveTo(px, py);
+        else body.lineTo(px, py);
+      }
+      body.stroke();
+    }
+
+    // Water has a bright edge: a white shadow is a rim of light around every
+    // droplet and every torn sheet, which is the one cue that separates liquid
+    // from grey paint on black.
     c.globalAlpha = 1;
+    c.shadowColor = 'rgba(255,255,255,0.42)';
+    c.shadowBlur = 22;
+    c.drawImage(mask.body, 0, 0, mask.w, mask.h, 0, 0, W, H);
+    c.shadowBlur = 0;
+    c.shadowColor = 'transparent';
+
+    // The mark itself, letting go of itself. It is still the C for the first
+    // frames of the burst and is gone inside a sixth of a second, so the
+    // explosion starts from the right shape — inside the metaball field the
+    // same body would only smear into the droplets and read as a splat.
+    const husk = band(tau, 0, 0.16);
+    if (husk < 1) {
+      drawC(c, shapes, x, y, scale * (1 + 0.06 * out(husk)), Math.PI,
+        'rgb(247,246,240)', MOUTH_LOGO, 1 - out(husk));
+    }
+
+    // A specular point on every droplet that is still in the air: what makes
+    // the burst read as water in motion rather than a white cloud.
+    if (tau > 0) {
+      c.fillStyle = 'rgba(255,255,255,0.92)';
+      for (const d of SPRAY) {
+        const { px, py, rr } = at(d);
+        if (px < -rr || px > W + rr || py < -rr || py > H + rr || rr < 1.6) continue;
+        c.globalAlpha = Math.min(0.95, 0.4 + burst * 0.5) * (1 - burst * 0.3);
+        c.beginPath();
+        c.ellipse(px - rr * 0.32, py - rr * 0.34, rr * 0.3, rr * 0.22, -0.7, 0, TAU);
+        c.fill();
+      }
+      c.globalAlpha = 1;
+    }
     return;
   }
 
-  /* --- the drain: the hole opens in the middle of the water --- */
-  if (burst) {
-    const hole = reach * inOut(g);
-    const d = min * mix(2.4, 3.15, inOut(g));
-    c.save();
-    if (hole > 2) {
-      around(hole, mix(1, 0.4, g));
-      c.clip('evenodd');
-    }
-    c.globalAlpha = 1 - Math.pow(g, 1.6);
-    c.translate(x, y);
-    c.rotate(0.12 + 0.1 * g);
-    c.drawImage(burst, -d / 2, -d / 2, d, d);
-    c.restore();
-  }
+  /* ── 3. the handoff and the drain ──────────────────────────────────── */
+  const drain = band(k, W_SURGE, W_DRAIN);
+  const fall = inOut(drain);
+  const amp = mix(5, 22, band(drain, 0, 0.45)) * (1 - band(drain, 0.7, 1));
+  const top = mix(-H * 0.09, H + 70, fall);
+  const line = (px: number) =>
+    top
+    + Math.sin(px / (W / 5) + now / 520) * amp
+    + Math.sin(px / (W / 11) - now / 340) * amp * 0.45
+    + Math.sin(px / (W / 23) + now / 210) * amp * 0.2;
 
-  // What the water leaves behind on the glass: droplets that appear as the
-  // tear passes them, hang for a beat, then run and fade into the rain that is
-  // already there. This is the seam between the splash and the pane.
-  const cleared = inOut(g) * reach;
-  for (const d of CLING) {
-    const px = x + Math.cos(d.a) * d.d * reach;
-    const py = y + Math.sin(d.a) * d.d * reach;
-    if (px < -30 || px > W + 30 || py < -30 || py > H + 30) continue;
-    const past = cleared - d.d * reach;
-    if (past <= 0) continue;
-    const age = band(past, 0, 420);
-    if (age >= 1) continue;
-    const alpha = (1 - age) * 0.85;
-    const sz = d.sz * (1 - age * 0.35);
-    const run = out(band(past, 40, 420)) * d.drop;
-    c.globalAlpha = alpha;
-    const gr = c.createRadialGradient(px - sz * 0.3, py - run - sz * 0.3, 0, px, py + run, sz);
-    gr.addColorStop(0, 'rgba(255,255,255,0.95)');
-    gr.addColorStop(0.45, 'rgba(234,231,222,0.55)');
-    gr.addColorStop(1, 'rgba(150,148,140,0.14)');
+  // The sheet, clipped to what is left below the waterline.
+  c.save();
+  c.beginPath();
+  c.moveTo(-4, H + 90);
+  for (let i = 0; i <= 48; i += 1) {
+    const px = -4 + ((W + 8) * i) / 48;
+    c.lineTo(px, line(px));
+  }
+  c.lineTo(W + 4, H + 90);
+  c.closePath();
+  c.clip();
+
+  const sheet = c.createLinearGradient(0, Math.max(top, -H), 0, H);
+  sheet.addColorStop(0, 'rgba(255,255,255,0.9)');
+  sheet.addColorStop(0.3, 'rgba(244,242,235,0.7)');
+  sheet.addColorStop(1, 'rgba(178,176,167,0.5)');
+  c.fillStyle = sheet;
+  c.fillRect(0, top - 90, W, H - top + 180);
+
+  // Water that went into the sheet is still in it: droplets suspended in the
+  // glass, travelling down with it. Without them the handoff would read as the
+  // burst being switched off and a grey panel switched on.
+  for (let i = 0; i < SPRAY.length; i += 3) {
+    const d = SPRAY[i];
+    const dx = (0.08 + 0.84 * ((Math.cos(d.a) + 1) / 2)) * W;
+    const dy = (0.05 + 0.9 * ((Math.sin(d.a * 1.7) + 1) / 2)) * H + ((Math.sin(d.wob) + 1) / 2) * 40;
+    const sz = 2 + d.sz * 46;
+    const py = dy + fall * 90;
+    if (py < top + sz || py > H + sz) continue;
+    const gr = c.createRadialGradient(dx - sz * 0.3, py - sz * 0.3, 0, dx, py, sz);
+    gr.addColorStop(0, 'rgba(255,255,255,0.7)');
+    gr.addColorStop(0.6, 'rgba(236,233,225,0.32)');
+    gr.addColorStop(1, 'rgba(150,148,140,0.08)');
     c.fillStyle = gr;
     c.beginPath();
-    c.ellipse(px, py + run, sz * 0.78, sz, 0, 0, TAU);
+    c.arc(dx, py, sz, 0, TAU);
     c.fill();
-    // The tail it leaves running down.
-    if (run > 2) {
-      c.globalAlpha = alpha * 0.5;
-      c.strokeStyle = 'rgba(242,239,231,0.8)';
-      c.lineWidth = Math.max(1, sz * 0.34);
-      c.lineCap = 'round';
-      c.beginPath();
-      c.moveTo(px, py);
-      c.lineTo(px, py + run);
-      c.stroke();
-    }
   }
 
-  // The last of the spray, falling back.
-  c.globalAlpha = 1;
-  c.fillStyle = '#ffffff';
-  const spray = band(g, 0, 0.4);
-  if (spray < 1) {
-    for (const d of DROPS) {
-      const k = band(g, 0, 0.45);
-      c.globalAlpha = 0.4 * (1 - k) * (1 - d.lag);
+  // The same caustic net, now travelling down with the sheet.
+  for (let i = 0; i < 7; i += 1) {
+    c.strokeStyle = `rgba(255,255,255,${0.12 + 0.07 * Math.sin(now / 480 + i)})`;
+    c.lineWidth = 2;
+    c.beginPath();
+    const band0 = top + (H - top) * (i / 7);
+    for (let px = 0; px <= W; px += W / 24) {
+      const py = band0 + Math.sin(px / (W / 5) + now / 560 + i) * 14;
+      if (px === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+    c.stroke();
+  }
+  c.restore();
+
+  // Beads: they appear on the glass the moment the waterline uncovers them,
+  // then run, then go. This is the seam — the hero is not "behind" a sheet any
+  // more, it is the pane the last of the water is still on.
+  for (const b of BEADS) {
+    const by = b.y * H;
+    const age = band(top - by, 4, 130);
+    if (age <= 0 || age >= 1) continue;
+    const run = out(age) * b.run;
+    const px = b.x * W;
+    const py = by + run;
+    if (py > top - 5) continue;
+    const alpha = (1 - age) * 0.9;
+    const sz = b.s * (1 - age * 0.3);
+    c.globalAlpha = alpha;
+    if (b.tail && run > 6) {
+      c.strokeStyle = 'rgba(250,248,241,0.55)';
+      c.lineWidth = Math.max(1, sz * 0.5);
       c.beginPath();
-      c.ellipse(x + Math.cos(d.a) * reach * 0.72 * d.sp, y + Math.sin(d.a) * reach * 0.72 * d.sp,
-        d.sz * (1 + k * 2), d.sz * 0.6, d.a + d.spin, 0, TAU);
+      c.moveTo(px, py - run * 0.9);
+      c.lineTo(px, py - sz * 0.4);
+      c.stroke();
+    }
+    const gr = c.createRadialGradient(px - sz * 0.35, py - sz * 0.35, 0, px, py, sz);
+    gr.addColorStop(0, 'rgba(255,255,255,0.95)');
+    gr.addColorStop(0.5, 'rgba(232,229,221,0.6)');
+    gr.addColorStop(1, 'rgba(150,148,140,0.12)');
+    c.fillStyle = gr;
+    c.beginPath();
+    c.ellipse(px, py, sz * 0.8, sz, 0, 0, TAU);
+    c.fill();
+  }
+  c.globalAlpha = 1;
+
+  // The meniscus itself: a bright lip of water, hanging where it is still
+  // heavy, thinning where the glass is winning.
+  c.lineWidth = 2.6;
+  c.strokeStyle = 'rgba(255,255,255,0.9)';
+  c.beginPath();
+  for (let i = 0; i <= 48; i += 1) {
+    const px = -4 + ((W + 8) * i) / 48;
+    if (i === 0) c.moveTo(px, line(px));
+    else c.lineTo(px, line(px));
+  }
+  c.stroke();
+  c.lineWidth = 1;
+  c.strokeStyle = 'rgba(24,24,22,0.28)';
+  c.beginPath();
+  for (let i = 0; i <= 48; i += 1) {
+    const px = -4 + ((W + 8) * i) / 48;
+    const py = line(px) + 3;
+    if (i === 0) c.moveTo(px, py);
+    else c.lineTo(px, py);
+  }
+  c.stroke();
+
+  // Water still hanging on the lip: it lets go one thread at a time.
+  for (let i = 0; i < 22; i += 1) {
+    const px = ((i + 0.5) / 22) * W;
+    const py = line(px);
+    const hold = 0.5 + 0.5 * Math.sin(now / 420 + i * 2.1);
+    const sz = 2.4 + hold * 4.4;
+    const tail = (8 + hold * 26) * (1 - band(drain, 0.7, 1));
+    c.globalAlpha = (0.35 + hold * 0.5) * (1 - band(drain, 0.75, 1));
+    const gr = c.createRadialGradient(px - sz * 0.3, py - sz * 0.2, 0, px, py, sz * 1.1);
+    gr.addColorStop(0, 'rgba(255,255,255,0.95)');
+    gr.addColorStop(1, 'rgba(190,188,180,0.25)');
+    c.fillStyle = gr;
+    c.beginPath();
+    c.ellipse(px, py + sz * 0.4, sz * 0.7, sz, 0, 0, TAU);
+    c.fill();
+    if (tail > 2) {
+      c.fillStyle = 'rgba(248,246,240,0.5)';
+      c.beginPath();
+      c.moveTo(px - sz * 0.24, py + sz * 0.2);
+      c.lineTo(px, py - tail);
+      c.lineTo(px + sz * 0.24, py + sz * 0.2);
+      c.closePath();
       c.fill();
     }
   }
   c.globalAlpha = 1;
 };
-
 /* ── The devour ────────────────────────────────────────────────────────── */
 
 /** The half-angle of the mouth the logo already has. */
@@ -955,12 +1354,11 @@ const drawVault = (
 };
 
 /**
- * The hero's photograph, its rain pane and the burst itself: all in, or all
- * given up on. Opening onto a photograph that has not decoded leaves a black
- * hole where a face should be.
+ * The hero's photograph and its rain pane: both in, or both given up on. The
+ * water opens onto that photograph, and opening onto one that has not decoded
+ * leaves a black hole where a face should be.
  */
 const heroReady = () =>
-  burstReady() &&
   Array.from(document.querySelectorAll<HTMLImageElement>('#hero img')).every((img) => img.complete);
 
 const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ onReveal, onDone }) => {
@@ -1124,9 +1522,6 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     // No canvas, no vault. Nobody is ever locked out of the site.
     if (!canvas || !c) { doneRef.current(); return; }
 
-    // Fetch the burst now, so it is decoded long before the water needs it.
-    burstOf();
-
     const shapes = buildShapes();
     const v = vault.current;
     let raf = 0;
@@ -1143,8 +1538,9 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     const cues: Array<[number, 'bolt' | 'unlock' | 'splash' | 'glass']> = [
       [T.bolt[0], 'bolt'],
       [T.join[0], 'unlock'],
-      [T.splash[0] + 40, 'splash'],
-      [T.glass[0], 'glass'],
+      // The detonation, and the sheet closing over the frame.
+      [T.water[0] + W_MORPH, 'splash'],
+      [T.water[0] + W_SURGE, 'glass'],
     ];
 
     const frame = (now: number) => {
@@ -1233,8 +1629,8 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         const before = t;
         t += dt;
         // Never open onto a homepage whose glass has not arrived yet.
-        if (before <= T.splash[0] && t > T.splash[0] && waited < MAX_WAIT_MS && !heroReady()) {
-          t = T.splash[0];
+        if (before <= T.water[0] && t > T.water[0] && waited < MAX_WAIT_MS && !heroReady()) {
+          t = T.water[0];
           waited += dt;
         }
         if (cue < cues.length && t >= cues[cue][0]) {
@@ -1251,21 +1647,27 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         const fadeChrome = String(1 - span(t, [T.devour[0], T.devour[0] + 500]));
         if (controlsRef.current) controlsRef.current.style.opacity = fadeChrome;
         if (readoutRef.current) readoutRef.current.style.opacity = fadeChrome;
-        // The hero is let in the moment the water breaks through: the burst
-        // tears the plate away and what is behind it is the hero — photograph,
-        // pane and headline rising out of the water, not after it. The overlay
-        // goes once the water has drained clear.
-        if (!revealed && t >= T.splash[0] + 160) {
+        // The handoff is the frame the sheet closes over the viewport: the
+        // hero's rain pane is already decoded underneath, and the water that
+        // has just filled the screen starts draining off it on the next frame.
+        if (!revealed && t >= T.water[0] + W_SURGE) {
           revealed = true;
           revealRef.current();
         }
-        if (t >= mix(T.glass[0], T.glass[1], CLEAR_AT)) { cancelAnimationFrame(raf); doneRef.current(); return; }
+        // Past the bottom edge. Not a fade and not a transition: the canvas is
+        // removed on this frame, so the very next pointer move is already
+        // wiping the hero's glass.
+        if (t >= T.water[0] + W_DRAIN) {
+          if (!revealed) { revealed = true; revealRef.current(); }
+          cancelAnimationFrame(raf);
+          doneRef.current();
+          return;
+        }
       }
 
       const box = layout as Layout;
-      if (t >= T.splash[0]) {
-        drawWater(c, W, H, dpr, now, span(t, T.splash), span(t, T.glass),
-          () => drawDevour(c, shapes, box, W, H, dpr, now, 1));
+      if (t >= T.water[0]) {
+        drawWater(c, shapes, W, H, dpr, now, t - T.water[0]);
       } else if (t >= T.devour[0]) {
         drawDevour(c, shapes, box, W, H, dpr, now, span(t, T.devour));
       } else {
