@@ -132,8 +132,8 @@ const VERT = /* glsl */ `
     // cell by a fraction of a cell, so the field reads as dust, not as grid
     float j1 = fract(sin(aRand * 127.1) * 43758.5453);
     float j2 = fract(sin(aRand * 311.7) * 24634.6345);
-    p.x += (j1 - 0.5) * 0.0016;
-    p.y += (j2 - 0.5) * 0.0016;
+    p.x += (j1 - 0.5) * 0.001;
+    p.y += (j2 - 0.5) * 0.001;
 
     // the photograph, in two exposures, dissolving into one another
     float shade = mix(aShadeA, aShadeB, uMix);
@@ -400,15 +400,20 @@ const Journey = () => {
     /* ── sampling: brightness into the exposures ──────────────────────── */
     const pixels: ImageData[] = [];
 
-    // Each frame is exposed to the same ceiling from its own lit pixels, so
-    // a dark studio and a bright skyline read at the same weight.
-    const expose = (arr: Float32Array) => {
-      const probe: number[] = [];
-      for (let i = 0; i < arr.length; i += 3) if (arr[i] > 0.05) probe.push(arr[i]);
-      probe.sort((a, b) => a - b);
-      const mid = probe[Math.floor(probe.length * 0.7)] || 0.5;
-      const gain = Math.min(2.0, Math.max(0.9, 0.55 / Math.max(0.08, mid)));
-      for (let i = 0; i < arr.length; i += 1) arr[i] = Math.min(1, arr[i] * gain);
+    /* One exposure rule for all six frames, so they feel like one series:
+     * everything under 8% is the room and stays the page's black, everything
+     * over 85% is a highlight and goes to full white, and the subject keeps
+     * its shape in between. Act 02 is a dark studio, so it gets a 1.35 lift
+     * before the curve — the tripod and the softbox have to read. */
+    const CONTRAST_IN = 0.08;
+    const CONTRAST_OUT = 0.85;
+    const CONTRAST_SPAN = CONTRAST_OUT - CONTRAST_IN;
+    const tonemap = (arr: Float32Array, a: number) => {
+      const lift = a === 1 ? 1.35 : 1;
+      for (let i = 0; i < arr.length; i += 1) {
+        const t = Math.min(1, Math.max(0, (arr[i] * lift - CONTRAST_IN) / CONTRAST_SPAN));
+        arr[i] = t * t * (3 - 2 * t);
+      }
     };
 
     // which two exposures the plane is holding, and the hand-over between them
@@ -458,7 +463,7 @@ const Journey = () => {
             arr[i] = Math.max(data[o], data[o + 1], data[o + 2]) / 255;
           }
         }
-        expose(arr);
+        tonemap(arr, a);
       });
       flushPair(pairFrom, pairTo);
     };
@@ -537,10 +542,16 @@ const Journey = () => {
       const planePx = (fitH / visibleH) * h;
       const cell = planePx / GH;
       shared.uSize.value = Math.max(1.3, cell * 0.62);
-      const wpp = fitH / Math.max(1, planePx); // world units per CSS pixel
-      shared.uShimmer.value = 0.45 * wpp;
-      shared.uScatter.value = 6 * wpp;
-      shared.uPush.value = 5 * wpp;
+
+      /* The grain positions are in the plane's own units, where 1.0 spans the
+       * whole frame — so a budget in pixels has to be divided by the frame's
+       * height in pixels before it can be used as an offset. Getting this
+       * wrong is what turned the picture into television static: a "sub-pixel"
+       * shimmer of 0.45 world units was 0.45 of the frame. */
+      const localPerPx = 1 / Math.max(1, planePx);
+      shared.uShimmer.value = 0.45 * localPerPx;
+      shared.uScatter.value = 6 * localPerPx;
+      shared.uPush.value = 5 * localPerPx;
     };
 
     /* ── the pointer: a tilt, and a sparkle, and nothing more ─────────── */
