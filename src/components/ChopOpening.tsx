@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useScrollLock } from '../hooks/useScrollLock';
-import { CHOP, CHOP_BONE, CHOP_LIME, CHOP_O_RADIUS, CHOP_SEAM, CHOP_TAGLINE } from './chopLogo';
+import { CHOP, CHOP_BONE, CHOP_LIME, CHOP_O_RADIUS, CHOP_TAGLINE } from './chopLogo';
 import { createVaultSound, type VaultSound } from './vaultSound';
 
 /**
@@ -13,14 +13,13 @@ import { createVaultSound, type VaultSound } from './vaultSound';
  * into the next. Each notch clicks past under the hand; each letter that
  * lands clicks home.
  *
- * When P lands the letters close up into the wordmark and the cut in the O
- * heals. Then the C wakes, and the other three shrink back as it opens its
- * mouth: it runs the length of the word eating them, H then O then P, carries
- * on past the end, changes direction and arcs back into the dead centre of
- * the screen — charging from bone to lime as it goes, swelling as it travels.
- * The water inside it bursts through the screen, the splash hangs, then draws
- * back onto the pane and the homepage is behind it: the rain, wet, waiting to
- * be wiped.
+ * When P lands the letters close up into the wordmark — solid, sealed, no
+ * cuts through any of them. Then the C wakes, and the other three stand their
+ * ground as it opens its mouth: it runs the length of the word eating them, H
+ * then O then P, charging from bone to lime as it goes, and carries straight
+ * on out through the right wall. It never comes back to the middle. The room
+ * it leaves behind is empty, the water comes up into it, and the homepage is
+ * behind that: the rain, wet, waiting to be wiped.
  *
  * Or they press Skip. The choice is offered from the first frame.
  *
@@ -58,44 +57,36 @@ const MAX_NOTCHES = 6;
  * Beats after the last letter lands, in ms.
  *
  * bolt → join → lime → tagline: the vault finishes opening and the logo
- * assembles. devour: the C eats the word and takes the centre. splash →
- * glass: the water goes everywhere, then draws back onto the pane.
+ * assembles. devour: the C eats the word and takes the centre. water: the C
+ * turns to liquid, bursts, holds the frame and drains off the glass — the
+ * four stages of it live in the water section, as offsets inside this span.
  */
 const T = {
   bolt: [80, 520],
   join: [430, 1250],
   lime: [1000, 1420],
+  chop: [1230, 1620],
   tagline: [1300, 1680],
   devour: [1700, 4600],
-  splash: [4600, 5780],
-  glass: [5780, 6940],
+  water: [4600, 12800],
 } as const;
 
-/** Fractions of the devour at which each letter goes down. */
-const EAT = [0.13, 0.35, 0.57] as const;
-/** The C is past the end of the word here, and turns for the centre. */
-const RUN_END = 0.68;
-
-/** Where the sheet has drawn back far enough to show the glass — the
- *  homepage is let in here, while the water is still running off the edges. */
-const REVEAL_AT = 0.52;
-/** Where it has cleared the corners: the overlay itself can go. */
-const CLEAR_AT = 0.8;
+/** The C reaches the end of the corridor here and flips for the centre. */
+const RUN_END = 0.62;
 
 /* ── Dial geometry, in dial-local units ─────────────────────────────────── */
 
 const RING_R = 146;
+/** Wide enough to bridge the cuts in the glyphs, in logo units. */
+const SEAM_SEAL = 13;
+
 /** The letter sits inside the engraved scale with room to breathe. */
-const DIAL_LETTER = 0.85;
+const DIAL_LETTER = 0.4;
 const BEZEL_OUT = 140;
 const BEZEL_IN = 124;
-const KNURL_IN = 126;
 const FACE_R = 122;
 const SCALE_SHORT = 115;
 const SCALE_LONG = 108;
-const NUM_R = 100;
-const SCREW_R = 146;
-const INDEX_OUT = 152;
 const PROGRESS_R = 150;
 const SWEEP_R = 118;
 const PITCH = 318;
@@ -103,10 +94,13 @@ const PITCH = 318;
 const BOLT = 20;
 /** The C's own box in logo units — the scale of the devour hangs off it. */
 const C_UNIT_W = 172;
+/** The C's body radius in logo units: the disc its mouth is cut out of. */
+const BODY_R = 101;
 const C_UNIT_H = 210;
 
 /** How long the finish may wait for the hero's photographs. */
 const MAX_WAIT_MS = 2500;
+/** The Skip button fades the overlay out. The water does not: it unmounts. */
 const FADE_MS = 260;
 
 const TAU = Math.PI * 2;
@@ -187,594 +181,1345 @@ const buildShapes = (): Shapes => ({
  * numerals whose value under the index is exactly the number the readout
  * below is showing.
  */
+/**
+ * One dial, as light rather than as machinery.
+ *
+ * The reference the opening answers to is soft: a lit point, a halo round it,
+ * one hairline circle, and a great deal of black. So a dial here is a bloom
+ * standing in the room, a ring drawn with a single hairline, a scale that turns
+ * with the letter — every mark the same weight, no bevels and no screws. The
+ * one thing actually lit is the index: a white point inside a thin halo at
+ * twelve o'clock, the circle-and-ring of the reference, where a fingertip
+ * would rest.
+ *
+ * The state is carried by light, not by ornament: a locked dial keeps its point
+ * lime and steady, the dial that is due breathes, the ones still waiting are
+ * dim.
+ */
 const drawDialFace = (
   c: CanvasRenderingContext2D, d: Dial, alpha: number, active: boolean, locked: boolean, now: number,
 ) => {
   if (alpha <= 0.01) return;
   const lime = css(CHOP_LIME);
   const bone = 'rgba(245,243,238,';
+  const glow = locked ? 0.62 : active ? 1 : 0.42;
+  const pulse = 0.5 + 0.5 * Math.sin(now / 430);
 
-  /* The face: a brushed plate that turns with the letter. */
+  /* The bloom: light in the air around the dial, not paint on it. */
   c.save();
   c.globalAlpha = alpha;
-  c.rotate(d.angle * RAD);
-  const brush = c.createRadialGradient(0, -46, 8, 0, 0, FACE_R);
-  brush.addColorStop(0, '#171715');
-  brush.addColorStop(0.55, '#0c0c0b');
-  brush.addColorStop(1, '#050505');
-  c.fillStyle = brush;
+  const bloom = c.createRadialGradient(0, 0, FACE_R * 0.08, 0, 0, BEZEL_OUT * 1.7);
+  bloom.addColorStop(0, `rgba(255,255,255,${0.13 * glow})`);
+  bloom.addColorStop(0.3, `rgba(255,255,255,${0.05 * glow})`);
+  bloom.addColorStop(0.66, 'rgba(255,255,255,0.014)');
+  bloom.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = bloom;
   c.beginPath();
-  c.arc(0, 0, FACE_R, 0, TAU);
+  c.arc(0, 0, BEZEL_OUT * 1.7, 0, TAU);
   c.fill();
-  if (locked) {
-    c.globalAlpha = alpha * 0.16;
-    c.fillStyle = lime;
-    c.beginPath();
-    c.arc(0, 0, FACE_R, 0, TAU);
-    c.fill();
-    c.globalAlpha = alpha;
-  }
-
-  // Engraved scale: a mark every five, a longer one every fifteen.
-  c.lineCap = 'butt';
-  for (let k = 0; k < 72; k += 1) {
-    const long = k % 3 === 0;
-    c.globalAlpha = alpha * (long ? 0.5 : 0.26);
-    c.strokeStyle = bone + (locked ? '0.55)' : '0.9)');
-    c.lineWidth = long ? 1.4 : 1;
-    const a = (k / 72) * TAU;
-    const s = Math.sin(a), co = Math.cos(a);
-    c.beginPath();
-    c.moveTo(s * FACE_R, -co * FACE_R);
-    c.lineTo(s * (long ? SCALE_LONG : SCALE_SHORT), -co * (long ? SCALE_LONG : SCALE_SHORT));
-    c.stroke();
-  }
-
-  // Numerals every forty-five, so the one under the index reads the dial.
-  c.globalAlpha = alpha;
-  c.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  let best = -1;
-  let bestD = 1e9;
-  for (let k = 0; k < 8; k += 1) {
-    // How far this numeral's world angle sits from the index at the top,
-    // folded into 0-180 whichever way the dial has been wound.
-    const a = (((((-90 + k * 45) + d.angle) + 90) % 360) + 360) % 360;
-    const dist = Math.min(a, 360 - a);
-    if (dist < bestD) { bestD = dist; best = k; }
-  }
-  for (let k = 0; k < 8; k += 1) {
-    const face = -90 + k * 45;
-    const reading = ((-90 - face) % 360 + 360) % 360;
-    const a = face * RAD;
-    const sx = Math.sin(a) * NUM_R;
-    const sy = -Math.cos(a) * NUM_R;
-    c.fillStyle = k === best && active
-      ? lime
-      : bone + (locked ? '0.6)' : '0.38)');
-    c.fillText(String(reading), sx, sy);
-  }
-
-  // The knurl: seventy-two teeth round the bezel, every sixth deeper.
-  for (let k = 0; k < 72; k += 1) {
-    const deep = k % 6 === 0;
-    c.globalAlpha = alpha * (deep ? 0.62 : 0.3);
-    c.strokeStyle = bone + '0.95)';
-    c.lineWidth = deep ? 1.6 : 1;
-    const a = (k / 72) * TAU;
-    const s = Math.sin(a), co = Math.cos(a);
-    c.beginPath();
-    c.moveTo(s * (deep ? KNURL_IN - 2 : KNURL_IN), -co * (deep ? KNURL_IN - 2 : KNURL_IN));
-    c.lineTo(s * (deep ? BEZEL_OUT - 1 : BEZEL_OUT - 4), -co * (deep ? BEZEL_OUT - 1 : BEZEL_OUT - 4));
-    c.stroke();
-  }
   c.restore();
 
-  /* The bezel: fixed, with a light raking across it. */
+  /* Two hairlines. The circle is the whole shape; there is nothing behind it. */
   c.save();
-  c.globalAlpha = alpha;
-  const rake = c.createLinearGradient(-BEZEL_OUT, -BEZEL_OUT, BEZEL_OUT, BEZEL_OUT);
-  rake.addColorStop(0, bone + '0.55)');
-  rake.addColorStop(0.45, bone + '0.16)');
-  rake.addColorStop(1, bone + '0.06)');
-  c.strokeStyle = rake;
-  c.lineWidth = 2;
+  c.globalAlpha = alpha * (0.34 + 0.4 * glow);
+  c.strokeStyle = locked ? lime : bone + '0.92)';
+  c.lineWidth = 1;
   c.beginPath();
   c.arc(0, 0, BEZEL_OUT, 0, TAU);
   c.stroke();
-  c.globalAlpha = alpha * 0.5;
-  c.strokeStyle = bone + '0.9)';
-  c.lineWidth = 1;
+  c.globalAlpha = alpha * (0.2 + 0.3 * glow);
   c.beginPath();
   c.arc(0, 0, BEZEL_IN, 0, TAU);
   c.stroke();
+  c.restore();
 
-  // Four slotted screws, holding the plate down.
-  for (let k = 0; k < 4; k += 1) {
-    const a = (45 + k * 90) * RAD;
-    const sx = Math.cos(a) * SCREW_R;
-    const sy = Math.sin(a) * SCREW_R;
-    c.globalAlpha = alpha;
-    c.fillStyle = '#111110';
+  /* The scale turns with the letter: hairlines, all of one weight. */
+  c.save();
+  c.globalAlpha = alpha;
+  c.rotate(d.angle * RAD);
+  c.lineCap = 'butt';
+  for (let k = 0; k < 36; k += 1) {
+    const long = k % 3 === 0;
+    c.globalAlpha = alpha * (long ? 0.4 : 0.16) * (locked ? 0.7 : 1);
+    c.strokeStyle = bone + '0.95)';
+    c.lineWidth = long ? 1.1 : 0.8;
+    const a = (k / 36) * TAU;
+    const s2 = Math.sin(a), co = Math.cos(a);
     c.beginPath();
-    c.arc(sx, sy, 4.6, 0, TAU);
-    c.fill();
-    c.globalAlpha = alpha * 0.75;
-    c.strokeStyle = bone + '0.9)';
-    c.lineWidth = 1;
-    c.beginPath();
-    c.arc(sx, sy, 4.6, 0, TAU);
-    c.stroke();
-    c.globalAlpha = alpha * 0.55;
-    c.beginPath();
-    c.moveTo(sx - 3.1, sy - 1.6);
-    c.lineTo(sx + 3.1, sy + 1.6);
+    c.moveTo(s2 * FACE_R, -co * FACE_R);
+    c.lineTo(s2 * (long ? SCALE_LONG : SCALE_SHORT), -co * (long ? SCALE_LONG : SCALE_SHORT));
     c.stroke();
   }
 
-  // The index: a machined pointer sitting over the scale.
+  c.restore();
+
+  /* The point. In the reference a fingertip rests on a lit dot inside a thin
+     ring — and the index of a dial is exactly that: the one place it is
+     touched. So the light lives on the ring at twelve o'clock: white and
+     steady when the letter is home, lime and breathing when it is due. */
+  const lit = locked ? lime : active ? 'rgba(255,255,255,0.97)' : 'rgba(255,255,255,0.5)';
+  const dotR = 4.6 + (active ? 1.4 : 0);
+  const haloR = dotR * 2.5;
+  c.save();
   c.globalAlpha = alpha;
-  c.fillStyle = locked ? lime : active ? bone + '0.95)' : bone + '0.45)';
+  c.translate(0, -BEZEL_OUT);
+  const pointFill = c.createRadialGradient(0, 0, dotR * 0.7, 0, 0, haloR);
+  pointFill.addColorStop(0, `rgba(255,255,255,${active ? 0.3 : 0.16})`);
+  pointFill.addColorStop(1, 'rgba(255,255,255,0.01)');
+  c.fillStyle = pointFill;
   c.beginPath();
-  c.moveTo(-7, -INDEX_OUT);
-  c.lineTo(7, -INDEX_OUT);
-  c.lineTo(0, -BEZEL_OUT + 3);
-  c.closePath();
+  c.arc(0, 0, haloR, 0, TAU);
   c.fill();
-  c.globalAlpha = alpha * (locked ? 0.9 : active ? 0.7 : 0.3);
-  c.strokeStyle = locked ? lime : bone + '0.9)';
+  c.strokeStyle = locked ? lime : bone + `${0.4 + 0.25 * glow})`;
   c.lineWidth = 1;
   c.beginPath();
-  c.moveTo(0, -BEZEL_OUT + 3);
-  c.lineTo(0, -BEZEL_IN + 2);
+  c.arc(0, 0, haloR, 0, TAU);
   c.stroke();
-
-  // The due dial breathes lime round its rim; a locked one holds it steady.
-  if (active) {
-    const pulse = mix(0.35, 1, Math.sin(now / 430) * 0.5 + 0.5);
-    c.globalAlpha = alpha * (locked ? 0.5 : 0.24 * pulse);
-    c.strokeStyle = lime;
-    c.lineWidth = 6;
-    c.beginPath();
-    c.arc(0, 0, KNURL_IN - 5, 0, TAU);
-    c.stroke();
-    c.globalAlpha = alpha * (locked ? 0.85 : 0.6 * pulse);
-    c.lineWidth = 1.4;
-    c.beginPath();
-    c.arc(0, 0, KNURL_IN - 5, 0, TAU);
-    c.stroke();
-  }
+  c.shadowColor = locked ? lime : 'rgba(255,255,255,0.95)';
+  c.shadowBlur = active ? 14 + 8 * pulse : 10;
+  c.fillStyle = lit;
+  c.beginPath();
+  c.arc(0, 0, dotR, 0, TAU);
+  c.fill();
   c.restore();
+
+  /* The due dial breathes a lime ring inside its own hairline; a locked one
+     holds that ring steady and quiet. */
+  if (active || locked) {
+    c.save();
+    c.globalAlpha = alpha * (locked ? 0.32 : 0.18 + 0.42 * pulse);
+    c.strokeStyle = lime;
+    c.lineWidth = 1;
+    c.beginPath();
+    c.arc(0, 0, BEZEL_OUT - 6, 0, TAU);
+    c.stroke();
+    c.restore();
+  }
 };
 
 /* ── The water ─────────────────────────────────────────────────────────── */
 
 /**
- * Spray thrown out ahead of the burst, fixed for the life of the page so the
- * explosion is the same shape every time rather than a new random one each
- * frame — which is what makes it read as one event and not as static.
+ * Offsets from the frame the C locks into place, in ms. One timeline, and the
+ * canvas is on screen for every frame of it — there is no fade in between and
+ * none at the end.
  */
-type Drop = { a: number; sp: number; sz: number; lag: number; spin: number };
-const DROPS: Drop[] = (() => {
-  let s = 0x51ed270b;
-  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  return Array.from({ length: 170 }, () => ({
-    a: rnd() * TAU,
-    sp: 0.34 + rnd() * 0.95,
-    sz: 1.4 + Math.pow(rnd(), 2) * 11,
-    lag: rnd() * 0.34,
-    spin: rnd() * TAU,
-  }));
-})();
+const W_LIQUID = 700;
+const W_SURGE = 1500;
+const W_DRAIN = 3600;
 
-/** Long ligaments torn off the leading edge — water does not tear round. */
-const FINGERS: Array<{ a: number; w: number; len: number }> = (() => {
-  let s = 0x2545f491;
-  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  return Array.from({ length: 15 }, (_, i) => ({
-    a: (i / 15) * TAU + rnd() * 0.36,
-    w: 0.2 + rnd() * 0.3,
-    len: 0.1 + Math.pow(rnd(), 1.6) * 0.42,
-  }));
-})();
+/* ── The footage ────────────────────────────────────────────────────────────
+ * The water is filmed. `public/videos/hero-water.mp4` is the hero's own tank:
+ * the surface climbing the glass, breaking over the frame, and running out
+ * again until there is nothing but the wet pane. The opening uses it as a
+ * camera would — the doors part onto a shot that was already there — instead
+ * of painting water over a photograph.
+ */
+/** The tank fills the frame from the floor up, in water-phase milliseconds. */
+const V_RISE = 820;
+/** The clip is called for here, and runs a little ahead of real time. */
+const V_PLAY = 200;
+const V_RATE = 1.5;
+/** Ten seconds of water, 6.7 on screen. */
+const V_LEN = 10000 / V_RATE;
+/** The shot has run out: the frame is the hero's own frame, and it holds. */
+const V_HOLD = V_PLAY + V_LEN;
+/** No tail. The shot is not held and never stops: it plays to its last frame,
+ *  and the handover happens on the frame it ends on — so there is nothing to
+ *  wait out and nothing to jump from. */
+const V_GATE = 0;
+/** The scale at which the shot's figure is exactly the size of the figure in
+ *  the hero section's photograph. Registered, not guessed: the eyes and nose of
+ *  the clip's last frame were matched against the photograph's own over every
+ *  scale from 0.86 to 1.16, and the best fit was 1.00 — within two pixels, at
+ *  no scale change at all. So the shot is drawn exactly as the photograph is
+ *  laid down: cover, edge to edge, the same man at the same size. Nothing to
+ *  resize, nothing letterboxed, when the photograph takes over. */
+const V_MATCH = 1;
+/** The last of the shot hands itself to the hero underneath. */
+const V_FADE = 300;
+/** The shot is done, and so is the opening. */
+const V_END = V_HOLD + V_GATE;
 
-/** Perforations: a thin sheet does not stay in one piece. */
-const HOLES: Array<{ a: number; d: number; s: number }> = (() => {
-  let s = 0x1b873593;
-  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  return Array.from({ length: 11 }, () => ({
-    a: rnd() * TAU,
-    d: 0.16 + rnd() * 0.6,
-    s: 0.035 + rnd() * 0.1,
-  }));
-})();
-
-/** Droplets left clinging to the pane as the sheet draws back. */
-const CLING: Array<{ a: number; d: number; sz: number; drop: number }> = (() => {
-  let s = 0x6ac24e17;
-  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  return Array.from({ length: 54 }, () => ({
-    a: rnd() * TAU,
-    d: 0.12 + Math.pow(rnd(), 0.75) * 0.95,
-    sz: 2.5 + Math.pow(rnd(), 2) * 9,
-    drop: rnd() * 46,
-  }));
-})();
+/** Vertices around the C's own outline: the arc and the two jaws. */
+const RIM_N = 64;
+/** Columns of the shallow-water surface. */
+const COLS = 96;
+/** Droplets the body breaks into. */
+const BLOBS = 160;
+/** Water running down the glass: x, y, speed, width. */
+const DRIPS = 34;
+/** Splash thrown up by the pointer. */
+const SPARKS = 96;
 
 /**
- * The rim's radius at an angle: a slow tear, plus the ligaments that a real
- * sheet throws off as it comes apart.
+ * Where the pointer is on the water, and how fast it is going. Filled in by
+ * ChopOpening from pointermove/pointerdown on the canvas itself.
  */
-const rim = (a: number, r: number, amp: number, phase: number, fingerScale: number) => {
-  let k = 1 + amp * (0.5 * Math.sin(a * 3 + phase)
-    + 0.32 * Math.sin(a * 5 - phase * 1.4)
-    + 0.2 * Math.sin(a * 8 + phase * 0.6)
-    + 0.13 * Math.sin(a * 13 + phase * 0.3));
-  for (const f of FINGERS) {
-    let d = Math.atan2(Math.sin(a - f.a), Math.cos(a - f.a));
-    const q = Math.abs(d) / f.w;
-    if (q < 1) k += f.len * fingerScale * Math.pow(Math.cos((q * Math.PI) / 2), 2);
-  }
-  return r * k;
+export type WaterPointer = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  down: boolean;
+  /** performance.now() of the last event, so a parked cursor leaves ripples. */
+  seen: number;
 };
 
-/** A torn circle — water has no perfect edge. */
-const wavy = (
-  c: CanvasRenderingContext2D, x: number, y: number, r: number,
-  phase: number, amp: number, fingerScale = 1,
-) => {
-  const N = 176;
-  c.moveTo(x + rim(0, r, amp, phase, fingerScale), y);
-  for (let i = 1; i <= N; i += 1) {
-    const a = (i / N) * TAU;
-    const rr = rim(a, r, amp, phase, fingerScale);
-    c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-  }
-  c.closePath();
-};
-
-const WATER_TOP = '#dff0fa';
-const WATER_MID = '#8cc4e4';
-const WATER_DEEP = '#2f6f9e';
-const WATER_FLOOR = '#123a56';
-
-/** One offscreen sheet, so the thinning film can be perforated and composited. */
-type Sheet = { cv: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
-let sheet: Sheet | null = null;
-const sheetFor = (W: number, H: number, dpr: number): Sheet | null => {
-  const w = Math.round(W * dpr);
-  const h = Math.round(H * dpr);
-  if (sheet && sheet.cv.width === w && sheet.cv.height === h) return sheet;
-  try {
-    const cv = document.createElement('canvas');
-    cv.width = w;
-    cv.height = h;
-    const ctx = cv.getContext('2d');
-    if (!ctx) return null;
-    sheet = { cv, ctx };
-    return sheet;
-  } catch {
-    return null;
-  }
-};
+const NO_POINTER: WaterPointer = { x: -1e5, y: -1e5, vx: 0, vy: 0, down: false, seen: -1e9 };
 
 /**
- * The burst, then the recession.
+ * The whole water state, kept across frames.
  *
- * The film is drawn onto its own surface so it can thin, tear and perforate
- * the way a real sheet does, then composited over the plate — with the plate
- * refracted back through it, smeared, which is what sells water as water
- * rather than as blue paint. During the recession there is no plate at all:
- * the hole in the film is the homepage showing through, and it leaves
- * droplets clinging to the glass behind it.
+ * Everything here is simulated rather than drawn from the clock: the rim is a
+ * spring-coupled chain, the surface is a shallow-water heightfield, and the
+ * droplets are real carriers that collide with the surface and pay it their
+ * momentum. That is what makes the water answer the cursor — a function of the
+ * clock can be watched, it cannot be touched.
  */
-const drawWater = (
-  c: CanvasRenderingContext2D, W: number, H: number, dpr: number, now: number,
-  w: number, g: number, under: (() => void) | null,
-  refract: ((c2: CanvasRenderingContext2D) => void) | null,
+type Sim = {
+  W: number;
+  H: number;
+  /** Rest outline of the C and the live rim, in css px. */
+  rest: Float32Array;
+  rim: Float32Array;
+  rimV: Float32Array;
+  /** Surface height per column (css px, y of the waterline) and its velocity. */
+  h: Float32Array;
+  hv: Float32Array;
+  /** Where each column is trying to be, this frame: level + shape. */
+  want: Float32Array;
+  /** Droplets: x, y, vx, vy, r. */
+  b: Float32Array;
+  /** The runs down the glass: x, y, speed, width. */
+  d: Float32Array;
+  /** Seconds to the next run, and which one is being reused. */
+  spawn: number;
+  dnext: number;
+  /** Pointer splash: x, y, vx, vy, life. */
+  s: Float32Array;
+  next: number;
+  last: number;
+  rnd: () => number;
+};
+
+let sim: Sim | null = null;
+
+const rngOf = (seed: number) => {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+};
+
+/**
+ * The C's outline, sampled: the arc of its own body, then the two jaws into
+ * the apex. These are the 64 points the liquid body starts life as, taken from
+ * the same numbers the devour ends on — the centre of the screen, CUT_R of
+ * body radius, the mouth at MOUTH_LOGO facing left.
+ */
+const outline = (W: number, H: number) => {
+  const scale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
+  const R = BODY_R * scale;
+  const cx = W / 2;
+  const cy = H / 2;
+  const mouth = MOUTH_LOGO * RAD;
+  const arc = TAU - mouth * 2;
+  const arcLen = R * arc;
+  const total = arcLen + R * 2;
+  const arcFrac = arcLen / total;
+  const p = new Float32Array(RIM_N * 2);
+  const a0 = Math.PI + mouth;
+  for (let i = 0; i < RIM_N; i += 1) {
+    const u = i / RIM_N;
+    let x: number;
+    let y: number;
+    if (u < arcFrac) {
+      const a = a0 + (u / arcFrac) * arc;
+      x = cx + Math.cos(a) * R;
+      y = cy + Math.sin(a) * R;
+    } else {
+      // Down one jaw to the apex and back up the other: the mouth.
+      const e = (u - arcFrac) / (1 - arcFrac) * 2;
+      const corner = (a: number) => [cx + Math.cos(a) * R, cy + Math.sin(a) * R];
+      const [bx, by] = corner(a0 + arc);
+      const [ax, ay] = corner(a0);
+      if (e < 1) {
+        x = mix(bx, cx, e);
+        y = mix(by, cy, e);
+      } else {
+        x = mix(cx, ax, e - 1);
+        y = mix(cy, ay, e - 1);
+      }
+    }
+    p[i * 2] = x;
+    p[i * 2 + 1] = y;
+  }
+  return p;
+};
+
+const buildSim = (W: number, H: number): Sim => {
+  const rest = outline(W, H);
+  const rnd = rngOf(0x51ed270b);
+  const scale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
+  const R = BODY_R * scale;
+  const cx = W / 2;
+  const cy = H / 2;
+
+  const b = new Float32Array(BLOBS * 5);
+  for (let i = 0; i < BLOBS; i += 1) {
+    const a = rnd() * TAU;
+    const r = Math.sqrt(rnd()) * R * 0.85;
+    const sp = (170 + rnd() * 520) * (0.5 + R / 420);
+    b[i * 5] = cx + Math.cos(a) * r;
+    b[i * 5 + 1] = cy + Math.sin(a) * r;
+    b[i * 5 + 2] = Math.cos(a) * sp;
+    b[i * 5 + 3] = Math.sin(a) * sp - 120;
+    b[i * 5 + 4] = 2.4 + Math.pow(rnd(), 2) * 13;
+  }
+
+  return {
+    W,
+    H,
+    rest,
+    rim: Float32Array.from(rest),
+    rimV: new Float32Array(RIM_N * 2),
+    h: new Float32Array(COLS).fill(H + 60),
+    hv: new Float32Array(COLS),
+    want: new Float32Array(COLS),
+    b,
+    s: new Float32Array(SPARKS * 5),
+    d: new Float32Array(DRIPS * 4),
+    spawn: 0,
+    dnext: 0,
+    next: 0,
+    last: -1,
+    rnd,
+  };
+};
+
+/* ── Paths ─────────────────────────────────────────────────────────────── */
+
+/**
+ * A Catmull-Rom run through the points as cubic béziers — closed for the
+ * liquid body, open for the waterline. Everything the water is, is one of
+ * these paths filled with gradients; there is no filter and no offscreen
+ * buffer anywhere in this section.
+ */
+const spline = (
+  c: CanvasRenderingContext2D, p: Float32Array, n: number, closed: boolean,
 ) => {
+  const px = (i: number) => {
+    const k = closed ? ((i % n) + n) % n : Math.min(n - 1, Math.max(0, i));
+    return p[k * 2];
+  };
+  const py = (i: number) => {
+    const k = closed ? ((i % n) + n) % n : Math.min(n - 1, Math.max(0, i));
+    return p[k * 2 + 1];
+  };
+  c.beginPath();
+  c.moveTo(px(0), py(0));
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i += 1) {
+    const x1 = px(i);
+    const y1 = py(i);
+    const x2 = px(i + 1);
+    const y2 = py(i + 1);
+    const x0 = px(i - 1);
+    const y0 = py(i - 1);
+    const x3 = px(i + 2);
+    const y3 = py(i + 2);
+    c.bezierCurveTo(
+      x1 + (x2 - x0) / 6, y1 + (y2 - y0) / 6,
+      x2 - (x3 - x1) / 6, y2 - (y3 - y1) / 6,
+      x2, y2,
+    );
+  }
+  if (closed) c.closePath();
+};
+
+/* ── One step of the water ─────────────────────────────────────────────── */
+
+/**
+ * Advance everything by `dt` seconds. `ptr` is where the cursor is on the
+ * canvas — it pushes the rim, parts the surface, is pushed back by the
+ * droplets, and throws spray.
+ */
+const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPointer, now: number) => {
+  const cx = W / 2;
+  const cy = H / 2;
+  const scale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
+  const R = BODY_R * scale;
+  const melt = band(ms, 90, W_LIQUID - 60);
+  const live = now - ptr.seen < 140;
+  const pdx = ptr.x - cx;
+  const pdy = ptr.y - cy;
+  const pdist = Math.hypot(pdx, pdy);
+  const touch = live && pdist < R * 2.4;
+
+  /* ── the rim: a spring-coupled chain, still the C's shape underneath ── */
+  if (ms < W_SURGE) {
+    // Water has almost no restoring force of its own: it holds a shape only
+    // as long as it is being pushed into one.
+    const damp = Math.pow(0.012, dt);
+    for (let i = 0; i < RIM_N; i += 1) {
+      const l = ((i - 1) + RIM_N) % RIM_N;
+      const r = (i + 1) % RIM_N;
+      for (let axis = 0; axis < 2; axis += 1) {
+        const k = i * 2 + axis;
+        const rest = m.rest[k];
+        const here = m.rim[k];
+        // Surface tension. It is the strongest thing in a liquid and it is
+        // what makes a melting body round instead of tearing into a shard:
+        // neighbours hold each other far harder than the shape holds itself.
+        const couple = ((m.rim[l * 2 + axis] + m.rim[r * 2 + axis]) * 0.5 - here)
+          * 44;
+        // What it is trying to be: the C, rounding off into a drop. A mark
+        // that melts into water stops being a mark on the way — the mouth
+        // closes because the shape it is aiming at closes.
+        const dl = Math.hypot(rest - cx, m.rest[k + 1 - axis] - cy) || 1;
+        const gx = cx + ((rest - cx) / dl) * R * 0.92;
+        const gy = cy + ((m.rest[k + 1 - axis] - cy) / dl) * R * 0.92;
+        const aim = axis === 0 ? mix(rest, gx, melt * 0.92) : mix(m.rest[k + 1 - axis], gy, melt * 0.92);
+        let acc = (aim - here) * mix(34, 11, melt) + couple;
+        if (axis === 1) {
+          // Gravity grows, and the lower it hangs the harder it pulls.
+          acc += mix(500, 1500, melt);
+        }
+        // A surface wave travelling round the body, vertex by vertex — the
+        // difference between water and a mask with a wobble on it.
+        acc += Math.sin(now / 300 + i * 0.62) * mix(260, 520, melt);
+        if (touch) {
+          const dx = here - ptr.x;
+          const dy = m.rim[k + 1 - axis] - ptr.y;
+          const d = Math.max(40, Math.hypot(dx, dy));
+          const push = (1 - Math.min(1, d / (R * 1.5))) * 5200;
+          acc += (dx / d) * push * (axis === 0 ? 1 : 0) + (dy / d) * push * (axis === 0 ? 0 : 1);
+        }
+        m.rimV[k] = (m.rimV[k] + acc * dt) * damp;
+        m.rim[k] = here + m.rimV[k] * dt;
+      }
+    }
+  }
+
+  /* ── the surface: 96 coupled columns ────────────────────────────────── */
+  const drainK = ms < W_SURGE ? 0 : band(ms, W_SURGE, W_DRAIN);
+  let target: number;
+  let funnelAmt = 0;
+  if (ms < W_SURGE) {
+    // The body has to become a sea: the waterline climbs the frame.
+    target = mix(H + 50, -H * 0.06, out(band(ms, W_LIQUID + 40, W_SURGE - 40)));
+  } else {
+    const k3 = band(ms, W_SURGE, W_DRAIN);
+    // It starts going down the moment the hero is revealed — no long hold on a
+    // full frame — picks up speed as the whirlpool takes, and is out of the
+    // frame a beat before the overlay goes, so nothing is cut off on the way.
+    const kk = Math.min(1, k3 / 0.9);
+    target = mix(-H * 0.06, H + 160, kk * (0.35 + 0.65 * kk));
+    funnelAmt = band(ms, W_SURGE, W_SURGE + 700) * (1 - band(k3, 0.82, 1));
+  }
+
+  const dx = W / COLS;
+  const waveC = 320;
+
+  // The level and the waves are two different things. The level is where the
+  // body of water is in the frame — it is driven, not oscillated, or the whole
+  // sea sloshes end to end like a bath being carried up the stairs. The waves
+  // are what rides on the level, and they are the only thing with inertia.
+  let wmean = 0;
+  for (let i = 0; i < COLS; i += 1) {
+    const x = ((i + 0.5) / COLS) * W;
+    // The bathtub: the middle of the frame is pulled down into the vortex.
+    const pull = Math.exp(-(((x - cx) / (W * 0.15)) ** 2)) * H * 0.42 * funnelAmt * (1 - drainK * 0.3);
+    m.want[i] = target + pull;
+    wmean += m.want[i];
+  }
+  wmean /= COLS;
+
+  for (let i = 0; i < COLS; i += 1) {
+    const x = ((i + 0.5) / COLS) * W;
+    // Shallow water: vel += (h[i-1] + h[i+1] - 2h) * tension, walls reflective.
+    const left = i > 0 ? m.h[i - 1] : m.h[i];
+    const right = i < COLS - 1 ? m.h[i + 1] : m.h[i];
+    // vel += (h[i-1] + h[i+1] - 2h) * tension, in the units the field is in:
+    // c^2 / dx^2 * dt, so the wave travels instead of exploding.
+    m.hv[i] += (left + right - 2 * m.h[i]) * (waveC * waveC) / (dx * dx) * dt;
+    // …and the shape of the surface about its level: the funnel, the wake.
+    m.hv[i] += ((m.want[i] - wmean) - (m.h[i] - wmean)) * 5 * dt;
+    // Something is always moving it: a long, slow swell across the frame, so
+    // the waterline is never a ruler.
+    m.hv[i] += Math.sin(now / 640 + i * 0.42) * 110 * dt;
+    m.hv[i] *= Math.pow(0.62, dt);
+
+    if (live) {
+      const d = x - ptr.x;
+      const ad = Math.abs(d);
+      const reach = 120;
+      if (ad < reach) {
+        const wgt = 1 - ad / reach;
+        // Moving through the water parts it and throws a wake.
+        m.hv[i] += (ptr.vy * 0.9 + Math.abs(ptr.vx) * 0.5) * wgt * dt * 22;
+        if (ptr.down) m.hv[i] += 900 * wgt * dt * 22;
+      }
+    }
+  }
+
+  // Take the sloshing out: whatever mean velocity the field has is the level
+  // moving, and the level is not allowed to move on its own.
+  let vmean = 0;
+  for (let i = 0; i < COLS; i += 1) vmean += m.hv[i];
+  vmean /= COLS;
+  let level = 0;
+  for (let i = 0; i < COLS; i += 1) {
+    m.hv[i] -= vmean;
+    m.h[i] += m.hv[i] * dt;
+    level += m.h[i];
+  }
+  level = wmean - level / COLS;
+  const climb = level * Math.min(1, 9 * dt);
+  for (let i = 0; i < COLS; i += 1) {
+    m.h[i] += climb;
+    if (m.h[i] < -H) { m.h[i] = -H; m.hv[i] = 0; }
+    if (m.h[i] > H + 200) { m.h[i] = H + 200; m.hv[i] = 0; }
+  }
+
+  /* ── droplets: they splash the surface, and the surface splashes back ── */
+  if (ms >= W_LIQUID - 20) for (let i = 0; i < BLOBS; i += 1) {
+    const o = i * 5;
+    m.b[o + 3] += 1500 * dt;
+    if (touch) {
+      const dx = m.b[o] - ptr.x;
+      const dy = m.b[o + 1] - ptr.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 130) {
+        const k = (1 - d / 130) * 2400 * dt;
+        m.b[o + 2] += (dx / (d || 1)) * k + ptr.vx * 0.12;
+        m.b[o + 3] += (dy / (d || 1)) * k + ptr.vy * 0.12;
+      }
+    }
+    m.b[o] += m.b[o + 2] * dt;
+    m.b[o + 1] += m.b[o + 3] * dt;
+    if (drainK > 0) {
+      // The bath is emptying: everything is drawn toward the throat.
+      m.b[o + 2] += (cx - m.b[o]) * 1.6 * drainK * dt;
+      m.b[o + 3] += (H - m.b[o + 1]) * 1.1 * drainK * dt;
+    } else {
+      // Walls: they come back off them.
+      if (m.b[o] < 6) { m.b[o] = 6; m.b[o + 2] = Math.abs(m.b[o + 2]) * 0.55; }
+      if (m.b[o] > W - 6) { m.b[o] = W - 6; m.b[o + 2] = -Math.abs(m.b[o + 2]) * 0.55; }
+    }
+    if (m.b[o + 1] < 6) { m.b[o + 1] = 6; m.b[o + 3] = Math.abs(m.b[o + 3]) * 0.5; }
+    // Into the sea: momentum goes into the column it lands in.
+    const col = Math.min(COLS - 1, Math.max(0, Math.floor((m.b[o] / W) * COLS)));
+    if (ms > W_LIQUID && m.b[o + 1] > m.h[col]) {
+      m.hv[col] += Math.min(900, m.b[o + 3] * 0.17);
+      if (drainK < 0.3) {
+        // …and it is thrown again from behind the waterline, so the surface is
+        // never dry of things falling into it.
+        m.b[o] = 10 + m.rnd() * (W - 20);
+        m.b[o + 1] = m.h[col] - 60 - m.rnd() * H * 0.34;
+        m.b[o + 2] = (m.rnd() - 0.5) * 180;
+        m.b[o + 3] = 160 + m.rnd() * 320;
+        m.b[o + 4] = 2.2 + Math.pow(m.rnd(), 2) * 11;
+      } else {
+        // Once it is going down the plug, a drop that lands stays down there.
+        m.b[o + 1] = -1e4;
+        m.b[o + 2] = 0;
+        m.b[o + 3] = 0;
+      }
+    }
+    if (m.b[o + 1] > H + 40) {
+      if (ms < W_SURGE + 280) { m.b[o + 1] = m.h[col] - 40; m.b[o + 3] = -120; }
+      else { m.b[o + 1] = -1e4; m.b[o + 2] = 0; m.b[o + 3] = 0; }
+    }
+  }
+
+  /* ── water running down the glass ───────────────────────────────────── */
+  for (let i = 0; i < DRIPS; i += 1) {
+    const o = i * 4;
+    if (m.d[o] <= 0) continue;
+    // A run gathers speed as it goes, and it is done when it is off the frame.
+    m.d[o + 1] += m.d[o + 2] * dt;
+    m.d[o + 2] += 40 * dt;
+    if (m.d[o + 1] > H + 40) m.d[o] = 0;
+  }
+  if (ms > W_LIQUID && ms < W_DRAIN) {
+    m.spawn -= dt;
+    if (m.spawn <= 0) {
+      m.spawn = 0.018 + m.rnd() * 0.05;
+      const o = m.dnext * 4;
+      m.dnext = (m.dnext + 1) % DRIPS;
+      const x = 24 + m.rnd() * (W - 48);
+      const col = Math.min(COLS - 1, Math.max(0, Math.floor((x / W) * COLS)));
+      m.d[o] = x;
+      m.d[o + 1] = Math.max(m.h[col], -30) + 8 + m.rnd() * 30;
+      m.d[o + 2] = 55 + m.rnd() * 210;
+      m.d[o + 3] = 0.7 + m.rnd() * 1.7;
+    }
+  }
+
+  /* ── the spray the cursor throws ────────────────────────────────────── */
+  for (let i = 0; i < SPARKS; i += 1) {
+    const o = i * 5;
+    if (m.s[o + 4] <= 0) continue;
+    m.s[o + 3] += 1800 * dt;
+    m.s[o] += m.s[o + 2] * dt;
+    m.s[o + 1] += m.s[o + 3] * dt;
+    m.s[o + 4] -= dt * 1.5;
+    const col = Math.min(COLS - 1, Math.max(0, Math.floor((m.s[o] / W) * COLS)));
+    if (m.s[o + 1] > m.h[col] || m.s[o + 4] <= 0) {
+      if (m.s[o + 1] > m.h[col] && m.s[o + 1] < H) m.hv[col] += 60;
+      m.s[o + 4] = 0;
+    }
+  }
+  // A moving cursor throws water off its wake; a pressed one throws more.
+  if (live) {
+    const speed = Math.hypot(ptr.vx, ptr.vy);
+    if (speed > 240 || ptr.down) {
+      const count = ptr.down ? 3 : Math.min(3, Math.round(speed / 900));
+      for (let k = 0; k < count; k += 1) {
+        const o = m.next * 5;
+        m.next = (m.next + 1) % SPARKS;
+        m.s[o] = ptr.x + (m.rnd() - 0.5) * 26;
+        m.s[o + 1] = ptr.y + (m.rnd() - 0.5) * 18;
+        m.s[o + 2] = ptr.vx * 0.13 + (m.rnd() - 0.5) * 190;
+        m.s[o + 3] = ptr.vy * 0.13 - 90 - m.rnd() * 220;
+        m.s[o + 4] = 1;
+      }
+    }
+  }
+};
+
+/* ── Drawing the water ─────────────────────────────────────────────────── */
+
+/**
+ * A drop of water on glass.
+ *
+ * Almost none of it is the drop: a pale lens of a body, a rim that catches the
+ * light all the way round, a dark ring where it bends what is behind it, and
+ * one hard highlight up and to the left. Painted as a solid ball it is a bead;
+ * painted like this it is glass, and the eye reads the difference at once.
+ */
+const bead = (c: CanvasRenderingContext2D, x: number, y: number, r: number, alpha: number) => {
+  if (r < 0.4 || alpha <= 0.01) return;
+  // A distant drop is three pixels wide: two rings and a dot, no gradients.
+  // There are a hundred and sixty of these a frame and the gradients are the
+  // only expensive thing in the whole overlay.
+  if (r < 2.4) {
+    c.fillStyle = `rgba(255,255,255,${0.3 * alpha})`;
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    c.fill();
+    c.strokeStyle = `rgba(255,255,255,${0.5 * alpha})`;
+    c.lineWidth = 0.8;
+    c.beginPath();
+    c.arc(x, y, r * 0.9, 0, TAU);
+    c.stroke();
+    return;
+  }
+  const body = c.createLinearGradient(x, y - r, x, y + r);
+  body.addColorStop(0, `rgba(255,255,255,${0.2 * alpha})`);
+  body.addColorStop(0.5, `rgba(244,243,238,${0.06 * alpha})`);
+  body.addColorStop(1, `rgba(28,28,26,${0.2 * alpha})`);
+  c.fillStyle = body;
+  c.beginPath();
+  c.arc(x, y, r, 0, TAU);
+  c.fill();
+  // the rim: brightest underneath, where the drop gathers into itself
+  c.strokeStyle = `rgba(255,255,255,${0.5 * alpha})`;
+  c.lineWidth = Math.max(0.6, r * 0.16);
+  c.beginPath();
+  c.arc(x, y, r * 0.93, 0.35, Math.PI + 0.5);
+  c.stroke();
+  c.strokeStyle = `rgba(255,255,255,${0.32 * alpha})`;
+  c.beginPath();
+  c.arc(x, y, r * 0.93, Math.PI, TAU - 0.2);
+  c.stroke();
+  // and the dark it bends on the far side
+  c.strokeStyle = `rgba(22,22,20,${0.26 * alpha})`;
+  c.lineWidth = Math.max(0.5, r * 0.13);
+  c.beginPath();
+  c.arc(x, y, r * 0.72, 0.5, 3.5);
+  c.stroke();
+  if (r > 1.7) {
+    c.fillStyle = `rgba(255,255,255,${0.8 * alpha})`;
+    c.beginPath();
+    c.ellipse(x - r * 0.3, y - r * 0.33, r * 0.3, r * 0.21, -0.6, 0, TAU);
+    c.fill();
+  }
+};
+
+/**
+ * Grain. Every one of these frames is gradients and strokes, and gradients and
+ * strokes are exactly what a rendered surface is not: a photograph has texture.
+ * A couple of hundred specks drifting down through the clip is enough to stop
+ * the eye reading the water as a vector shape.
+ */
+const speckle = (
+  c: CanvasRenderingContext2D, W: number, H: number, now: number, alpha: number,
+) => {
+  if (alpha <= 0.01) return;
+  c.fillStyle = `rgba(255,255,255,${alpha})`;
+  const drift = (now / 70) % H;
+  for (let i = 0; i < 150; i += 1) {
+    const x = ((i * 0.6180339) % 1) * W;
+    const y = (((i * 0.7548776) % 1) * H + drift) % H;
+    const r = 0.5 + ((i * 0.4142) % 1) * 1.5;
+    c.fillRect(x, y, r, r);
+  }
+};
+
+/**
+ * One frame of the water.
+ *
+ * `ms` is the time since the C locked into place:
+ *
+ *   0 – 700     the C liquefies in place: its own 64-point outline, relaxing
+ *               into water under springs, gravity and ripples
+ *   700 – 1500  it breaks into droplets and the sea comes up under them until
+ *               the water holds the whole frame
+ *   1500 – 3400 the hero is handed over and the sea drains into a vortex at the
+ *               bottom centre — a bathtub you can put your cursor through
+ *   3400        nothing left: the canvas unmounts on that frame
+ */
+/** A drawn frame's own size, whichever kind of source it is. */
+const sourceSize = (src: CanvasImageSource) => {
+  const v = src as HTMLVideoElement;
+  if (v.videoWidth) return { w: v.videoWidth, h: v.videoHeight };
+  const i = src as HTMLImageElement;
+  return { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height };
+};
+
+/**
+ * The hero's own photograph, decoded once so the shot can be laid on it.
+ *
+ * The clip is sixteen by nine and the photograph is not — so on any screen
+ * whose shape sits between the two (a laptop's sixteen by ten, say) a shot
+ * drawn to fill the frame is *tighter* than the photograph it hands over to:
+ * its figure comes out eleven per cent bigger and it loses a tenth of the
+ * width. That is the "close-up" the brief keeps coming back to, and it is
+ * geometry, not taste.
+ *
+ * So the shot is no longer drawn to fill the frame. It is drawn at the
+ * photograph's own cover scale — the same man at the same size — and the
+ * photograph is laid underneath, registered to it pixel for pixel (the video
+ * was cut from this still, centre to centre, so the same scale with the same
+ * centre is the registration). Where the shot is the frame, you see the shot.
+ * Where it is not, you see the photograph continuing the same room, and the
+ * seam is feathered away. One picture, at one scale, from the first drop of
+ * water to the hero itself.
+ */
+const HERO_W = 1920;
+const HERO_H = 1353;
+/** The waterline, as a function of x: a slow swell with a fast chop on it. */
+const swellAt = (x: number, now: number) =>
+  Math.sin(x * 0.0042 + now * 0.0011) * 9 +
+  Math.sin(x * 0.0113 - now * 0.0019) * 3.4 +
+  Math.sin(x * 0.0261 + now * 0.0031) * 1.5;
+
+/**
+ * The water, as filmed.
+ *
+ * It arrives from the floor up — a real surface climbing the frame, a lip of
+ * light on it — and takes the mark with it. The shot is drawn whole, at the
+ * scale at which his figure is exactly the size it is in the hero section's
+ * photograph. It is never cropped and never blown up to fill a window that is
+ * a different shape from it: the water itself is continued into whatever the
+ * window leaves over, so the section is the shot edge to edge without his size
+ * changing by a pixel. Played in reverse, its last frame is the hero's frame.
+ */
+const drawFootage = (
+  c: CanvasRenderingContext2D, clip: CanvasImageSource | null,
+  W: number, H: number, now: number, ms: number,
+): number => {
+  if (!clip) return 0;
+  if (ms < 0) return 0;
+  const { w, h } = sourceSize(clip);
+  if (!w || !h) return 0;
+
+  const rise = inOut(band(ms, 0, V_RISE));
+  // A breath of push while the water is in the room — and it is back to exactly
+  // the still's scale by the time the shot hands over to it.
+  const push = 1 - 0.02 * (1 - band(ms, V_RISE, V_HOLD));
+  // The shot is never cropped. The photograph sits at the hero section's own
+  // object-position (50% 46%, 42% on a phone) and the shot is drawn at exactly
+  // that scale, so when the still takes over there is nothing to resize: same
+  // size, same place. On a 16:9 window that is the whole frame; on a wider or
+  // squarer one he keeps his size and the water runs on into the edges.
+  const posY = W >= 768 ? 0.46 : 0.42;
+  const ps = Math.max(W / HERO_W, H / HERO_H);
+  const ph0 = HERO_H * ps;
+  const shift0 = (H - ph0) * (posY - 0.5);
+  // If the frame is only a hair from the shot's shape — a 16:9 window, where
+  // the drift and the registration leave a sliver of a band — the shot is
+  // grown by that hair and the frame is the shot, edge to edge. Any more than
+  // a hair and it keeps its own scale and the water carries the rest, because
+  // growing it is what makes a close-up.
+  let sc = ps * V_MATCH * push;
+  const fill = Math.max(W / w, (H + Math.abs(shift0)) / h);
+  if (fill / sc <= 1.06) sc = fill;
+  const dw = w * sc;
+  const dh = h * sc;
+  const dx = (W - dw) / 2;
+  const ph = HERO_H * ps;
+  const shift = (H - ph) * (posY - 0.5);
+  const dy = (H - dh) / 2 + shift;
+
+  const bandTop = Math.max(0, dy);
+  const bandBottom = Math.max(0, H - (dy + dh));
+
+  const alpha = 1 - band(ms, V_END - V_FADE, V_END);
+  if (alpha <= 0.004) return rise;
+
+  const level = mix(H + 40, -10, rise);
+  c.save();
+  c.globalAlpha = alpha;
+  c.imageSmoothingEnabled = true;
+  c.imageSmoothingQuality = 'high';
+  if (rise < 1) {
+    c.beginPath();
+    c.moveTo(0, level + swellAt(0, now));
+    for (let x = 24; x <= W; x += 24) c.lineTo(x, level + swellAt(x, now));
+    c.lineTo(W, H);
+    c.lineTo(0, H);
+    c.closePath();
+    c.clip();
+  }
+
+  // The shot itself: whole, centred, at the still's own scale — his size never
+  // changes, whatever shape the window is.
+  c.drawImage(clip, dx, dy, dw, dh);
+
+  // And the water fills the section around it. Where the window is a different
+  // shape from the film, the bands are not black and not a plate: they are the
+  // film's own edge, continued — its last rows stretched up over the top, its
+  // first rows down under the foot, its side columns out to the walls. Water
+  // running down glass is already a vertical streak, so continuing it is
+  // invisible where a second picture would be a seam.
+  const sh = Math.max(2, Math.round(h * 0.008));
+  const sw = Math.max(2, Math.round(w * 0.004));
+  if (bandTop > 0.5) c.drawImage(clip, 0, 0, w, sh, 0, dy - bandTop, W, bandTop);
+  if (bandBottom > 0.5) c.drawImage(clip, 0, h - sh, w, sh, 0, dy + dh, W, bandBottom);
+  const bandLeft = Math.max(0, dx);
+  const bandRight = Math.max(0, W - (dx + dw));
+  if (bandLeft > 0.5) c.drawImage(clip, 0, 0, sw, h, dx - bandLeft, dy, bandLeft, dh);
+  if (bandRight > 0.5) c.drawImage(clip, w - sw, 0, sw, h, dx + dw, dy, bandRight, dh);
+  c.restore();
+  return rise;
+};
+
+const drawWater = (
+  c: CanvasRenderingContext2D, shapes: Shapes,
+  W: number, H: number, dpr: number, now: number, ms: number, ptr: WaterPointer,
+  clip: CanvasImageSource | null = null,
+) => {
+  // Every frame starts from nothing: the water draws itself, it never stacks
+  // on the last one — which is what keeps a dropping frame rate from leaving
+  // a sheet of old water behind.
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, Math.round(W * dpr), Math.round(H * dpr));
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.globalCompositeOperation = 'source-over';
   c.globalAlpha = 1;
+  c.shadowBlur = 0;
+  c.shadowColor = 'transparent';
 
-  const x = W / 2;
-  const y = H / 2;
-  // Well past the corners: the torn rim never leaves a sliver of plate showing
-  // on the way out, and the film is still clearing the corners when the
-  // homepage is let go.
-  const reach = Math.hypot(Math.max(x, W - x), Math.max(y, H - y)) * 1.3 + 10;
-  const phase = now / 340;
-  const film = sheetFor(W, H, dpr);
-  const sctx = film ? film.ctx : null;
+  if (!sim || sim.W !== W || sim.H !== H || sim.last < 0 || ms < sim.last - 40) {
+    sim = buildSim(W, H);
+  }
+  const m = sim;
+  const dt = Math.min(0.05, Math.max(0.001, (ms - m.last) / 1000));
+  step(m, W, H, ms, dt, ptr, now);
+  m.last = ms;
 
-  const grad = (ctx: CanvasRenderingContext2D) => {
-    const gr = ctx.createLinearGradient(0, 0, 0, H);
-    gr.addColorStop(0, WATER_TOP);
-    gr.addColorStop(0.3, '#a9d2ea');
-    gr.addColorStop(0.62, WATER_MID);
-    gr.addColorStop(0.86, WATER_DEEP);
-    gr.addColorStop(1, WATER_FLOOR);
-    return gr;
-  };
+  const cx = W / 2;
+  const cy = H / 2;
+  /** How much of the water's own light is on screen: none before it exists,
+   *  none as it goes. */
+  const dropVis = band(ms, W_LIQUID, W_LIQUID + 200) * (1 - band(ms, W_DRAIN - 380, W_DRAIN + 60));
+  const scale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
+  const R = BODY_R * scale;
 
-  if (g <= 0) {
-    // The plate, and the C still standing on it: without that underlay the
-    // single frame between the devour and the burst would be an empty plate.
-    if (under) under();
-    else { c.fillStyle = '#000000'; c.fillRect(0, 0, W, H); }
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.globalCompositeOperation = 'source-over';
-    c.globalAlpha = 1;
-
-    const r = reach * Math.pow(band(w, 0, 0.55), 0.75);
-    const fade = 1 - band(w, 0.74, 1);
-    const thin = mix(0.42, 1, band(w, 0, 0.4));
-
-    if (film && sctx && r > 2) {
-      /* --- the film, on its own surface --- */
-      sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      sctx.globalCompositeOperation = 'source-over';
-      sctx.clearRect(0, 0, W, H);
-      sctx.globalAlpha = thin;
-      sctx.fillStyle = grad(sctx);
-      sctx.beginPath();
-      wavy(sctx, x, y, r, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
-      sctx.fill();
-
-      // Perforations open as the film thins — you can see the plate through.
-      const ph = band(w, 0.4, 1);
-      if (ph > 0) {
-        sctx.globalCompositeOperation = 'destination-out';
-        sctx.globalAlpha = 1;
-        sctx.fillStyle = '#000000';
-        for (const h of HOLES) {
-          const hr = r * h.s * ph;
-          if (hr < 1.5) continue;
-          sctx.beginPath();
-          sctx.arc(x + Math.cos(h.a) * r * h.d, y + Math.sin(h.a) * r * h.d, hr, 0, TAU);
-          sctx.fill();
-        }
-        sctx.globalCompositeOperation = 'source-over';
-      }
-
-      // Foam collects on the tear, broken up rather than ruled round.
-      sctx.globalAlpha = 0.6 * fade * thin;
-      sctx.strokeStyle = '#ffffff';
-      sctx.lineCap = 'round';
-      sctx.lineWidth = Math.max(2, r * 0.03);
-      sctx.setLineDash([r * 0.075, r * 0.05]);
-      sctx.beginPath();
-      wavy(sctx, x, y, r * 0.985, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
-      sctx.stroke();
-      sctx.setLineDash([]);
-      // A paler crown riding just inside the tear.
-      sctx.globalAlpha = 0.24 * fade * thin;
-      sctx.fillStyle = WATER_TOP;
-      sctx.beginPath();
-      wavy(sctx, x, y, r * 0.84, phase * 1.3 + 1.1, 0.16, mix(0, 0.7, band(w, 0.1, 0.6)));
-      sctx.fill();
-
-      c.drawImage(film.cv, 0, 0, W, H);
-
-      // The plate bent through the film: a smeared, magnified copy of what is
-      // behind it, which is the single strongest cue that this is water.
-      if (refract) {
-        const k = 1 - band(w, 0.35, 0.75);
-        if (k > 0.02) {
-          c.save();
-          c.beginPath();
-          wavy(c, x, y, r, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
-          c.clip();
-          for (const m of [1.03, 1.07, 1.12]) {
-            c.globalAlpha = 0.16 * k;
-            c.save();
-            c.translate(x, y);
-            c.scale(m, m);
-            c.translate(-x, -y);
-            refract(c);
-            c.restore();
-          }
-          c.restore();
-          c.globalAlpha = 1;
-        }
-      }
-    } else if (r > 2) {
-      // No offscreen surface available: draw the film straight onto the plate.
-      c.globalAlpha = thin;
-      c.fillStyle = grad(c);
-      c.beginPath();
-      wavy(c, x, y, r, phase, 0.11, 1);
-      c.fill();
-      c.globalAlpha = 1;
+  // The plate. Black is the depth the water refracts. It does not go out on a
+  // frame — it lifts: the hero is handed over just underneath the water while
+  // the plate is still opaque, and then the black drains out of the shot at the
+  // speed of the sheet, which is what makes it a develop and not a cut.
+  if (ms < W_SURGE + 460) {
+    const lift = 1 - band(ms, W_SURGE - 200, W_SURGE + 460);
+    if (lift > 0.002) {
+      c.fillStyle = `rgba(0,0,0,${lift})`;
+      c.fillRect(0, 0, W, H);
     }
+  }
 
-    // Specular: the light raking across the face of the moving sheet.
-    if (r > 40) {
-      c.globalAlpha = 0.3 * fade * thin;
-      c.fillStyle = '#ffffff';
-      for (let i = 0; i < 4; i += 1) {
-        const a = -2.2 + i * 1.5 + Math.sin(now / 1500 + i) * 0.2;
-        const rr = r * (0.3 + i * 0.14);
-        c.save();
-        c.translate(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-        c.rotate(a + Math.PI / 2);
-        c.beginPath();
-        c.ellipse(0, 0, r * 0.16, Math.max(2, r * 0.02), 0, 0, TAU);
-        c.fill();
-        c.restore();
-      }
-      c.globalAlpha = 1;
+  // The shot. It is the water, the room, and — because it is played in
+  // reverse — the hero it lands on.
+  if (clip) {
+    const rise = inOut(band(ms, 0, V_RISE));
+    // While the tank is filling there is only the room: the mark has already
+    // left through the right wall, and nothing is waiting in the middle of the
+    // screen for the water to take.
+    if (rise < 1) {
+      c.fillStyle = '#000';
+      c.fillRect(0, 0, W, H);
     }
-
-    // Mist and spray: ahead of the tear where it reads against the plate.
-    c.fillStyle = '#ffffff';
-    for (const d of DROPS) {
-      const k = Math.max(0, band(w, d.lag * 0.3, 0.66));
-      if (k <= 0) continue;
-      const rr = r * d.sp * out(k);
-      c.globalAlpha = 0.75 * (1 - k * k) * fade;
-      c.beginPath();
-      c.ellipse(x + Math.cos(d.a) * rr, y + Math.sin(d.a) * rr,
-        d.sz * (1 + k * 1.7), d.sz * 0.6, d.a + d.spin, 0, TAU);
-      c.fill();
-    }
-    c.globalAlpha = 1;
+    // and the tank coming up over it until there is nothing but the shot
+    drawFootage(c, clip, W, H, now, ms);
     return;
   }
 
-  /* --- The recession: the film is the whole screen, and the homepage is the
-         hole opening in the middle of it. --- */
-  const hole = reach * inOut(g);
-  if (film && sctx) {
-    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    sctx.globalCompositeOperation = 'source-over';
-    sctx.clearRect(0, 0, W, H);
-    sctx.globalAlpha = mix(1, 0.9, g);
-    sctx.fillStyle = grad(sctx);
-    sctx.beginPath();
-    sctx.rect(0, 0, W, H);
-    if (hole > 2) wavy(sctx, x, y, hole, phase, 0.13, mix(1, 0.35, g));
-    sctx.fill('evenodd');
+  // No shot: the water has to be drawn, so the doors open onto a drawn sea.
+  const cover = 0;
 
-    if (hole > 2) {
-      // The torn edge of the retreating film.
-      sctx.globalAlpha = 0.55 * (1 - g * 0.55);
-      sctx.strokeStyle = '#ffffff';
-      sctx.lineCap = 'round';
-      sctx.lineWidth = Math.max(2, hole * 0.022);
-      sctx.setLineDash([hole * 0.07, hole * 0.05]);
-      sctx.beginPath();
-      wavy(sctx, x, y, hole, phase, 0.13, mix(1, 0.35, g));
-      sctx.stroke();
-      sctx.setLineDash([]);
-      sctx.globalAlpha = 0.14 * (1 - g);
-      sctx.fillStyle = WATER_TOP;
-      sctx.beginPath();
-      wavy(sctx, x, y, hole * 1.09, phase * 1.4 + 2, 0.15, mix(1, 0.3, g));
-      sctx.fill();
+  /* ── the vault: the C turns its mouth up, splits on its own seam, and the
+     two halves pull the door apart ─────────────────────────────────────── */
+  if (ms < W_LIQUID + 260) {
+    // Frame zero is the frame the devour ended on, pixel for pixel: the glyph
+    // itself, drawn by the same routine the mark has always been drawn with.
+    const exact = 1 - band(ms, 30, 190);
+    if (exact > 0) {
+      drawC(c, shapes, cx, cy, scale, Math.PI, css(CHOP_LIME), MOUTH_LOGO, exact);
     }
-    c.drawImage(film.cv, 0, 0, W, H);
-  } else {
-    c.globalAlpha = mix(1, 0.9, g);
-    c.fillStyle = grad(c);
-    c.beginPath();
-    c.rect(0, 0, W, H);
-    if (hole > 2) wavy(c, x, y, hole, phase, 0.13, mix(1, 0.35, g));
-    c.fill('evenodd');
-  }
-  c.globalAlpha = 1;
 
-  // What the water leaves behind on the glass: droplets that appear as the
-  // tear passes them, hang for a beat, then run and fade into the rain that
-  // is already there. This is the seam between the splash and the pane.
-  const cleared = inOut(g) * reach;
-  for (const d of CLING) {
-    const px = x + Math.cos(d.a) * d.d * reach;
-    const py = y + Math.sin(d.a) * d.d * reach;
-    if (px < -30 || px > W + 30 || py < -30 || py > H + 30) continue;
-    const past = cleared - d.d * reach;
-    if (past <= 0) continue;
-    const age = band(past, 0, 420);
-    if (age >= 1) continue;
-    const alpha = (1 - age) * 0.85;
-    const sz = d.sz * (1 - age * 0.35);
-    const run = out(band(past, 40, 420)) * d.drop;
-    c.globalAlpha = alpha;
-    const gr = c.createRadialGradient(px - sz * 0.3, py - run - sz * 0.3, 0, px, py + run, sz);
-    gr.addColorStop(0, 'rgba(255,255,255,0.95)');
-    gr.addColorStop(0.45, 'rgba(214,238,250,0.55)');
-    gr.addColorStop(1, 'rgba(120,175,210,0.12)');
-    c.fillStyle = gr;
-    c.beginPath();
-    c.ellipse(px, py + run, sz * 0.78, sz, 0, 0, TAU);
-    c.fill();
-    // The tail it leaves running down.
-    if (run > 2) {
-      c.globalAlpha = alpha * 0.5;
-      c.strokeStyle = 'rgba(226,244,253,0.8)';
-      c.lineWidth = Math.max(1, sz * 0.34);
-      c.lineCap = 'round';
-      c.beginPath();
-      c.moveTo(px, py);
-      c.lineTo(px, py + run);
-      c.stroke();
+    // It stands on its mouth — the C turns until the cut faces the ceiling —
+    // and then it comes apart along that cut, because the C already is two
+    // halves: the mark has been a disc with a mouth in it since the day it was
+    // drawn, and the mouth is the seam.
+    const turn = inOut(band(ms, 40, 400));
+    const split = inOut(band(ms, 300, W_LIQUID + 120));
+    if (turn > 0) {
+      const rot = Math.PI + turn * (Math.PI / 2);
+      const apart = split * R * 1.02;
+      const swing = split * 0.66;
+      // and it lets go of them: the shot widens and the handles go into it
+      const hang = (1 - band(ms, W_LIQUID - 40, W_LIQUID + 240)) * (1 - cover) ** 1.4;
+      for (let i = 0; i < 2 && hang > 0.02; i += 1) {
+        const dir = i === 0 ? 1 : -1;
+        // The two halves are the handles: they leave the centre together and
+        // swing out, and the dark they were covering comes up between them.
+        c.save();
+        c.translate(cx + dir * apart, cy + dir * apart * 0.16);
+        c.rotate(rot + dir * swing);
+        c.globalAlpha = hang;
+        c.scale(scale, scale);
+        const g = c.createLinearGradient(-101, -101, 101, 101);
+        g.addColorStop(0, i === 0 ? '#e9f7b6' : css(CHOP_LIME));
+        g.addColorStop(0.5, css(CHOP_LIME));
+        g.addColorStop(1, i === 0 ? '#8fb015' : '#6c8a10');
+        c.fillStyle = g;
+        c.fill(shapes.parts[0][i]);
+        // the machined edge the split leaves behind
+        c.lineWidth = 2.4 / scale;
+        c.strokeStyle = 'rgba(255,255,255,0.5)';
+        c.stroke(shapes.parts[0][i]);
+        // As the shot comes through, the halves are between the camera and the
+        // light: the lime goes to the shadow of a door, and then to nothing.
+        const shadow = Math.min(1, cover * 2.6);
+        if (shadow > 0.004) {
+          c.globalAlpha = hang * shadow;
+          c.fillStyle = '#000';
+          c.fill(shapes.parts[0][i]);
+        }
+        c.restore();
+      }
     }
-  }
 
-  // The last of the spray, falling back.
-  c.globalAlpha = 1;
-  c.fillStyle = '#ffffff';
-  const spray = band(g, 0, 0.4);
-  if (spray < 1) {
-    for (const d of DROPS) {
-      const k = band(g, 0, 0.45);
-      c.globalAlpha = 0.45 * (1 - k) * (1 - d.lag);
+    // What the halves were holding shut. It opens as they part, and the water
+    // in it is already coming out.
+    const gap = cover > 0 ? 0 : inOut(band(ms, 340, 980));
+    if (gap > 0) {
+      const h = R * (0.5 + gap * 1.5);
+      const w = R * (0.16 + gap * 0.5);
+      const hole = c.createLinearGradient(0, cy - h, 0, cy + h);
+      hole.addColorStop(0, 'rgba(0,0,0,0)');
+      hole.addColorStop(0.35, `rgba(0,0,0,${0.92 * gap})`);
+      hole.addColorStop(1, 'rgba(0,0,0,0.98)');
+      c.fillStyle = hole;
       c.beginPath();
-      c.ellipse(x + Math.cos(d.a) * reach * d.sp, y + Math.sin(d.a) * reach * d.sp,
-        d.sz * (1 + k * 2), d.sz * 0.6, d.a + d.spin, 0, TAU);
+      c.ellipse(cx, cy + h * 0.2, w, h, 0, 0, TAU);
       c.fill();
     }
+
+    // The first of it escaping: a column of water coming through the gap, and
+    // the drops it throws off as it finds the air.
+    const spill = cover > 0 ? 0 : inOut(band(ms, 480, W_LIQUID + 260));
+    if (spill > 0) {
+      const top = cy - R * 0.2;
+      const bottom = mix(cy + R * 0.1, H + 40, spill);
+      const w0 = R * 0.1 * spill;
+      const w1 = R * 0.22 * spill;
+      const fall = c.createLinearGradient(0, top, 0, bottom);
+      fall.addColorStop(0, `rgba(255,255,255,${0.5 * spill})`);
+      fall.addColorStop(0.4, `rgba(240,239,233,${0.34 * spill})`);
+      fall.addColorStop(1, `rgba(200,200,193,${0.1 * spill})`);
+      c.fillStyle = fall;
+      c.beginPath();
+      c.moveTo(cx - w0, top);
+      c.bezierCurveTo(cx - w1, top + (bottom - top) * 0.4, cx - w1 * 1.4, bottom - 40, cx - w1, bottom);
+      c.lineTo(cx + w1, bottom);
+      c.bezierCurveTo(cx + w1 * 1.4, bottom - 40, cx + w1, top + (bottom - top) * 0.4, cx + w0, top);
+      c.closePath();
+      c.fill();
+      for (let i = 0; i < 14; i += 1) {
+        const t = i / 14;
+        const y = mix(top, bottom, t) + Math.sin(now / 200 + i) * 6;
+        const x = cx + Math.sin(now / 260 + i * 1.7) * w1 * 1.6;
+        bead(c, x, y, 1.8 + (i % 3), 0.5 * spill);
+      }
+    }
   }
-  c.globalAlpha = 1;
+
+  // A shot needs no sea drawn over it. When there is footage, the sea below is
+  // dead code kept alive for exactly one purpose: the frame where the clip has
+  // not arrived yet. That is the only water that still has to be invented.
+  if (clip) return;
+
+  /* ── the sea ────────────────────────────────────────────────────────── */
+  let wet0 = H;
+  let lowest = H + 100;
+  for (let i = 0; i < COLS; i += 1) {
+    if (m.h[i] < wet0) wet0 = m.h[i];
+    if (m.h[i] > lowest) lowest = m.h[i];
+  }
+  const seaVisible = wet0 < H - 2;
+
+  if (seaVisible) {
+    // Surface, then down to the bottom of the frame: one closed path.
+    const surf = new Float32Array((COLS + 2) * 2);
+    surf[0] = -12;
+    surf[1] = m.h[0];
+    for (let i = 0; i < COLS; i += 1) {
+      surf[(i + 1) * 2] = ((i + 0.5) / COLS) * W;
+      surf[(i + 1) * 2 + 1] = m.h[i];
+    }
+    surf[(COLS + 1) * 2] = W + 12;
+    surf[(COLS + 1) * 2 + 1] = m.h[COLS - 1];
+
+    c.save();
+    c.beginPath();
+    spline(c, surf, COLS + 2, false);
+    c.lineTo(W + 12, H + 40);
+    c.lineTo(-12, H + 40);
+    c.closePath();
+    c.clip();
+
+    const top = Math.min(wet0, H);
+    // How much of the sheet is visible at all. On the black plate the water is
+    // the only thing in the frame, so it has to carry its own light; over the
+    // photograph it is an edge, a distortion and a net of caustics — not mist.
+    const under = band(ms, W_SURGE - 150, W_SURGE + 560);
+    const sheet = mix(0.42, 0.3, under);
+    // Deep water is dark water. On the plate the sheet has to stay lit or the
+    // frame goes black; over the photograph it takes the light away instead.
+    const floor = Math.round(mix(150, 14, under));
+    const g = c.createLinearGradient(0, -H * 0.12, 0, H * 1.08);
+    g.addColorStop(0, `rgba(255,255,255,${0.95 * sheet})`);
+    g.addColorStop(0.34, `rgba(238,237,232,${0.72 * sheet})`);
+    g.addColorStop(0.78, `rgba(${floor},${floor},${floor - 5},${(mix(0.52, 0.44, under)) * sheet})`);
+    g.addColorStop(1, `rgba(${Math.round(floor * 0.8)},${Math.round(floor * 0.8)},${Math.round(floor * 0.75)},${0.7 * sheet})`);
+    c.fillStyle = g;
+    c.fillRect(-12, -40, W + 24, H + 130);
+
+    speckle(c, W, H, now, 0.13 * (0.4 + sheet));
+
+    // Glints lying on the surface: hard ends, no fade. Water mirrors the sky in
+    // shapes, and a shape stops somewhere.
+    for (let i = 0; i < 14; i += 1) {
+      const t = ((now / (2400 + i * 620) + i * 0.371) % 1);
+      const gx = t * (W + 360) - 180;
+      const col = Math.min(COLS - 1, Math.max(0, Math.floor((gx / W) * COLS)));
+      const gy = m.h[col] + 3 + (i % 3) * 3;
+      if (gy < top || gy > H) continue;
+      const len = 54 + (i % 5) * 46;
+      c.strokeStyle = `rgba(255,255,255,${0.5 * (1 - under * 0.3)})`;
+      c.lineWidth = 1.4 + (i % 2) * 0.6;
+      c.beginPath();
+      c.moveTo(gx - len / 2, gy);
+      c.lineTo(gx + len / 2, gy);
+      c.stroke();
+    }
+
+    // A litre of water in the frame catches the light in swells, not in one
+    // even ramp: broad bands of it, drifting.
+    for (let i = 0; i < 4; i += 1) {
+      const bw = (H - top) * 0.26;
+      const by = top + ((i * 0.31 + now / 5200) % 1) * (H - top + bw) - bw;
+      const g2 = c.createLinearGradient(0, by, 0, by + bw);
+      g2.addColorStop(0, 'rgba(255,255,255,0)');
+      g2.addColorStop(0.5, `rgba(255,255,255,${0.07 * (1 - under * 0.4)})`);
+      g2.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g2;
+      c.fillRect(-12, by, W + 24, bw);
+    }
+
+    // The band of dark right under the surface. Water bends the light coming
+    // at it and throws it down — that shadow under a waterline is the one thing
+    // fog never has, and it is what makes the surface read as a surface.
+    const deep = Math.min(H - top, Math.max(24, H * 0.17));
+    if (deep > 4) {
+      const cut = c.createLinearGradient(0, top, 0, top + deep);
+      cut.addColorStop(0, `rgba(6,6,6,${0.26 * (1 - under * 0.35)})`);
+      cut.addColorStop(0.45, `rgba(6,6,6,${0.12 * (1 - under * 0.35)})`);
+      cut.addColorStop(1, 'rgba(6,6,6,0)');
+      c.fillStyle = cut;
+      c.fillRect(-12, top, W + 24, deep);
+    }
+
+    // Water on glass runs. Of everything here this is the cue that reads as
+    // water at a glance: the rest is light, this is the bit that moves.
+    for (let i = 0; i < DRIPS; i += 1) {
+      const o = i * 4;
+      const x = m.d[o];
+      const y = m.d[o + 1];
+      const sp = m.d[o + 2];
+      const w = m.d[o + 3];
+      if (x <= 0 || y < top - 30 || y > H + 30) continue;
+      const len = 26 + sp * 0.6;
+      const tail = y - len;
+      const trail = c.createLinearGradient(0, tail, 0, y);
+      trail.addColorStop(0, 'rgba(255,255,255,0)');
+      trail.addColorStop(0.6, `rgba(255,255,255,${0.08 * dropVis})`);
+      trail.addColorStop(1, `rgba(255,255,255,${0.3 * dropVis})`);
+      c.strokeStyle = trail;
+      c.lineWidth = w;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(x + Math.sin(y / 190) * 2.5, tail);
+      c.lineTo(x, y);
+      c.stroke();
+      c.strokeStyle = `rgba(18,18,16,${0.12 * dropVis})`;
+      c.lineWidth = w * 0.9;
+      c.beginPath();
+      c.moveTo(x + w * 1.2, tail);
+      c.lineTo(x + w * 1.2, y);
+      c.stroke();
+      c.lineCap = 'butt';
+      bead(c, x, y, 1.5 + w * 1.6, 0.85 * dropVis);
+    }
+
+    // The bath: a dark throat at the bottom centre, and the light going round
+    // it, which is what makes the drain a whirlpool and not a hole.
+    if (ms > W_SURGE) {
+      const k3 = band(ms, W_SURGE, W_DRAIN);
+      const throat = c.createRadialGradient(cx, H, W * 0.01, cx, H, W * (0.08 + 0.26 * k3));
+      throat.addColorStop(0, `rgba(0,0,0,${0.62 * (1 - k3 * 0.4)})`);
+      throat.addColorStop(0.5, `rgba(18,18,17,${0.34 * (1 - k3 * 0.4)})`);
+      throat.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = throat;
+      c.fillRect(0, top - 40, W, H - top + 90);
+
+      // The spin: log-spiral streaks winding into the throat, squashed to the
+      // perspective of a floor draining away from the camera.
+      c.lineCap = 'round';
+      for (let i = 0; i < 16; i += 1) {
+        const a0 = now / 540 + i * 2.37;
+        const r0 = W * (0.1 + 0.026 * i) * (1 - k3 * 0.6);
+        c.strokeStyle = `rgba(255,255,255,${(0.34 - i * 0.016) * (1 - k3 * 0.45)})`;
+        c.lineWidth = 1.4 + (i % 3) * 0.9;
+        c.beginPath();
+        for (let k = 0; k <= 12; k += 1) {
+          const f = k / 12;
+          const ang = a0 + f * 1.9;
+          const rad = r0 * (1 - 0.78 * f);
+          const px = cx + Math.cos(ang) * rad;
+          const py = H - 26 + Math.sin(ang) * rad * 0.3 + f * 20;
+          if (k === 0) c.moveTo(px, py);
+          else c.lineTo(px, py);
+        }
+        c.stroke();
+      }
+      c.lineCap = 'butt';
+    }
+
+    // Caustics: the bright net that lives under the surface.
+    for (let i = 0; i < 11; i += 1) {
+      const y0 = top + (H - top) * ((i + 0.7) / 12);
+      c.strokeStyle = `rgba(255,255,255,${0.3 + 0.12 * Math.sin(now / 480 + i)})`;
+      c.lineWidth = 2 - (i % 3) * 0.5;
+      c.beginPath();
+      for (let px = -12; px <= W + 12; px += W / 26) {
+        const py = y0
+          + Math.sin(px / (W / 3.1) + now / 560 + i * 1.7) * H * 0.05
+          + Math.sin(px / (W / 7.3) - now / 380 + i) * H * 0.026;
+        if (px === -12) c.moveTo(px, py);
+        else c.lineTo(px, py);
+      }
+      c.stroke();
+    }
+    // The sheen just under the waterline: water does not have a flat top.
+    const sheenH = Math.min(150, H - top);
+    if (sheenH > 4) {
+      const sheen = c.createLinearGradient(0, top, 0, top + sheenH);
+      sheen.addColorStop(0, `rgba(255,255,255,${0.3 * sheet})`);
+      sheen.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = sheen;
+      c.fillRect(-12, top, W + 24, sheenH);
+    }
+
+    // The waterline itself: a lit meniscus with foam on its crests.
+    c.beginPath();
+    spline(c, surf, COLS + 2, false);
+    c.lineJoin = 'round';
+    c.strokeStyle = `rgba(255,255,255,${0.2 * (1 - under * 0.4)})`;
+    c.lineWidth = 9;
+    c.stroke();
+    c.strokeStyle = `rgba(255,255,255,${0.7 * (1 - under * 0.15)})`;
+    c.lineWidth = 1.8;
+    c.stroke();
+    c.save();
+    c.translate(0, 3);
+    c.strokeStyle = 'rgba(20,20,19,0.2)';
+    c.lineWidth = 1;
+    c.stroke();
+    c.restore();
+
+    for (let i = 1; i < COLS - 1; i += 1) {
+      const crest = m.h[i] < m.h[i - 1] && m.h[i] < m.h[i + 1];
+      if (!crest) continue;
+      const x = ((i + 0.5) / COLS) * W;
+      bead(c, x, m.h[i] - 1, 2.2 + Math.min(5, m.hv[i] * 0.02), 0.6 * dropVis);
+    }
+    c.restore();
+  }
+
+  // The hero comes up under the sheet, not in place of it: for a beat the
+  // water is at its densest, and then it lets the picture up through itself.
+  // Without that the plate going out reads as a cut, however good the water is.
+  const murk = band(ms, W_SURGE - 220, W_SURGE + 80) * (1 - band(ms, W_SURGE + 80, W_SURGE + 620));
+  if (murk > 0) {
+    c.fillStyle = `rgba(12,12,11,${0.3 * murk})`;
+    c.fillRect(0, 0, W, H);
+  }
+
+  /* ── droplets, and the spray the cursor throws ──────────────────────── */
+  const dropAlpha = 0.9 * band(ms, W_LIQUID, W_LIQUID + 120) * (1 - band(ms, W_DRAIN - 420, W_DRAIN));
+  for (let i = 0; i < BLOBS; i += 1) {
+    const o = i * 5;
+    const x = m.b[o];
+    const y = m.b[o + 1];
+    if (x < -40 || x > W + 40 || y < -40 || y > H + 40) continue;
+    bead(c, x, y, m.b[o + 4], dropAlpha);
+  }
+  for (let i = 0; i < SPARKS; i += 1) {
+    const o = i * 5;
+    if (m.s[o + 4] <= 0) continue;
+    bead(c, m.s[o], m.s[o + 1], 1.6 + m.s[o + 4] * 2.6, Math.min(1, m.s[o + 4]));
+  }
+
+  /* ── the cursor in the water ────────────────────────────────────────── */
+  if (ms > 300 && now - ptr.seen < 160) {
+    const ring = c.createRadialGradient(ptr.x, ptr.y, 2, ptr.x, ptr.y, 46);
+    ring.addColorStop(0, 'rgba(255,255,255,0.34)');
+    ring.addColorStop(0.6, 'rgba(240,238,231,0.12)');
+    ring.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = ring;
+    c.beginPath();
+    c.arc(ptr.x, ptr.y, 46, 0, TAU);
+    c.fill();
+  }
 };
 
 /* ── The devour ────────────────────────────────────────────────────────── */
 
+/** The half-angle of the mouth the logo already has. */
+const MOUTH_LOGO = 45;
+/** How much further the jaw opens when it is working. */
+const JAW = 34;
 /**
- * The C, drawn from its own parts with the mouth hinged open by a wedge cut
- * out of it. `mouth` is the half-angle of what is missing: 45 is the logo's
- * own cut, and anything above that is the jaw working.
+ * The radius the mouth is cut to, in letter units. The C's own parts reach
+ * 101; anything past that cuts clean through the mark and nothing else — the
+ * cut is a CLIP, so it can never paint anything, least of all black.
+ */
+const CUT_R = 168;
+
+/**
+ * The C, drawn from its own parts with the mouth cut clean out of it.
+ *
+ * `mouth` is the half-angle of what is MISSING: 45 is the logo's own cut, and
+ * anything above that is the jaw working. The cut is a real hole — the plate,
+ * or the water, shows through it — and never black paint laid over the mark.
+ *
+ * Painting the wedge black is what left a black shard hanging in the C's
+ * mouth: the wedge was wider than the letter, so it spilled past the artwork
+ * and stamped a dark pie-slice across the plate (and across the glow behind
+ * it) every time the jaw opened. Clipping to "everything except the wedge" is
+ * one even-odd path, needs no offscreen surface, and can only ever remove ink
+ * from the letter itself.
  */
 const drawC = (
   c: CanvasRenderingContext2D, shapes: Shapes,
   x: number, y: number, scale: number, rot: number,
-  fill: string, mouth: number, squash: number, alpha: number, mirror = 1,
+  fill: string, mouth: number, alpha: number,
 ) => {
   if (alpha <= 0.004) return;
   c.save();
   c.translate(x, y);
   c.rotate(rot);
-  c.scale(scale * mirror, scale * squash);
+  c.scale(scale, scale);
   c.globalAlpha = alpha;
-  c.fillStyle = fill;
-  shapes.parts[0].forEach((p) => c.fill(p));
-  c.fillStyle = '#000000';
+
   c.beginPath();
+  c.rect(-CUT_R, -CUT_R, CUT_R * 2, CUT_R * 2);
   c.moveTo(0, 0);
-  c.arc(0, 0, 134, -mouth * RAD, mouth * RAD);
+  c.arc(0, 0, CUT_R, -mouth * RAD, mouth * RAD);
   c.closePath();
-  c.fill();
+  c.clip('evenodd');
+
+  c.fillStyle = fill;
+  // Two halves, sealed into one body: the C is a disc with a mouth, not a disc
+  // with a slot through the middle of it.
+  shapes.parts[0].forEach((p) => {
+    c.fill(p);
+    c.lineWidth = SEAM_SEAL;
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.strokeStyle = fill;
+    c.stroke(p);
+  });
   c.restore();
 };
 
-/** The C as it stands at the end of the devour — what the film refracts. */
-const drawFinalC = (c: CanvasRenderingContext2D, shapes: Shapes, W: number, H: number) => {
-  const end = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
-  drawC(c, shapes, W / 2, H / 2, end, 0, css(CHOP_LIME), 45, 1, 1);
-};
-
-/** Ease along a piecewise path, holding at each anchor to chew. */
-const along = (u: number, path: ReadonlyArray<readonly [number, number]>) => {
-  if (u <= path[0][0]) return path[0][1];
-  for (let i = 1; i < path.length; i += 1) {
-    if (u <= path[i][0]) {
-      const [a, xa] = path[i - 1];
-      const [b, xb] = path[i];
-      return mix(xa, xb, inOut((u - a) / (b - a)));
-    }
-  }
-  return path[path.length - 1][1];
+/**
+ * Where the C is, and where the other three letters fall, at any point of the
+ * devour.
+ *
+ * The run is ONE straight corridor across the word, walked at a constant pace
+ * — the way a Pac-Man walks a corridor. It does not crawl from letter to
+ * letter, it does not bank, it never changes size on the move, and it does not
+ * turn round: it eats the word on its way past and carries straight on out
+ * through the right wall of the page.
+ *
+ * The letters go down where the mouth actually arrives (`eats` is derived
+ * from the same geometry that moves the C), so the bite and the letter can
+ * never drift apart — which is what left letters vanishing before they were
+ * touched.
+ */
+const runOf = (L: Layout, W: number) => {
+  const base = L.logo;
+  const C_R = 101 * base;
+  const at = (i: number) => L.cx + CHOP[i].x * base;
+  const startX = at(0);
+  // The wall it turns at: past the P by enough for the whole mark to clear it
+  // (a narrow phone leaves barely a mark's width between the P and the edge,
+  // and the turn used to land on the last bite), and never so far that the
+  // body is more than a nose off the screen.
+  const turnX = Math.min(Math.max(W - C_R * 1.25, at(3) + C_R * 1.35), W - C_R * 0.5);
+  const span = Math.max(1, turnX - startX);
+  return {
+    startX,
+    turnX,
+    /** 0..1 of the devour at which each of the other three letters goes down. */
+    eats: [1, 2, 3].map((i) => (RUN_END * (at(i) - startX)) / span),
+  };
 };
 
 /**
  * One frame of the C eating the word.
  *
- * `u` runs 0 → 1 across `T.devour`. The other three letters shrink back the
- * moment it opens its mouth; it runs the length of the word taking them one
- * at a time — mouth hinging open on the approach, snapping shut on the bite —
- * carries on past the end, then changes direction, arcs into the dead centre
- * and swells there, charging from bone to lime with every letter it has had.
+ * `u` runs 0 → 1 across `T.devour`. The C runs the corridor at the same size
+ * from end to end, jaw working, taking H, O and P as the mouth reaches them;
+ * at the wall it flips on the spot and comes back to the dead centre of the
+ * screen, still at the same size. Only once it is parked — eating over — does
+ * it swell, charging from bone to lime with every letter it has had, and the
+ * water inside it bursts.
  */
 const drawDevour = (
   c: CanvasRenderingContext2D, shapes: Shapes, L: Layout,
@@ -787,48 +1532,45 @@ const drawDevour = (
   c.fillRect(0, 0, W, H);
 
   const base = L.logo;
-  const homeX = W / 2;
   const homeY = H / 2;
-  const C_R = 101 * base;
-  const at = (i: number) => L.cx + CHOP[i].x * base;
+  const run = runOf(L, W);
 
-  // Left, then along the word, then past the end, then back to the centre.
-  const path: Array<readonly [number, number]> = [
-    [0, at(0)],
-    [EAT[0], at(1)],
-    [EAT[1], at(2)],
-    [EAT[2], at(3)],
-    [RUN_END, at(3) + C_R * 1.25],
-    [1, homeX],
-  ];
-  const x = along(u, path);
-  const arc = Math.sin(Math.PI * band(u, RUN_END, 1));
-  const y = homeY - arc * Math.min(H * 0.15, 130);
+  // One corridor, walked out and OFF THE PAGE. The mark does not turn back
+  // towards the middle of the screen: it eats the word on its way past and
+  // keeps going, so the last thing the room sees of it is its back leaving
+  // through the right wall. Straight line, one pace, one size.
+  const exitX = W + 101 * base * 2;
+  const x = u <= RUN_END
+    ? mix(run.startX, run.turnX, u / RUN_END)
+    : mix(run.turnX, exitX, inOut(band(u, RUN_END, 1)));
+  const y = homeY;
+  // It never turns: the mouth stays on the leading edge all the way out.
+  const dir = 0;
 
-  const grow = inOut(band(u, RUN_END, 1));
-  const endScale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
-  const scale = mix(base, endScale, grow);
+  // One size, from the first frame to the frame it leaves on.
+  const scale = base;
 
-  // Bank into the turn, then settle dead upright for the centre.
-  const rot = -0.17 * arc + 0.014 * Math.sin(now / 165) * band(u, 0.02, 0.16);
-
-  // The jaw: open on the approach, shut on the bite, and open again as it
-  // swells at the centre — then home to the logo's own forty-five.
-  let jaw = 0;
-  for (const e of EAT) {
-    const open = inOut(band(u, e - 0.17, e - 0.03));
-    const shut = inOut(band(u, e - 0.03, e + 0.05));
-    jaw = Math.max(jaw, 36 * open * (1 - 0.8 * shut));
+  // The jaw works all the way along the corridor, is flung open as the mouth
+  // arrives at a letter, and SNAPS SHUT on it — the chomp is the bite. Then it
+  // closes to the logo's own cut as the mark settles, so the frame the water
+  // bursts from is the logo itself.
+  let jaw = JAW * (0.5 + 0.5 * Math.cos(now / 90));
+  for (const e of run.eats) {
+    const open = inOut(band(u, e - 0.17, e - 0.07));
+    const shut = inOut(band(u, e - 0.028, e + 0.014));
+    jaw = Math.max(jaw, JAW * open * (1 - shut));
   }
-  jaw = Math.max(jaw, 32 * inOut(band(u, RUN_END, 0.88)) * (1 - inOut(band(u, 0.94, 1))));
-  const mouth = 45 + jaw;
-
-  let bite = 0;
-  for (const e of EAT) bite = Math.max(bite, Math.sin(Math.PI * band(u, e - 0.045, e + 0.045)));
-  const squash = 1 - 0.14 * bite + 0.03 * Math.sin(now / 150) * band(u, 0.03, 0.14);
+  for (const e of run.eats) {
+    // Never open at the instant of the bite, whatever the free-running jaw
+    // was doing: the letter has to go between the jaws, not through them.
+    jaw = Math.min(jaw, JAW * (1 - Math.min(1, Math.abs(u - e) / 0.014)));
+  }
+  // Home at rest on the first frame (so it leaves the assembled wordmark
+  // looking exactly as it stood), home again at the end.
+  const mouth = MOUTH_LOGO + jaw * inOut(band(u, 0, 0.045)) * (1 - inOut(band(u, 0.94, 1)));
 
   // Charged by what it has swallowed, completed by the swell at the centre.
-  const eaten = EAT.filter((e) => u >= e).length;
+  const eaten = run.eats.filter((e) => u >= e).length;
   const tint = Math.min(1, 0.18 * eaten + 0.46 * inOut(band(u, 0.66, 0.96)));
   const body = rgb(CHOP_BONE, CHOP_LIME, tint);
 
@@ -843,43 +1585,48 @@ const drawDevour = (
     c.restore();
   }
 
-  // The three letters, shrinking back the moment the mouth opens, then gone
-  // one by one as the C's own body passes over them.
-  const shrink = mix(1, 0.64, inOut(band(u, 0.01, 0.11)));
+  // The three letters stand their ground at FULL size until the mouth is on
+  // them — no shrinking back the moment the C opens, no bracing wobble as it
+  // comes — and are then drawn into the jaw in the tenth of a second it snaps
+  // shut. The C's body is already over them by then, so all the eye sees is
+  // the mouth take the letter and close on it.
   CHOP.forEach((_, i) => {
     if (i === 0) return;
-    const e = i === 1 ? EAT[0] : i === 2 ? EAT[1] : EAT[2];
-    const gone = inOut(band(u, e - 0.05, e));
-    const s = shrink * (1 - gone);
-    if (s <= 0.02) return;
-    const brace = 1 + 0.05 * Math.sin(now / 90 + i * 2) * band(u, e - 0.3, e - 0.06);
+    const e = run.eats[i - 1];
+    // Drawn down to half size as the mouth opens onto it — a letter smaller
+    // than the mouth, so the jaw can actually close around it — and then gone
+    // in the tenth of a second the jaw snaps shut.
+    const drawn = 1 - 0.5 * inOut(band(u, e - 0.17, e - 0.02));
+    const swallow = inOut(band(u, e - 0.03, e + 0.006));
+    if (swallow >= 1) return;
+    const keep = drawn * (1 - swallow);
     c.save();
     c.translate(L.cx + CHOP[i].x * base, homeY + CHOP[i].y * base);
-    c.scale(s * brace, s * brace);
+    c.scale(keep, keep);
+    c.globalAlpha = 1 - swallow;
     // The O has already turned lime; the rest are still bone.
     c.fillStyle = css(i === O ? rgb(CHOP_BONE, CHOP_LIME, 1) : CHOP_BONE);
-    shapes.parts[i].forEach((p) => c.fill(p));
+    shapes.parts[i].forEach((p) => {
+      c.fill(p);
+      // Sealed, like the wordmark they were standing in: four solid letters,
+      // never four letters with slots cut through them.
+      c.lineWidth = SEAM_SEAL;
+      c.lineJoin = 'round';
+      c.lineCap = 'round';
+      c.strokeStyle = c.fillStyle;
+      c.stroke(p);
+    });
     c.restore();
   });
 
-  // Light spilling off it once it is at size — behind, not over, the mark.
-  if (grow > 0.5) {
-    const breath = ((grow - 0.5) / 0.5) * (1 - band(u, 0.95, 1));
-    const gr = c.createRadialGradient(x, y, scale * 30, x, y, scale * 210);
-    gr.addColorStop(0, `rgba(193,230,33,${0.28 * breath})`);
-    gr.addColorStop(1, 'rgba(193,230,33,0)');
-    c.globalAlpha = 1;
-    c.fillStyle = gr;
-    c.fillRect(0, 0, W, H);
-  }
-
-  const aura = 1 + 0.05 * (1 - grow * 0.45) + 0.012 * Math.sin(now / 140);
-  drawC(c, shapes, x, y, scale * aura, rot * 0.96, css(body), mouth + 5, squash, 0.16);
-  drawC(c, shapes, x, y, scale, rot, css(body), mouth, squash, 1);
+  const aura = 1 + 0.012 * Math.sin(now / 140);
+  drawC(c, shapes, x, y, scale * aura, dir, css(body), mouth + 5, 0.16);
+  drawC(c, shapes, x, y, scale, dir, css(body), mouth, 1);
   c.globalAlpha = 1;
 };
 
 /* ── The vault ─────────────────────────────────────────────────────────── */
+
 
 /** One vault frame. `t` is the time since the last letter landed (0 until then). */
 const drawVault = (
@@ -923,6 +1670,11 @@ const drawVault = (
 
     // The dials recede into the word as it assembles.
     const face = chrome * (1 - Math.min(1, span(t, T.join) * 2.5));
+
+    // The dial is a circle of light standing in the dark, not a drum: the
+    // reference is soft, luminous and empty — a lit core, a halo, two
+    // hairlines, and as much black around it as the layout can afford. No
+    // metal, no screws, no machined edges. The depth is the glow.
     if (face > 0.01) drawDialFace(c, d, face, active, locked, now);
 
     // How far the due dial still has to go, read round the plate.
@@ -988,19 +1740,27 @@ const drawVault = (
     c.globalAlpha = enter * mix(1, mix(0.28, 1, d.lit), Math.min(1, span(t, T.join) * 2.5));
     const body = i === O ? CHOP_BONE.map((b, k) => mix(b, CHOP_LIME[k], lime)) : CHOP_BONE;
     c.fillStyle = css(body);
+    // The mark is ONE piece. The blades used to take this outline away and
+    // leave the cuts showing; the cuts are not part of the wordmark, so the
+    // seal stays on and the letters read solid from the first frame to the
+    // last.
+    const seal = 1;
     shapes.parts[i].forEach((path, k) => {
       c.save();
       if (i === P && k === 1) c.translate(BOLT * (1 - inOut(span(t, T.bolt))), 0);
       c.fill(path);
+      // While the word is whole, each piece is outlined in its own colour: the
+      // outline spans the cut, so the letter reads as one solid shape. The
+      // blades take the outline away and the cut is there.
+      if (seal > 0.01) {
+        c.lineWidth = seal * SEAM_SEAL;
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.strokeStyle = c.fillStyle;
+        c.stroke(path);
+      }
       c.restore();
     });
-    // The cut across the O. It heals as the O turns lime.
-    if (i === O && lime < 1) {
-      const h = CHOP_SEAM.h * (1 - lime);
-      c.globalAlpha = 1;
-      c.fillStyle = '#000000';
-      c.fillRect(-100, -h / 2, 200, h);
-    }
     c.restore();
     c.restore();
   });
@@ -1014,13 +1774,21 @@ const drawVault = (
   c.globalAlpha = 1;
 };
 
-/** The hero's photograph and its rain pane: both in, or both given up on. */
+/**
+ * The hero's photograph and its rain pane: both in, or both given up on. The
+ * water opens onto that photograph, and opening onto one that has not decoded
+ * leaves a black hole where a face should be.
+ */
 const heroReady = () =>
   Array.from(document.querySelectorAll<HTMLImageElement>('#hero img')).every((img) => img.complete);
 
 const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ onReveal, onDone }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** The hero's own footage, drawn into the water's place. */
+  const videoRef = useRef<HTMLVideoElement>(null);
+  /** True once the clip has actually produced a frame we could draw. */
+  const footageOn = useRef(false);
   const guideRef = useRef<HTMLDivElement>(null);
   const readoutRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -1029,6 +1797,12 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
   const barRefs = useRef<Array<HTMLElement | null>>([]);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
+  /**
+   * The cursor on the water: position in canvas space, and the velocity the
+   * surface is pushed with — measured from the events themselves, because a
+   * rAF frame can be 40 ms behind them and the push would lag the hand.
+   */
+  const pointer = useRef<WaterPointer>({ ...NO_POINTER });
   const revealRef = useRef(onReveal);
   revealRef.current = onReveal;
 
@@ -1064,6 +1838,13 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     if (vault.current.started) return;
     vault.current.started = true;
     setStarted(true);
+    // The first touch of the vault is the invitation: a mechanism that answers
+    // your hand is the point of it, and the water's own sound is the reward at
+    // the end. The toggle is still there for anyone who wants it quiet.
+    if (!sound) {
+      setSound(true);
+      player().setEnabled(true);
+    }
   };
 
   /** Sends the current letter home if it is upright. It glides the last bit. */
@@ -1174,6 +1955,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
   };
 
   useEffect(() => {
+    // The photograph the shot is laid on, fetched while the dials are turning.
     const canvas = canvasRef.current;
     const c = canvas?.getContext('2d');
     // No canvas, no vault. Nobody is ever locked out of the site.
@@ -1188,15 +1970,18 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     let enter = 0;
     let guide = 0;
     let cue = 0;
-    let chewed = 0;
     let revealed = false;
+    /** The water bed is started once and ridden for the whole sequence. */
+    let waterSound = false;
+    let waterSoundAt = 0;
+    /** The clip is wired into the audio graph once, and never twice. */
+    let mediaOn = false;
     let layout: Layout | null = null;
 
-    const cues: Array<[number, 'bolt' | 'unlock' | 'splash' | 'glass']> = [
+    const cues: Array<[number, 'bolt' | 'unlock']> = [
       [T.bolt[0], 'bolt'],
       [T.join[0], 'unlock'],
-      [T.splash[0] + 40, 'splash'],
-      [T.glass[0], 'glass'],
+      // The body breaking up, and the water closing over the frame.
     ];
 
     const frame = (now: number) => {
@@ -1278,6 +2063,11 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         }
       });
 
+      // Nothing behind this overlay is allowed to move — not while a dial is
+      // being turned, not when the unlock button takes focus, not at the
+      // handover. Whatever the browser restored, the answer is the top.
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+
       const showing = !v.dragging && v.step < LETTERS.length && now - v.touchedAt > GUIDE_AFTER_MS;
       guide += ((showing ? 1 : 0) - guide) * (1 - Math.exp(-dt / (showing ? 220 : 70)));
 
@@ -1285,38 +2075,76 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         const before = t;
         t += dt;
         // Never open onto a homepage whose glass has not arrived yet.
-        if (before <= T.splash[0] && t > T.splash[0] && waited < MAX_WAIT_MS && !heroReady()) {
-          t = T.splash[0];
+        if (before <= T.water[0] && t > T.water[0] && waited < MAX_WAIT_MS && !heroReady()) {
+          t = T.water[0];
           waited += dt;
         }
         if (cue < cues.length && t >= cues[cue][0]) {
           soundRef.current?.[cues[cue][1]]();
           cue += 1;
         }
-        // Each letter going down is its own small event.
-        if (chewed < EAT.length && t >= T.devour[0] + EAT[chewed] * (T.devour[1] - T.devour[0])) {
-          soundRef.current?.chomp();
-          chewed += 1;
-        }
         const fadeChrome = String(1 - span(t, [T.devour[0], T.devour[0] + 500]));
         if (controlsRef.current) controlsRef.current.style.opacity = fadeChrome;
         if (readoutRef.current) readoutRef.current.style.opacity = fadeChrome;
-        // Two moments, because they are two different things. The homepage
-        // is let in while the sheet is still running off the edges, so the
-        // headline rises through the water rather than after it. The overlay
-        // goes once the sheet has cleared the corners.
-        if (!revealed && t >= mix(T.glass[0], T.glass[1], REVEAL_AT)) {
+        // The handoff is the frame the sheet closes over the viewport: the
+        // hero's rain pane is already decoded underneath, and the water that
+        // has just filled the screen starts draining off it on the next frame.
+        // The hero goes live underneath as soon as the shot owns the frame —
+        // the clip is opaque over it, so nothing shows and nothing shifts, and
+        // the last wet frame of the footage is crossfaded into it.
+        if (!revealed && t >= T.water[0] + V_RISE) {
           revealed = true;
           revealRef.current();
         }
-        if (t >= mix(T.glass[0], T.glass[1], CLEAR_AT)) { cancelAnimationFrame(raf); doneRef.current(); return; }
+        // Past the bottom edge. Not a fade and not a transition: the canvas is
+        // removed on this frame, so the very next pointer move is already
+        // wiping the hero's glass.
+        const waterEnd = footageOn.current ? V_END : W_DRAIN + 400;
+        if (t >= T.water[0] + waterEnd) {
+          if (!revealed) { revealed = true; revealRef.current(); }
+          cancelAnimationFrame(raf);
+          doneRef.current();
+          return;
+        }
       }
 
       const box = layout as Layout;
-      if (t >= T.splash[0]) {
-        drawWater(c, W, H, dpr, now, span(t, T.splash), span(t, T.glass),
-          () => drawDevour(c, shapes, box, W, H, dpr, now, 1),
-          () => drawFinalC(c, shapes, W, H));
+      if (t >= T.water[0]) {
+        const ms = t - T.water[0];
+        // The shot runs on its own clock once it is called for, so the water
+        // moves at the speed it was filmed at rather than at the speed the
+        // doors happened to open.
+        const clip = videoRef.current;
+        if (clip) {
+          if (!mediaOn) {
+            mediaOn = true;
+            soundRef.current?.attachMedia(clip);
+          }
+          if (ms > V_PLAY && clip.paused && !clip.ended) {
+            clip.playbackRate = V_RATE;
+            void clip.play().catch(() => {});
+          }
+          if (clip.readyState >= 2) {
+            if (!footageOn.current) {
+              // the first frame we can actually draw: put it on its mark
+              try { clip.currentTime = Math.max(0, (ms - V_PLAY) / 1000 * V_RATE); } catch { /* seeking is a nicety */ }
+            }
+            footageOn.current = true;
+          }
+        }
+        drawWater(c, shapes, W, H, dpr, now, ms, pointer.current, footageOn.current ? clip : null);
+        // The water sounds like water because it is the water: the clip's own
+        // track, routed through the room and ridden by how much of it is on
+        // screen. Nothing is invented here.
+        if (now - waterSoundAt > 70) {
+          waterSoundAt = now;
+          const level = Math.max(
+            Math.min(1, ms / V_RISE),
+            1 - Math.max(0, Math.min(1, (ms - (V_END - 1200)) / 1200)),
+          );
+          if (!waterSound) { waterSound = true; }
+          soundRef.current?.mediaAt(level);
+        }
       } else if (t >= T.devour[0]) {
         drawDevour(c, shapes, box, W, H, dpr, now, span(t, T.devour));
       } else {
@@ -1326,6 +2154,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
+      videoRef.current?.pause();
       soundRef.current?.dispose();
       soundRef.current = null;
     };
@@ -1367,6 +2196,29 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     return () => window.clearTimeout(timer);
   }, [leaving]);
 
+  /**
+   * Where the cursor is in the water, and how fast.
+   *
+   * Velocity is the displacement over the time between events, smoothed very
+   * slightly — a raw per-event delta is spiky enough to make the surface
+   * chatter. It decays on its own: a cursor that stops pushing stops.
+   */
+  const onWaterMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const p = pointer.current;
+    const stamp = performance.now();
+    const dt = Math.max(4, Math.min(90, stamp - (p.seen > 0 ? p.seen : stamp - 16)));
+    const prevX = p.x;
+    const prevY = p.y;
+    p.x = e.nativeEvent.offsetX;
+    p.y = e.nativeEvent.offsetY;
+    if (p.seen > 0) {
+      p.vx = mix(p.vx, ((p.x - prevX) / dt) * 1000, 0.5);
+      p.vy = mix(p.vy, ((p.y - prevY) / dt) * 1000, 0.5);
+    }
+    if (e.type === 'pointerdown') { p.down = true; p.vx *= 0.4; p.vy -= 120; }
+    p.seen = stamp;
+  };
+
   const open = step === LETTERS.length;
 
   return (
@@ -1378,7 +2230,28 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
       className="chop-opening no-select fixed inset-0 z-[9990] overflow-hidden"
       style={{ opacity: leaving ? 0 : 1, transition: `opacity ${FADE_MS}ms ease` }}
     >
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden />
+      <canvas
+        ref={canvasRef}
+        className="absolute inset-0 h-full w-full touch-none"
+        aria-hidden
+        onPointerMove={onWaterMove}
+        onPointerDown={onWaterMove}
+        onPointerUp={() => { pointer.current.down = false; }}
+        onPointerLeave={() => { pointer.current.down = false; pointer.current.seen = -1e9; }}
+      />
+
+      {/* The water. Filmed, preloaded during the vault, and drawn into the
+          canvas by hand — it is never shown as a video element. */}
+      <video
+        ref={videoRef}
+        src="/videos/hero-water.mp4"
+        className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
+        muted
+        playsInline
+        preload="auto"
+        aria-hidden
+        tabIndex={-1}
+      />
 
       {!open && LETTERS.map((letter, i) => (
         <button
@@ -1416,14 +2289,14 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         </div>
       </div>
 
-      {/* Under the dials: the combination as a bank of number wheels. */}
+      {/* Under the dials: four letters. Only the one being turned carries an
+          instrument — a degree drum and a bar — so there is one thing to read. */}
       <div
         ref={readoutRef}
         aria-hidden
         className="chop-combo pointer-events-none absolute inset-x-0 top-0 flex justify-center"
       >
         <div className="chop-combo-rail">
-          <span className="chop-combo-label">Combination</span>
           <div className="chop-combo-cells">
             {LETTERS.map((letter, i) => (
               <React.Fragment key={letter}>

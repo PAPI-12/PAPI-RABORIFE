@@ -40,6 +40,25 @@ const HeroLab = lazy(() => import('./pages/HeroLab'));
  *    an animation that the very next render interrupts. We force `auto` for
  *    the duration of the jump rather than trusting no one has set it.
  */
+/**
+ * Land on the hero.
+ *
+ * The opening ends on the top of the homepage and on nothing else. It cannot
+ * assume it is already there: the browser may have restored an offset or
+ * honoured an anchor in the URL before React was listening, and the address
+ * bar collapsing on a phone changes what "the top" is. So the jump is made
+ * here, and re-asserted for a beat afterwards, because the hero's own images
+ * and intro can change the height of what is above it.
+ */
+export const landOnHero = () => {
+  getSmoothScroller()?.reset();
+  const root = document.documentElement;
+  const prev = root.style.scrollBehavior;
+  root.style.scrollBehavior = 'auto';
+  window.scrollTo(0, 0);
+  root.style.scrollBehavior = prev;
+};
+
 const ScrollToTop: React.FC = () => {
   const { pathname } = useLocation();
 
@@ -283,8 +302,40 @@ const AppContent: React.FC = () => {
    * page under it — lasts until the sheet has finished running off.
    */
   const [sealed, setSealed] = useState(opening);
-  const handleReveal = useCallback(() => setSealed(false), []);
-  const handleOpened = useCallback(() => { setOpening(false); setSealed(false); }, []);
+  const handleReveal = useCallback(() => {
+    setSealed(false);
+    // The instant the hero goes live under the water, it is the hero at the
+    // top of the page. Not whatever a restored offset, a hash, or a focused
+    // button left the document at.
+    landOnHero();
+    requestAnimationFrame(landOnHero);
+  }, []);
+  /**
+   * The overlay is gone — the homepage is open. Whatever the document offset
+   * was when it lifted, it is the hero now and only the hero.
+   */
+  const handleOpened = useCallback(() => {
+    setOpening(false);
+    setSealed(false);
+    landOnHero();
+    requestAnimationFrame(landOnHero);
+    window.setTimeout(landOnHero, 160);
+    window.setTimeout(landOnHero, 520);
+  }, []);
+  /**
+   * The vault plays over the top of the homepage — never over wherever the
+   * browser decided to put the document on the way in (a restored offset, an
+   * anchor in the URL, a phone that had already scrolled). The water drains
+   * onto the hero and nothing above or below it.
+   */
+  useEffect(() => {
+    if (!opening) return;
+    landOnHero();
+    const raf = requestAnimationFrame(landOnHero);
+    const settle = window.setTimeout(landOnHero, 240);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(settle); };
+  }, [opening]);
+
   // Browser back/forward mid-opening: the homepage is gone, so is its door.
   useEffect(() => {
     if (location.pathname !== '/') { setOpening(false); setSealed(false); }

@@ -310,7 +310,10 @@ html.lenis body {
    CULTURE LED CREATIVE no longer owns a lime rim, so the site's own lime
    cursor stays up over the hero and reads inside the orbiting label. */
 .custom-cursor {
-  transition: opacity 400ms var(--ease-luxury);
+  /* A cursor has to answer the pointer, not glide at it: the circle is shown
+     on the first real move and hidden the moment the pointer leaves the
+     window, and both have to land inside a frame or two of the hand. */
+  transition: opacity 180ms var(--ease-luxury);
 }
 
 /* While the custom cursor is live the native arrow hides: showing both
@@ -772,6 +775,20 @@ html.lenis body {
   box-shadow: inset 0 0 0 1px rgba(193, 230, 33, 0.32), inset 0 7px 12px -9px rgba(255, 255, 255, 0.4);
 }
 .chop-combo-cell[data-state='locked'] .chop-combo-bar { color: #c1e621; }
+/* Quiet: the drum and the bar belong to the letter in hand. The others are
+   letters again — no numbers, no rails, nothing to subtract while you turn. */
+.chop-combo-cell[data-state='due'] {
+  box-shadow: inset 0 0 22px -12px rgba(193, 230, 33, 0.9);
+}
+.chop-combo-drum,
+.chop-combo-bar {
+  transition: opacity 300ms ease, transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.chop-combo-cell:not([data-state='due']) .chop-combo-drum,
+.chop-combo-cell:not([data-state='due']) .chop-combo-bar {
+  opacity: 0;
+  transform: translateY(-3px);
+}
 
 /* The rail has to fit a phone without scrolling: shrink the bank rather than
    let it run off the edges. */

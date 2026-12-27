@@ -65,6 +65,13 @@ const click = (window, el) =>
     `${panes.length} pane plates`);
   check('hero has no <picture> art-direction switch',
     hero.querySelectorAll('picture').length === 0 && hero.querySelectorAll('source').length === 0);
+  // The section is the viewport, edge to edge, on the pale ground the shot was
+  // filmed against — no max-width, no aspect box.
+  const box = hero.className;
+  check('hero spans the whole viewport', /\bw-screen\b/.test(box) && /\bh-screen\b/.test(box), box);
+  check('hero clips its own overflow and is positioned', /\boverflow-hidden\b/.test(box) && /\brelative\b/.test(box), box);
+  check('hero sits on the pale ground', /bg-\[#e6e4de\]/.test(box), box);
+  check('no max-width or aspect box squeezes the hero', !/max-w-|aspect-/.test(box), box);
   const ratio = (img) => Number(img.getAttribute('width')) / Number(img.getAttribute('height'));
   check('the pane shares the photograph\'s plate geometry',
     panes.length === 1 && Math.abs(ratio(panes[0]) - ratio(photos[0])) < 0.002,

@@ -388,6 +388,21 @@ async function boot({ width = 1200, height = 800, dpr = 1, touch = false, reduce
   console.log('PASS  high-DPI pane has a fixed pixel budget independent of the sharp photographs');
 }
 
+{
+  // A tablet has no hover and no fine pointer, but it has a thumb: the glass
+  // and its wipe are available on every screen wide enough to wipe on.
+  const t = await boot({ touch: true, width: 1024, height: 768 });
+  assert.ok(t.canvas(), 'a tablet gets the glass too');
+  const ctx = t.contexts.get(t.canvas());
+  t.imageLoaded();
+  t.advance();
+  t.pointer(320, 240);
+  t.pointer(520, 240);
+  assert.ok(ctx.erases > 0, 'and a thumb wipes it exactly like a cursor');
+  t.close();
+  console.log('PASS  the unlocking glass is on desktop AND tablet, not just where there is a hover');
+}
+
 for (const options of [{ touch: true, width: 390 }, { reduce: true }]) {
   const t = await boot(options);
   const photo = t.doc.querySelector('img.hero-photo');

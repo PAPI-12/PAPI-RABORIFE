@@ -231,6 +231,39 @@ const slap = (ac: AudioContext, out: AudioNode, freq: number, q: number, shape: 
   src.stop(t0 + shape[0] + shape[1] + 0.02);
 };
 
+/**
+ * A click with a body that rings in it.
+ *
+ * Noise through a narrow band is a tick; noise through a narrow band that is
+ * allowed to ring for sixty milliseconds is a piece of steel. The Q decides
+ * how much of it is pitch and how much is just the blow, and every dial sound
+ * in this file is built out of three of these at once, because nothing that
+ * matters is one lump of metal.
+ */
+const clack = (
+  ac: AudioContext, out: AudioNode,
+  freq: number, q: number, decay: number, gain: number, delay = 0,
+  samples = 4096,
+): void => {
+  const t0 = ac.currentTime + delay;
+  const src = ac.createBufferSource();
+  src.buffer = ac.createBuffer(1, samples, ac.sampleRate);
+  src.buffer.copyToChannel(noise.take(samples), 0);
+  const band = ac.createBiquadFilter();
+  band.type = 'bandpass';
+  band.frequency.value = freq;
+  band.Q.value = q;
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.linearRampToValueAtTime(gain, t0 + 0.0016);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
+  src.connect(band);
+  band.connect(g);
+  g.connect(out);
+  src.start(t0);
+  src.stop(t0 + decay + 0.03);
+};
+
 /** A low body impact — the mass behind something heavy landing. */
 const thump = (ac: AudioContext, out: AudioNode, freq: number, shape: Shape, gain: number) => {
   const t0 = ac.currentTime;
@@ -252,16 +285,76 @@ const thump = (ac: AudioContext, out: AudioNode, freq: number, shape: Shape, gai
   src.stop(t0 + shape[0] + shape[1] + 0.02);
 };
 
+/**
+ * The room the vault is in.
+ *
+ * Everything in this file was dry, and a dry mechanism is a mechanism on a
+ * phone: close, small, and — because nothing it does has a tail — faintly
+ * comic. A vault is a hard box: it has a floor, it has a metre of air in front
+ * of the door, and it answers you. This impulse is concrete: dark, dense, one
+ * lowpass over the whole tail, and close early reflections so the first
+ * millisecond reads as a wall rather than as a wash.
+ */
+const roomIR = (ac: AudioContext, seconds: number): AudioBuffer => {
+  const n = Math.floor(ac.sampleRate * seconds);
+  const buf = ac.createBuffer(2, n, ac.sampleRate);
+  for (let ch = 0; ch < 2; ch += 1) {
+    const d = buf.getChannelData(ch);
+    let seed = 0x2545f491 ^ (ch * 0x9e3779b9);
+    let lp = 0;
+    for (let i = 0; i < n; i += 1) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const white = (seed >>> 8) / 8388608 - 1;
+      lp += (white - lp) * 0.34;
+      const t = i / n;
+      // The tail loses its top before it loses its level: concrete, not air.
+      d[i] = lp * Math.pow(1 - t, 3.1) * (0.6 + 0.4 * Math.cos(t * 9));
+    }
+    // Three early reflections off the floor and the two walls of the corridor.
+    const hits: Array<[number, number]> = [[0.011, 0.5], [0.019, 0.34], [0.031, 0.22]];
+    for (const [at, amp] of hits) {
+      const i = Math.floor(at * ac.sampleRate);
+      if (i < n) d[i] += amp * (ch ? -1 : 1);
+      if (i + 7 < n) d[i + 7] -= amp * 0.5;
+    }
+  }
+  return buf;
+};
+
+
+/** The weight under a heavy thing: a sine that falls, not a filter that opens. */
+const sub = (
+  ac: AudioContext,
+  out: AudioNode,
+  f0: number,
+  f1: number,
+  shape: Shape,
+  gain: number,
+  delay = 0,
+): void => {
+  const t0 = ac.currentTime + delay;
+  const osc = ac.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(f0, t0);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(18, f1), t0 + shape[1]);
+  const amp = ac.createGain();
+  amp.gain.setValueAtTime(0.0001, t0);
+  amp.gain.linearRampToValueAtTime(gain, t0 + shape[0]);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t0 + shape[0] + shape[1]);
+  osc.connect(amp);
+  amp.connect(out);
+  osc.start(t0);
+  osc.stop(t0 + shape[0] + shape[1] + 0.05);
+};
+
+
+
 export type VaultSound = {
   /** Sound on or off. A true value resumes the context — call it from a press. */
   setEnabled(on: boolean): void;
   /** The wheel turned past one notch. `vel` is how hard it is being turned, 0-1. */
   tick(vel?: number): void;
-  /**
-   * The whole mechanism's current speed, 0-1 — called every frame. This is
-   * what carries the scrape, the grain and the weight under the ticks; the
-   * ticks alone are only the top of it.
-   */
+  /** The whole mechanism's speed, 0-1 — called every frame. */
   setSpeed(vel: number): void;
   /** The whole wheel came to rest against a detent. */
   land(i: number): void;
@@ -269,21 +362,27 @@ export type VaultSound = {
   bolt(): void;
   /** The mechanism letting go. */
   unlock(): void;
-  /** A letter going down the C's throat. */
-  chomp(): void;
-  /** The water. */
-  splash(): void;
-  /** The glass. */
-  glass(): void;
+  /**
+   * The water's own soundtrack. The clip that is the water is also the only
+   * sound the water has: routed into this graph so it can be filtered, given a
+   * room and faded with the picture, rather than played as-is.
+   */
+  attachMedia(el: HTMLMediaElement): void;
+  /** How much of the shot is on screen (0-1): the water gets louder with it. */
+  mediaAt(level: number): void;
+  /** Everything down, and the context closed. */
   dispose(): void;
 };
-
 export function createVaultSound(): VaultSound {
   let ac: AudioContext | null = null;
   let master: GainNode | null = null;
   let wheel: Voice | null = null;
   let grains: Voice | null = null;
   let body: Voice | null = null;
+  let mediaEl: HTMLMediaElement | null = null;
+  /** Notches gone by, so the drive cam's gate can be one of them. */
+  let notches = 0;
+  let mediaGain: GainNode | null = null;
   let enabled = false;
   let disposed = false;
 
@@ -302,6 +401,25 @@ export function createVaultSound(): VaultSound {
     master = ac.createGain();
     master.gain.value = 0.9;
     master.connect(ac.destination);
+
+    // The room. A convolver and one generated impulse, fed from the master so
+    // every voice in the file is in the same box without knowing it.
+    try {
+      const room = ac.createConvolver();
+      room.buffer = roomIR(ac, 2.6);
+      // Tighter than a hall: the door is a metre away, and a mechanism that
+      // swims in reverb reads as a pad rather than as a mechanism.
+      const send = ac.createGain();
+      send.gain.value = 0.34;
+      const wet = ac.createGain();
+      wet.gain.value = 0.5;
+      master.connect(send);
+      send.connect(room);
+      room.connect(wet);
+      wet.connect(ac.destination);
+    } catch {
+      /* no convolver: the vault is dry, it still speaks */
+    }
     return ac;
   };
 
@@ -368,46 +486,46 @@ export function createVaultSound(): VaultSound {
       resume();
       const { ctx, out } = l;
       const v = clamp(vel, 0, 1);
-      // A burst, not a single click: two or three grains a few milliseconds
-      // apart is what makes a wheel sound like it has balls in it rather than
-      // like a metronome.
-      const grainsInBurst = v > 0.55 ? 3 : v > 0.2 ? 2 : 1;
-      const gap = 0.0044 - v * 0.0018;
-      for (let i = 0; i < grainsInBurst; i += 1) {
-        const at = ctx.currentTime + i * gap;
-        const lvl = 0.05 * (1 - i * 0.34);
+      // A bank vault's wheel is a ball bearing falling into a notch cut in a
+      // steel disc, and it happens twice: the ball strikes the wall of the
+      // notch, and a few milliseconds later the spring takes it up. Everything
+      // after that is the metal answering, and the metal has a *pitch* — a
+      // band of noise through a filter is a knock, a decaying sine is the note
+      // the knock leaves in the disc. Real modes are not harmonic, they do not
+      // die together, and they fall slightly flat as the energy leaves them,
+      // so no two notches are quite the same notch.
+      const j = 0.982 + Math.random() * 0.036;
+      const late = 0.007 + Math.random() * 0.008;
 
-        const src = ctx.createBufferSource();
-        src.buffer = ctx.createBuffer(1, 1024, ctx.sampleRate);
-        src.buffer.copyToChannel(noise.take(1024), 0);
-        const hp = ctx.createBiquadFilter();
-        hp.type = 'highpass';
-        hp.frequency.value = 1500 + v * 1300;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.linearRampToValueAtTime(lvl, at + 0.0012);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.012);
-        src.connect(hp);
-        hp.connect(g);
-        g.connect(out);
-        src.start(at);
-        src.stop(at + 0.03);
-
-        // Three resonances, none of them harmonic — a ring, not a fork.
-        [1, 2.7, 5.3].forEach((ratio, r) => {
-          const band = ctx.createBiquadFilter();
-          band.type = 'bandpass';
-          band.Q.value = 12 + r * 5;
-          band.frequency.value = (2300 + v * 1900) * ratio;
-          const lvl2 = 0.06 * [1, 0.45, 0.2][r];
-          const rg = ctx.createGain();
-          rg.gain.setValueAtTime(0.0001, at);
-          rg.gain.linearRampToValueAtTime(lvl2, at + 0.0012);
-          rg.gain.exponentialRampToValueAtTime(0.0001, at + 0.009);
-          g.connect(band);
-          band.connect(rg);
-          rg.connect(out);
-        });
+      // The blow: the bearing meeting the wall of the notch, heard through
+      // four inches of door. Two bands of noise — the body of it, and the air
+      // off the edge — both over in about ten milliseconds.
+      slap(ctx, out, 1600 + v * 320, 0.9, [0.0006, 0.012], 0.07);
+      slap(ctx, out, 2300, 0.9, [0.0005, 0.011], 0.19);
+      slap(ctx, out, 3600, 0.7, [0.0005, 0.01], 0.17);
+      slap(ctx, out, 5600, 0.5, [0.0004, 0.008], 0.09);
+      // Then the disc answers, and the disc has a note. A band of noise is a
+      // knock and nothing more; what makes it steel is that the knock leaves
+      // a pitch behind, three of them, none harmonic and none dying at the
+      // same rate. (Anything narrower than a Q of about 20 in a filter is
+      // inaudible under a noise burst — the resonance has to be a tone.)
+      tone(ctx, out, (566 + v * 74) * j, [0.0014, 0.09], 0.068, 'sine', 0.982);
+      tone(ctx, out, (1032 + v * 140) * j, [0.0012, 0.062], 0.043, 'sine', 0.974);
+      tone(ctx, out, (1673 + v * 230) * j, [0.0009, 0.04], 0.038, 'sine', 0.966);
+      // And the door behind the dial, one low mode, slow: the part of the
+      // sound that is the room's weight rather than the notch's.
+      tone(ctx, out, (214 + v * 18) * j, [0.002, 0.11], 0.042, 'sine', 0.99);
+      // The spring taking up, late and small. Take this away and the ticks
+      // line up like a metronome; leave it in and they are a mechanism.
+      clack(ctx, out, (1640 + v * 260) * j, 7, 0.022, 0.026, late, 2048);
+      // The mass, only once the wheel is genuinely moving.
+      if (v > 0.42) sub(ctx, out, 84 + v * 16, 46, [0.002, 0.08], (v - 0.42) * 0.16);
+      // Once a revolution the drive cam's gate goes by: one notch deeper than
+      // the rest, under the hand and under the sound.
+      notches += 1;
+      if (notches % 16 === 0) {
+        tone(ctx, out, 186 * j, [0.002, 0.15], 0.09, 'sine', 0.99);
+        clack(ctx, out, 388 * j, 9, 0.07, 0.05);
       }
     },
 
@@ -416,12 +534,24 @@ export function createVaultSound(): VaultSound {
       if (!l) return;
       resume();
       const { ctx, out } = l;
-      // The heavier the letter, the lower and longer the landing: C is the
-      // wordmark's weight, P the lightest.
+      // The heavier the letter, the lower and longer the stop. It is the whole
+      // wheel arriving, not one ball: a harder blow, resonances an octave down
+      // and ringing twice as long, and the mass underneath all of it.
       const weight = [1.15, 1, 0.92, 0.86][clamp(i, 0, 3)];
-      detent(ctx, out, 0.2, [0.004, 0.05], 0.34 / weight);
-      tone(ctx, out, midi(43) / weight, [0.004, 0.11], 0.1, 'sine', 0.72);
-      slap(ctx, out, 900, 0.8, [0.004, 0.085], 0.16);
+      const j = 0.984 + Math.random() * 0.03;
+      // The same event as a tick, with the whole wheel behind it: the blow is
+      // harder, the modes are an octave down, and they ring for three times as
+      // long, because this is not one bearing — it is the disc coming to rest.
+      slap(ctx, out, 980 / weight, 1.1, [0.001, 0.021], 0.14);
+      slap(ctx, out, 2600, 0.8, [0.0008, 0.014], 0.3);
+      slap(ctx, out, 5200, 0.5, [0.0006, 0.008], 0.16);
+      tone(ctx, out, (392 / weight) * j, [0.002, 0.21], 0.16, 'sine', 0.972);
+      tone(ctx, out, (646 / weight) * j, [0.0016, 0.15], 0.11, 'sine', 0.965);
+      tone(ctx, out, (1104 / weight) * j, [0.0012, 0.08], 0.075, 'sine', 0.956);
+      tone(ctx, out, (1830 / weight) * j, [0.001, 0.05], 0.035, 'sine', 0.95);
+      tone(ctx, out, (148 / weight) * j, [0.003, 0.3], 0.075, 'sine', 0.99);
+      thump(ctx, out, 320 / weight, [0.003, 0.17], 0.18);
+      sub(ctx, out, 80 / weight, 38, [0.003, 0.26], 0.11);
     },
 
     bolt() {
@@ -512,138 +642,77 @@ export function createVaultSound(): VaultSound {
     },
 
 
-    chomp() {
-      const l = live();
-      if (!l) return;
-      resume();
-      const { ctx, out } = l;
-      const t0 = ctx.currentTime;
-      // A wet, low gulp: a short body drop with a filtered slap on top.
-      thump(ctx, out, 420, [0.008, 0.22], 0.36);
-      slap(ctx, out, 620, 1.4, [0.006, 0.13], 0.24);
-      tone(ctx, out, 150, [0.008, 0.26], 0.16, 'sine', 0.42);
-      // The swallow going down.
-      const g = ctx.createBufferSource();
-      g.buffer = ctx.createBuffer(1, 4096, ctx.sampleRate);
-      g.buffer.copyToChannel(noise.take(4096), 0);
-      g.loop = true;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.Q.value = 3;
-      bp.frequency.setValueAtTime(1800, t0);
-      bp.frequency.exponentialRampToValueAtTime(320, t0 + 0.3);
-      const gg = ctx.createGain();
-      gg.gain.setValueAtTime(0.0001, t0);
-      gg.gain.linearRampToValueAtTime(0.28, t0 + 0.02);
-      gg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.34);
-      g.connect(bp);
-      bp.connect(gg);
-      gg.connect(out);
-      g.start(t0);
-      g.stop(t0 + 0.36);
-    },
-
-    splash() {
-      const l = live();
-      if (!l) return;
-      resume();
-      const { ctx, out } = l;
-      const t0 = ctx.currentTime;
-
-      // The burst: white through a filter that opens and then closes, so the
-      // water arrives as a wall and leaves as a hiss.
-      const burst = ctx.createBufferSource();
-      burst.buffer = ctx.createBuffer(1, 8192, ctx.sampleRate);
-      burst.buffer.copyToChannel(noise.take(8192), 0);
-      burst.loop = true;
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.value = 900;
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.Q.value = 0.5;
-      lp.frequency.setValueAtTime(600, t0);
-      lp.frequency.exponentialRampToValueAtTime(9000, t0 + 0.12);
-      lp.frequency.exponentialRampToValueAtTime(1400, t0 + 1.4);
-      const bg = ctx.createGain();
-      bg.gain.setValueAtTime(0.0001, t0);
-      bg.gain.linearRampToValueAtTime(0.48, t0 + 0.05);
-      bg.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.6);
-      burst.connect(hp);
-      hp.connect(lp);
-      lp.connect(bg);
-      bg.connect(out);
-      burst.start(t0);
-      burst.stop(t0 + 1.65);
-
-      // The body of the water — a low whoosh carrying the mass.
-      const mass = ctx.createBufferSource();
-      mass.buffer = ctx.createBuffer(1, 4096, ctx.sampleRate);
-      mass.buffer.copyToChannel(noise.take(4096), 0);
-      mass.loop = true;
-      const mlp = ctx.createBiquadFilter();
-      mlp.type = 'lowpass';
-      mlp.frequency.setValueAtTime(400, t0);
-      mlp.frequency.exponentialRampToValueAtTime(120, t0 + 1.2);
-      const mg = ctx.createGain();
-      mg.gain.setValueAtTime(0.0001, t0);
-      mg.gain.linearRampToValueAtTime(0.4, t0 + 0.06);
-      mg.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.5);
-      mass.connect(mlp);
-      mlp.connect(mg);
-      mg.connect(out);
-      mass.start(t0);
-      mass.stop(t0 + 1.55);
-
-      // Droplets: high, short, scattered across the first second.
-      for (let i = 0; i < 26; i += 1) {
-        tone(ctx, out, 1400 + Math.random() * 3200, [0.002, 0.03 + Math.random() * 0.05],
-          0.05 * (1 - i / 34), 'sine', 1.9, 0.06 + Math.pow(i / 26, 1.7) * 1.1);
+    /**
+     * The water's own sound. The footage is not played as a video: it is
+     * decoded, routed into this graph and treated as a recording — a high pass
+     * for the rumble, a shelf for the low end, a compressor to hold it, a send
+     * into the same room as the mechanism, and a gain the picture rides.
+     */
+    attachMedia(el: HTMLMediaElement) {
+      const ctx = boot();
+      if (!ctx || !master) return;
+      if (mediaEl === el && mediaGain) {
+        el.muted = false;
+        return;
+      }
+      try {
+        const src = ctx.createMediaElementSource(el);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 42;
+        const shelf = ctx.createBiquadFilter();
+        shelf.type = 'lowshelf';
+        shelf.frequency.value = 180;
+        shelf.gain.value = 3.5;
+        const presence = ctx.createBiquadFilter();
+        presence.type = 'highshelf';
+        presence.frequency.value = 4200;
+        presence.gain.value = -1.5;
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -22;
+        comp.knee.value = 18;
+        comp.ratio.value = 3.5;
+        comp.attack.value = 0.006;
+        comp.release.value = 0.22;
+        const g = ctx.createGain();
+        g.gain.value = 0.0001;
+        src.connect(hp);
+        hp.connect(shelf);
+        shelf.connect(presence);
+        presence.connect(comp);
+        comp.connect(g);
+        g.connect(master);
+        try {
+          const send = ctx.createGain();
+          send.gain.value = 0.25;
+          const room = ctx.createConvolver();
+          room.buffer = roomIR(ctx, 2.6);
+          g.connect(send);
+          send.connect(room);
+          room.connect(master);
+        } catch { /* dry is fine */ }
+        mediaEl = el;
+        mediaGain = g;
+        el.muted = false;
+        el.volume = 1;
+        resume();
+      } catch {
+        /* no media source: the picture still runs, silently */
       }
     },
 
-    glass() {
-      const l = live();
-      if (!l) return;
-      resume();
-      const { ctx, out } = l;
-      const t0 = ctx.currentTime;
-      // A thin sheet of glass singing as the water leaves it.
-      [1, 2.02, 3.31, 4.9].forEach((r, i) => {
-        const osc = ctx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.value = 1180 * r;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, t0);
-        g.gain.linearRampToValueAtTime(0.05 / (i + 1), t0 + 0.06);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.9 - i * 0.25);
-        osc.connect(g);
-        g.connect(out);
-        osc.start(t0);
-        osc.stop(t0 + 2);
-      });
-      // The last of the water running off.
-      const run = ctx.createBufferSource();
-      run.buffer = ctx.createBuffer(1, 4096, ctx.sampleRate);
-      run.buffer.copyToChannel(noise.take(4096), 0);
-      run.loop = true;
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.setValueAtTime(4000, t0);
-      hp.frequency.exponentialRampToValueAtTime(900, t0 + 1.6);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(0.1, t0 + 0.1);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.7);
-      run.connect(hp);
-      hp.connect(g);
-      g.connect(out);
-      run.start(t0);
-      run.stop(t0 + 1.75);
+    /** The picture rides the water: no water on screen, no water in the mix. */
+    mediaAt(level: number) {
+      const ctx = ac;
+      if (!ctx || !mediaGain) return;
+      const v = clamp(level, 0, 1);
+      mediaGain.gain.setTargetAtTime(Math.pow(v, 0.8) * 0.85, ctx.currentTime, 0.09);
     },
 
     dispose() {
       disposed = true;
+      mediaGain = null;
+      mediaEl = null;
       wheel?.stop();
       grains?.stop();
       body?.stop();

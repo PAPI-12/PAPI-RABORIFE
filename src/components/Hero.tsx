@@ -184,12 +184,14 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
     let timer = 0;
     /**
-     * Once this visit has a real desktop pane, it KEEPS it. A window dragged
-     * narrow, a pointer/hover media query flickering (hybrid laptops,
-     * docking, remote desktops) or a minimise must never take the rain away
-     * — the rules decide when it goes, not the environment. Phones and
-     * tablets never qualify in the first place; an explicit reduced-motion
-     * preference is the only thing that switches it off again.
+     * Once this visit has the pane, it KEEPS it. A window dragged narrow, a
+     * media query flickering (hybrid laptops, docking, remote desktops) or a
+     * minimise must never take the rain away — the rules decide when it goes,
+     * not the environment. Desktop AND tablet qualify: a tablet has no hover
+     * and no fine pointer, but it has a thumb, and the wipe follows a thumb
+     * as happily as a cursor. Phones are too narrow to wipe on; an explicit
+     * reduced-motion preference is the only thing that switches it off
+     * again.
      */
     let established = false;
     const evaluate = () => {
@@ -197,7 +199,7 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
       // is not a phone, and must never tear the pane down: decide again once
       // the window is genuinely back.
       if (document.hidden || window.innerWidth < 1) return;
-      if (fine.matches && hover.matches && window.innerWidth >= 768) established = true;
+      if (window.innerWidth >= 768) established = true;
       setInteractive(established && !reduce.matches);
     };
     const settle = () => {
@@ -943,9 +945,9 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
     <section
       id="hero"
       ref={heroRef}
-      className="relative h-[100svh] min-h-[540px] flex items-center justify-center overflow-hidden bg-[#000000]"
+      className="relative h-screen w-screen min-h-[540px] flex items-center justify-center overflow-hidden bg-[#e6e4de]"
     >
-      <div className="absolute inset-0 z-0">
+      <div id="hero-stage" className="absolute inset-0 z-0">
         {/* The original photograph — the one plate every visitor lands on,
             and what the desktop wipe reveals. Never filtered, never
             re-rendered: this is the real me. */}
