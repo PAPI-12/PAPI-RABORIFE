@@ -26,6 +26,13 @@
  * dropping onto its notch, the shackle, the bolt, the open, the water, the
  * glass.
  *
+ * There are no notes in here. Nothing in this file is tuned to a scale, no
+ * event is transposed to a different pitch because it is the third of four,
+ * and no two events are spaced to make a melody: a vault is not an instrument,
+ * and a locked door that plays a tune is a toy. It clicks, it clacks, it
+ * thumps, and it ticks — including a clock, which is the only sound in here
+ * that is allowed to be perfectly regular.
+ *
  * Sound stays off until the visitor asks for it (`setEnabled`). The context
  * is created on that first gesture, and resumed on every later one, because
  * mobile Safari will not start audio that is not tied to a press.
@@ -354,6 +361,15 @@ export type VaultSound = {
   setEnabled(on: boolean): void;
   /** The wheel turned past one notch. `vel` is how hard it is being turned, 0-1. */
   tick(vel?: number): void;
+  /**
+   * One tooth of the clock. Ticks and tocks alternate, because the two pallets
+   * of an escapement are not the same pallet — one catches the tooth on its
+   * face and the other on its back. Nothing else in here is allowed to be
+   * regular; this is, and that is the whole of what it means.
+   */
+  clock(): void;
+  /** The switch itself, thrown. Not a note, not a chime: a switch. */
+  click(): void;
   /** The whole mechanism's speed, 0-1 — called every frame. */
   setSpeed(vel: number): void;
   /** The whole wheel came to rest against a detent. */
@@ -382,6 +398,8 @@ export function createVaultSound(): VaultSound {
   let mediaEl: HTMLMediaElement | null = null;
   /** Notches gone by, so the drive cam's gate can be one of them. */
   let notches = 0;
+  /** Which pallet the clock's tooth is on: tick, then tock. */
+  let tock = false;
   let mediaGain: GainNode | null = null;
   let enabled = false;
   let disposed = false;
@@ -529,29 +547,67 @@ export function createVaultSound(): VaultSound {
       }
     },
 
+    clock() {
+      const l = live();
+      if (!l) return;
+      resume();
+      const { ctx, out } = l;
+      // An escapement, once a second, for as long as the vault is armed and
+      // nobody's hand is on it. The tooth drops off the pallet and the wheel
+      // is arrested a tooth later: one dry click with a little brass in it,
+      // and the two pallets are cut differently, so the tick and the tock are
+      // not the same event twice.
+      tock = !tock;
+      const j = 0.99 + Math.random() * 0.02;
+      detent(ctx, out, tock ? 0.68 : 0.61, [0.0014, 0.03], 0.1, 2048);
+      clack(ctx, out, (tock ? 3400 : 2870) * j, 9, 0.02, 0.05, 0.0016, 1024);
+      clack(ctx, out, (tock ? 1430 : 1160) * j, 6, 0.055, 0.032, 0.004, 1024);
+      if (tock) sub(ctx, out, 116, 72, [0.002, 0.06], 0.018);
+    },
+
+    click() {
+      const l = live();
+      if (!l) return;
+      resume();
+      const { ctx, out } = l;
+      // A switch, thrown: the contact closes and the case answers. It is the
+      // smallest sound in the file on purpose — it is the sound of the sound
+      // being allowed, not a fanfare for it.
+      detent(ctx, out, 0.55, [0.0016, 0.024], 0.16, 2048);
+      clack(ctx, out, 2650, 8, 0.045, 0.09, 0.0015, 1024);
+      clack(ctx, out, 780, 5, 0.03, 0.04, 0.003, 1024);
+    },
+
     land(i: number) {
       const l = live();
       if (!l) return;
       resume();
       const { ctx, out } = l;
-      // The heavier the letter, the lower and longer the stop. It is the whole
-      // wheel arriving, not one ball: a harder blow, resonances an octave down
-      // and ringing twice as long, and the mass underneath all of it.
-      const weight = [1.15, 1, 0.92, 0.86][clamp(i, 0, 3)];
-      const j = 0.984 + Math.random() * 0.03;
+      // The whole wheel arriving, not one ball: a harder blow, resonances an
+      // octave down and ringing three times as long, and the mass underneath
+      // all of it. Every letter stops at the same pitch — the pitch of the
+      // disc and the room, which do not know which letter is landing. `i`
+      // moves the level by a few per cent and nothing else, because the only
+      // thing that should differ between four identical stops is how hard the
+      // hand let go.
+      const weight = 1;
+      const played = 0.94 + clamp(i, 0, 3) * 0.02;
+      const j = 0.992 + Math.random() * 0.016;
       // The same event as a tick, with the whole wheel behind it: the blow is
       // harder, the modes are an octave down, and they ring for three times as
       // long, because this is not one bearing — it is the disc coming to rest.
-      slap(ctx, out, 980 / weight, 1.1, [0.001, 0.021], 0.14);
-      slap(ctx, out, 2600, 0.8, [0.0008, 0.014], 0.3);
-      slap(ctx, out, 5200, 0.5, [0.0006, 0.008], 0.16);
-      tone(ctx, out, (392 / weight) * j, [0.002, 0.21], 0.16, 'sine', 0.972);
-      tone(ctx, out, (646 / weight) * j, [0.0016, 0.15], 0.11, 'sine', 0.965);
-      tone(ctx, out, (1104 / weight) * j, [0.0012, 0.08], 0.075, 'sine', 0.956);
-      tone(ctx, out, (1830 / weight) * j, [0.001, 0.05], 0.035, 'sine', 0.95);
-      tone(ctx, out, (148 / weight) * j, [0.003, 0.3], 0.075, 'sine', 0.99);
-      thump(ctx, out, 320 / weight, [0.003, 0.17], 0.18);
-      sub(ctx, out, 80 / weight, 38, [0.003, 0.26], 0.11);
+      slap(ctx, out, 980 / weight, 1.1, [0.001, 0.021], 0.14 * played);
+      slap(ctx, out, 2600, 0.8, [0.0008, 0.014], 0.3 * played);
+      slap(ctx, out, 5200, 0.5, [0.0006, 0.008], 0.16 * played);
+      // The disc's own modes: not harmonic, not a chord, and identical on all
+      // four stops. These are resonances of a lump of steel, so they sit far
+      // apart and none of them is an octave or a fifth from another.
+      tone(ctx, out, 318 * j, [0.002, 0.21], 0.16 * played, 'sine', 0.972);
+      tone(ctx, out, 737 * j, [0.0016, 0.15], 0.11 * played, 'sine', 0.965);
+      tone(ctx, out, 1291 * j, [0.0012, 0.08], 0.075 * played, 'sine', 0.956);
+      tone(ctx, out, 2109 * j, [0.001, 0.05], 0.035 * played, 'sine', 0.95);
+      thump(ctx, out, 320 / weight, [0.003, 0.17], 0.18 * played);
+      sub(ctx, out, 80 / weight, 38, [0.003, 0.26], 0.11 * played);
     },
 
     bolt() {
@@ -564,7 +620,10 @@ export function createVaultSound(): VaultSound {
         detent(ctx, out, 0.35 + i * 0.12, [0.002, 0.02], 0.1, 1024, i * 0.022);
       }
       detent(ctx, out, 0.6, [0.003, 0.1], 0.32, 4096, 0.13);
-      tone(ctx, out, midi(38), [0.006, 0.3], 0.13, 'triangle', 0.55);
+      // Where a bass note used to sit, the bolt seats: a hard knock with the
+      // plate's ring in it, and no pitch that could be sung back.
+      clack(ctx, out, 470, 5.5, 0.28, 0.16, 0.128);
+      clack(ctx, out, 1180, 9, 0.16, 0.07, 0.134);
       // Bolt: a metallic knock with a ring in it.
       tone(ctx, out, 190, [0.002, 0.07], 0.12, 'square', 0.8);
       tone(ctx, out, 760, [0.002, 0.34], 0.05, 'triangle', 1.24);
@@ -578,10 +637,14 @@ export function createVaultSound(): VaultSound {
       resume();
       const { ctx, out } = l;
       const t0 = ctx.currentTime;
-      // Gears finding each other: a rising series, each one a little higher.
-      [1, 1.19, 1.41, 1.68, 2, 2.38, 2.83].forEach((r, i) => {
-        detent(ctx, out, 0.5 + i * 0.07, [0.003, 0.05], 0.24 - i * 0.02, 1024, i * 0.048);
-        tone(ctx, out, midi(50) * r * 0.5, [0.01, 0.1], 0.03, 'triangle', 1.01, i * 0.048);
+      // A bank of relays throwing in sequence, then the gears they let go.
+      // The old version climbed a scale — seven notes, each a little higher,
+      // which is a tune and not a mechanism. A mechanism is not in tune: it is
+      // seven identical steel contacts closing at uneven intervals, and the
+      // unevenness is the only thing carrying the sense of a sequence.
+      [0, 0.041, 0.093, 0.14, 0.205, 0.238, 0.31].forEach((at, i) => {
+        detent(ctx, out, 0.44 + (i % 3) * 0.09, [0.003, 0.045], 0.2 - i * 0.014, 1024, at);
+        clack(ctx, out, 210 + i * 37, 6, 0.05, 0.05 - i * 0.004, at + 0.004, 1024);
       });
 
       // The shackle lifts: a band sweeping upward under a short envelope.

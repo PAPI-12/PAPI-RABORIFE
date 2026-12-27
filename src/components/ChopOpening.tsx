@@ -80,16 +80,32 @@ const RING_R = 146;
 /** Wide enough to bridge the cuts in the glyphs, in logo units. */
 const SEAM_SEAL = 13;
 
-/** The letter sits inside the engraved scale with room to breathe. */
-const DIAL_LETTER = 0.4;
+/** The letter sits inside the engraved scale with room to breathe — and, since
+ *  the plate around it is now busy down to its rim, large enough to be the
+ *  thing the eye lands on first. */
+const DIAL_LETTER = 0.5;
 const BEZEL_OUT = 140;
 const BEZEL_IN = 124;
 const FACE_R = 122;
-const SCALE_SHORT = 115;
-const SCALE_LONG = 108;
 const PROGRESS_R = 150;
 const SWEEP_R = 118;
 const PITCH = 318;
+
+/* The detail rings, in dial-local units. A dial is read at three depths now:
+   the bezel that never moves, the scale that turns, and the light on top. */
+/** Half the side of a cached layer: the bezel and the scale are painted into
+ *  offscreen canvases at the size they are drawn at, and blitted. */
+const DIAL_EXT = 156;
+/** Ticks in the fixed outer ring. */
+const DIAL_FINE = 120;
+/** Engraved marks on the turning scale. */
+const DIAL_MARKS = 72;
+/** Where the micro-type runs round the plate. */
+const DIAL_TYPE_R = 128.5;
+/** The plate's own legend. Repeated whole, so the ring closes on a full stop
+ *  rather than in the middle of a word. */
+const DIAL_TYPE = 'CHOP · VAULT No 0158 · CRAFTING AWESOMENESS SINCE 2015 · ';
+const DIAL_TYPE_ROUNDS = 3;
 /** How far the bowl of the P stands off its stem while the vault is locked. */
 const BOLT = 20;
 /** The C's own box in logo units — the scale of the devour hangs off it. */
@@ -174,15 +190,144 @@ const buildShapes = (): Shapes => ({
 
 /* ── The dial ───────────────────────────────────────────────────────────── */
 
-/**
- * One dial, drawn in dial-local space: a fixed bezel with a slotted screw at
- * each corner and an index pointing in from the rim, and inside it a face
- * that turns with the letter — brushed plate, seventy-two engraved marks,
- * numerals whose value under the index is exactly the number the readout
- * below is showing.
+/* ── The two painted layers ───────────────────────────────────────────────
+ *
+ * A dial is drawn from three layers. Two of them never change: the bezel (the
+ * ring of a hundred and twenty ticks, the micro-type running round the plate,
+ * the four cardinal marks) and the scale that turns with the letter (seventy-
+ * two engraved marks, the degree drum, a hairline floor). The third — the
+ * bloom, the index, the light that says where the dial is in the combination —
+ * is drawn live, because that is the layer that breathes.
+ *
+ * The first two are text and teeth: sixty glyphs and two hundred strokes a
+ * dial, four dials, sixty frames a second. So each is painted once into an
+ * offscreen canvas at the size it is actually drawn at and then blitted, and a
+ * resize repaints them. Where there is no offscreen canvas to be had, the same
+ * two functions paint straight onto the dial every frame instead — the drawing
+ * is identical either way, only the cost differs.
  */
+type DialLayers = { key: string; bezel: HTMLCanvasElement | null; scale: HTMLCanvasElement | null };
+let dialLayers: DialLayers | null = null;
+
+const boneAt = (a: number) => `rgba(245,243,238,${a})`;
+
+/** Paints one layer into its own canvas, centred, in dial-local units. */
+const dialLayer = (px: number, paint: (c: CanvasRenderingContext2D, a: number) => void) => {
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(DIAL_EXT * 2 * px));
+    cv.height = cv.width;
+    const g = cv.getContext('2d');
+    if (!g) return null;
+    g.setTransform(px, 0, 0, px, DIAL_EXT * px, DIAL_EXT * px);
+    paint(g, 1);
+    return cv;
+  } catch {
+    return null;
+  }
+};
+
+/** The bezel: fixed, and read at every angle. */
+const paintBezel = (c: CanvasRenderingContext2D, a: number) => {
+  // The graticule. Every tenth long, the way a vernier is cut: the long ones
+  // can be counted at a glance and the short ones are what catch the light
+  // when the plate behind them turns.
+  c.lineCap = 'butt';
+  for (let k = 0; k < DIAL_FINE; k += 1) {
+    const long = k % 10 === 0;
+    const ang = (k / DIAL_FINE) * TAU;
+    const sn = Math.sin(ang), co = Math.cos(ang);
+    c.globalAlpha = a * (long ? 0.46 : 0.17);
+    c.strokeStyle = boneAt(0.95);
+    c.lineWidth = long ? 1.1 : 0.7;
+    c.beginPath();
+    c.moveTo(sn * BEZEL_OUT, -co * BEZEL_OUT);
+    c.lineTo(sn * (long ? 133 : 137), -co * (long ? 133 : 137));
+    c.stroke();
+  }
+
+  // The legend, cut into the plate one glyph at a time, each on its own
+  // tangent. Three whole rounds, so it closes on its own full stop.
+  const ring = DIAL_TYPE.repeat(DIAL_TYPE_ROUNDS);
+  c.font = '600 6.6px ui-monospace, SFMono-Regular, Menlo, monospace';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = boneAt(0.92);
+  c.globalAlpha = a * 0.4;
+  for (let i = 0; i < ring.length; i += 1) {
+    const ang = (i / ring.length) * TAU - Math.PI / 2;
+    c.save();
+    c.rotate(ang + Math.PI / 2);
+    c.fillText(ring[i], 0, -DIAL_TYPE_R);
+    c.restore();
+  }
+
+  // Four cardinal marks, outside the ring: the corners of the frame the dial
+  // is measured in.
+  c.globalAlpha = a * 0.5;
+  c.strokeStyle = boneAt(0.95);
+  c.lineWidth = 1;
+  for (let k = 0; k < 4; k += 1) {
+    const ang = (k / 4) * TAU - Math.PI / 2;
+    const sn = Math.sin(ang), co = Math.cos(ang);
+    c.beginPath();
+    c.moveTo(sn * 143, -co * 143);
+    c.lineTo(sn * 149, -co * 149);
+    c.stroke();
+  }
+};
+
+/** The scale: seventy-two teeth and the degree drum, turning with the letter. */
+const paintScale = (c: CanvasRenderingContext2D, a: number) => {
+  c.lineCap = 'butt';
+  for (let k = 0; k < DIAL_MARKS; k += 1) {
+    const sixth = k % 6 === 0;
+    const third = k % 3 === 0;
+    const ang = (k / DIAL_MARKS) * TAU;
+    const sn = Math.sin(ang), co = Math.cos(ang);
+    const inner = sixth ? 106 : third ? 112 : 116;
+    c.globalAlpha = a * (sixth ? 0.44 : third ? 0.28 : 0.15);
+    c.strokeStyle = boneAt(0.95);
+    c.lineWidth = sixth ? 1.2 : 0.8;
+    c.beginPath();
+    c.moveTo(sn * FACE_R, -co * FACE_R);
+    c.lineTo(sn * inner, -co * inner);
+    c.stroke();
+  }
+
+  // The degree drum: the number under the index is the number the readout
+  // beneath the dial is showing, to the degree.
+  c.font = '600 8px ui-monospace, SFMono-Regular, Menlo, monospace';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = boneAt(0.92);
+  for (let k = 0; k < 12; k += 1) {
+    const ang = (k / 12) * TAU - Math.PI / 2;
+    c.save();
+    c.rotate(ang + Math.PI / 2);
+    c.globalAlpha = a * 0.48;
+    c.fillText(String(k * 30).padStart(3, '0'), 0, -102);
+    c.restore();
+  }
+
+  // A hairline under the drum, so the scale has a floor to sit on.
+  c.globalAlpha = a * 0.22;
+  c.strokeStyle = boneAt(0.9);
+  c.lineWidth = 0.8;
+  c.beginPath();
+  c.arc(0, 0, 92, 0, TAU);
+  c.stroke();
+};
+
 /**
- * One dial, as light rather than as machinery.
+ * One dial, as light rather than as machinery, drawn round a technical plate.
+ *
+ * The plate is real: a fixed bezel with a graticule of a hundred and twenty
+ * ticks (every tenth long, the way a vernier is cut), the plate's legend set
+ * round it one glyph at a time, a cardinal mark at each quarter; and turning
+ * inside it, seventy-two engraved marks, a degree drum whose value under the
+ * index is exactly the number the readout beneath the dial is showing, a
+ * hairline floor, and a gauge of two arcs cut the way a depth gauge is cut.
  *
  * The reference the opening answers to is soft: a lit point, a halo round it,
  * one hairline circle, and a great deal of black. So a dial here is a bloom
@@ -233,24 +378,53 @@ const drawDialFace = (
   c.stroke();
   c.restore();
 
-  /* The scale turns with the letter: hairlines, all of one weight. */
-  c.save();
-  c.globalAlpha = alpha;
-  c.rotate(d.angle * RAD);
-  c.lineCap = 'butt';
-  for (let k = 0; k < 36; k += 1) {
-    const long = k % 3 === 0;
-    c.globalAlpha = alpha * (long ? 0.4 : 0.16) * (locked ? 0.7 : 1);
-    c.strokeStyle = bone + '0.95)';
-    c.lineWidth = long ? 1.1 : 0.8;
-    const a = (k / 36) * TAU;
-    const s2 = Math.sin(a), co = Math.cos(a);
-    c.beginPath();
-    c.moveTo(s2 * FACE_R, -co * FACE_R);
-    c.lineTo(s2 * (long ? SCALE_LONG : SCALE_SHORT), -co * (long ? SCALE_LONG : SCALE_SHORT));
-    c.stroke();
+  /* The two painted layers. The bezel is fixed and is read at every angle; the
+     scale turns with the letter, which is what makes the plate a *plate*. */
+  const m = c.getTransform();
+  const px = Math.hypot(m.a, m.b) || 1;
+  const key = String(Math.round(px * 100));
+  if (!dialLayers || dialLayers.key !== key) {
+    dialLayers = {
+      key,
+      bezel: dialLayer(px, paintBezel),
+      scale: dialLayer(px, paintScale),
+    };
   }
+  const dim = locked ? 0.72 : 1;
+  c.save();
+  if (dialLayers.bezel && dialLayers.scale) {
+    c.globalAlpha = alpha * dim;
+    c.drawImage(dialLayers.bezel, -DIAL_EXT, -DIAL_EXT, DIAL_EXT * 2, DIAL_EXT * 2);
+    c.rotate(d.angle * RAD);
+    c.drawImage(dialLayers.scale, -DIAL_EXT, -DIAL_EXT, DIAL_EXT * 2, DIAL_EXT * 2);
+  } else {
+    // No offscreen canvas: the same two layers, painted onto the dial itself.
+    c.globalAlpha = 1;
+    paintBezel(c, alpha * dim);
+    c.rotate(d.angle * RAD);
+    paintScale(c, alpha * dim);
+  }
+  c.restore();
 
+  /* The gauge: two arcs of turned steel, one bright and one faint, cut the way
+     a depth gauge is engraved. They turn with the plate, so a dial that is
+     standing still still has a mass and a direction; when the letter is home
+     the bright one goes lime and stops being decoration. */
+  c.save();
+  c.rotate(d.angle * RAD);
+  c.lineCap = 'round';
+  c.strokeStyle = locked ? lime : bone + '0.85)';
+  c.globalAlpha = alpha * (locked ? 0.46 : 0.3);
+  c.lineWidth = 2.4;
+  c.beginPath();
+  c.arc(0, 0, 82, -0.58, 0.58);
+  c.stroke();
+  c.globalAlpha = alpha * (locked ? 0.26 : 0.16);
+  c.lineWidth = 1;
+  c.beginPath();
+  c.arc(0, 0, 78, 1.45, 3.55);
+  c.stroke();
+  c.lineCap = 'butt';
   c.restore();
 
   /* The point. In the reference a fingertip rests on a lit dot inside a thin
@@ -1764,7 +1938,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     const on = !sound;
     setSound(on);
     player().setEnabled(on);
-    if (on) player().land(0);
+    if (on) player().click();
   };
 
   useScrollLock();
@@ -1911,6 +2085,8 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     let waterSoundAt = 0;
     /** The clip is wired into the audio graph once, and never twice. */
     let mediaOn = false;
+    /** When the escapement is next due to let a tooth go. */
+    let clockAt = 0;
     let layout: Layout | null = null;
     /** When the film itself stops. The film decides its own length: the first
      *  frame the browser reports `ended` on is the last frame, and the dissolve
@@ -1987,6 +2163,24 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
       soundRef.current?.setSpeed(
         driven && v.step < LETTERS.length ? Math.min(1, Math.abs(driven.velocity) / 2200) : 0,
       );
+
+      // The clock inside the door. One tooth a second for as long as the vault
+      // is armed and nobody's hand is on it — an escapement does not care
+      // whether the visitor is ready, which is the whole reason it is
+      // unsettling. It stops under a turn (a tick inside the detents blurs
+      // both, and the detents are the instrument) and it stops for good when
+      // the last letter lands.
+      if (v.step < LETTERS.length && !leavingRef.current && t < T.devour[0]) {
+        if (now - v.touchedAt > 520) {
+          if (!clockAt) clockAt = now + 700;
+          else if (now >= clockAt) {
+            soundRef.current?.clock();
+            clockAt = now + 1000;
+          }
+        } else {
+          clockAt = now + 700;
+        }
+      }
 
       // The combination, read live: where each letter stands, and how close
       // it is to home, to the degree.
@@ -2227,7 +2421,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
           {!open && (
             <>
               <p className="font-display text-2xl leading-tight text-[#f5f3ee] [word-spacing:0.14em] md:text-4xl">
-                {started ? `Turn the ${LETTERS[step]}` : 'Unlock combination'}
+                {`Turn the ${LETTERS[step]}`}
               </p>
               <p className="mt-2 text-sm text-[#b9b9b0] md:text-base">
                 {started
@@ -2293,14 +2487,24 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
           </span>
           Sound
         </button>
+        {/* The letter being unlocked, standing where the words used to be.
+            "Unlock combination" was a sentence about the vault; the letter is
+            the vault. It is the letter that is due — C, then H, O, P, and P
+            again once the word is open — so the plate reads the combination
+            back to the visitor as they work it. Pressing it starts the vault
+            (every other way of turning a dial does too); once the vault is
+            started there is nothing here to press, only something to read. */}
         <button
           type="button"
           onClick={start}
           disabled={started}
-          className="chop-unlock rounded-full px-6 py-3 text-sm font-bold text-[#000000] transition-opacity duration-[400ms] disabled:pointer-events-none disabled:opacity-0"
+          aria-label={`Combination letter ${LETTERS[Math.min(step, P)]}`}
+          className="chop-letter flex h-16 w-16 items-center justify-center justify-self-center rounded-full text-[#000000] disabled:pointer-events-none md:h-[4.5rem] md:w-[4.5rem]"
           style={{ backgroundColor: css(CHOP_LIME) }}
         >
-          Unlock combination
+          <b className="font-display text-[2.1rem] leading-none md:text-[2.4rem]">
+            {LETTERS[Math.min(step, P)]}
+          </b>
         </button>
         <button
           type="button"
