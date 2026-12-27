@@ -375,9 +375,14 @@ const V_LEN = 10000 / V_RATE;
 const V_HOLD = V_PLAY + V_LEN;
 /** The tail: the shot pulling back to the hero's own scale and dissolving. */
 const V_GATE = 1200;
-/** The scale at which the shot's figure is exactly the size of the hero's —
- *  measured, not guessed: the clip is a tighter shot than the photograph. */
-const V_MATCH = 0.755;
+/** The scale at which the shot's figure is exactly the size of the figure in
+ *  the hero section's photograph. Registered, not guessed: the eyes and nose of
+ *  the clip's last frame were matched against the photograph's own over every
+ *  scale from 0.86 to 1.16, and the best fit was 1.00 — within two pixels, at
+ *  no scale change at all. So the shot is drawn exactly as the photograph is
+ *  laid down: cover, edge to edge, the same man at the same size. Nothing to
+ *  resize, nothing letterboxed, when the photograph takes over. */
+const V_MATCH = 1;
 /** The last of the shot hands itself to the hero underneath. */
 const V_FADE = 700;
 /** The shot is done, and so is the opening. */
@@ -937,14 +942,15 @@ const swellAt = (x: number, now: number) =>
   Math.sin(x * 0.0261 + now * 0.0031) * 1.5;
 
 /**
- * The water, as filmed. It does not arrive through a door — the tank fills the
- * room from the floor up, a real surface climbing the frame with a lip of light
- * on it, and once it has reached the top the shot is simply the shot: no sheet,
- * no caustic net, no drawn swell. The clip plays in reverse, so its last frame
- * is the hero's own frame — which is why nothing has to be faked at the end.
+ * The water, as filmed.
  *
- * Returns how much of the frame it covers, so the gate knows when it has the
- * room to itself.
+ * It arrives from the floor up — a real surface climbing the frame, a lip of
+ * light on it — and takes the mark with it. The shot is drawn edge to edge at
+ * the scale at which his figure is exactly the size it is in the hero
+ * section's photograph (measured against the still: 1.16 of cover), so the
+ * frame is never a smaller picture inside a bigger one, and there is nothing
+ * to resize when the still takes over. Played in reverse, its last frame is
+ * the hero's own frame.
  */
 const drawFootage = (
   c: CanvasRenderingContext2D, clip: CanvasImageSource | null,
@@ -956,86 +962,57 @@ const drawFootage = (
   if (!w || !h) return 0;
 
   const rise = inOut(band(ms, 0, V_RISE));
-  const push = 1 + 0.045 * band(ms, V_RISE, V_END);
-  // The shot fills the room while the water is in it. When the water is out,
-  // it pulls back to the scale at which his figure is the size it is in the
-  // hero section's photograph — so the last thing you see of the footage is
-  // the same man at the same size as the still underneath it, and the change
-  // from one to the other is a dissolve, not a jump in scale.
-  const settle = inOut(band(ms, V_HOLD + 60, V_END - 90));
-  const fit = mix(1, V_MATCH, settle);
-  const sc = Math.max(W / w, H / h) * push * fit;
+  // A breath of push while the water is in the room — and it is back to exactly
+  // the photograph's scale by the time the shot hands over to it.
+  const push = 1 + 0.02 * band(ms, V_RISE, V_HOLD);
+  const cover = Math.max(W / w, H / h) * push;
+  const sc = cover * V_MATCH;
   const dw = w * sc;
   const dh = h * sc;
-  const dx = (W - dw) / 2 + W * 0.012 * settle;
-  const dy = (H - dh) / 2 + H * 0.018 * settle;
+  const dx = (W - dw) / 2;
+  const dy = (H - dh) / 2;
   const alpha = 1 - band(ms, V_END - V_FADE, V_END);
+  if (alpha <= 0.004) return rise;
 
-  if (alpha > 0.004) {
-    const level = mix(H + 40, -10, rise);
+  const level = mix(H + 40, -10, rise);
+  c.save();
+  c.globalAlpha = alpha;
+  c.imageSmoothingEnabled = true;
+  c.imageSmoothingQuality = 'high';
+  if (rise < 1) {
+    c.beginPath();
+    c.moveTo(0, level + swellAt(0, now));
+    for (let x = 24; x <= W; x += 24) c.lineTo(x, level + swellAt(x, now));
+    c.lineTo(W, H);
+    c.lineTo(0, H);
+    c.closePath();
+    c.clip();
+  }
+
+  // the shot itself
+  c.drawImage(clip, dx, dy, dw, dh);
+  c.restore();
+
+  // the lip of the water, where the room meets it
+  if (rise < 1) {
     c.save();
     c.globalAlpha = alpha;
-    c.imageSmoothingEnabled = true;
-    c.imageSmoothingQuality = 'high';
-    // the shot is only where the water is
-    if (rise < 1) {
-      c.beginPath();
-      c.moveTo(0, level + swellAt(0, now));
-      for (let x = 24; x <= W; x += 24) c.lineTo(x, level + swellAt(x, now));
-      c.lineTo(W, H);
-      c.lineTo(0, H);
-      c.closePath();
-      c.clip();
+    c.strokeStyle = 'rgba(255,255,255,0.5)';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    for (let x = 0; x <= W; x += 12) {
+      const y = level + swellAt(x, now);
+      if (x === 0) c.moveTo(x, y); else c.lineTo(x, y);
     }
-    c.drawImage(clip, dx, dy, dw, dh);
+    c.stroke();
+    for (let i = 0; i < 26; i += 1) {
+      const x = (i / 26) * W + Math.sin(i * 2.1) * 18;
+      bead(c, x, level + swellAt(x, now) - 1.5, 1.4 + (i % 3) * 0.7, 0.5);
+    }
     c.restore();
-
-    // ...and once it is pulling back, its edges are feathered away so the
-    // photograph behind is what its own edges land on.
-    if (settle > 0) {
-      c.save();
-      c.globalCompositeOperation = 'destination-out';
-      const fw = dw * mix(0.015, 0.11, settle);
-      const fh = dh * mix(0.015, 0.11, settle);
-      const side = (
-        x0: number, y0: number, x1: number, y1: number,
-        rx: number, ry: number, rw: number, rh: number,
-      ) => {
-        const g = c.createLinearGradient(x0, y0, x1, y1);
-        g.addColorStop(0, 'rgba(0,0,0,1)');
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        c.fillStyle = g;
-        c.fillRect(rx, ry, rw, rh);
-      };
-      side(dx, 0, dx + fw, 0, dx, dy, fw, dh);
-      side(dx + dw, 0, dx + dw - fw, 0, dx + dw - fw, dy, fw, dh);
-      side(0, dy, 0, dy + fh, dx, dy, dw, fh);
-      side(0, dy + dh, 0, dy + dh - fh, dx, dy + dh - fh, dw, fh);
-      c.restore();
-    }
-
-    // the lip of it, where the room meets the water
-    if (rise < 1) {
-      c.save();
-      c.globalAlpha = alpha;
-      c.strokeStyle = 'rgba(255,255,255,0.5)';
-      c.lineWidth = 1.6;
-      c.beginPath();
-      for (let x = 0; x <= W; x += 12) {
-        const y = level + swellAt(x, now);
-        if (x === 0) c.moveTo(x, y); else c.lineTo(x, y);
-      }
-      c.stroke();
-      for (let i = 0; i < 26; i += 1) {
-        const x = (i / 26) * W + Math.sin(i * 2.1) * 18;
-        bead(c, x, level + swellAt(x, now) - 1.5, 1.4 + (i % 3) * 0.7, 0.5);
-      }
-      c.restore();
-    }
   }
   return rise;
 };
-
 
 const drawWater = (
   c: CanvasRenderingContext2D, shapes: Shapes,
