@@ -952,21 +952,30 @@ const drawFootage = (
 
   const rise = inOut(band(ms, 0, V_RISE));
   // A breath of push while the water is in the room — and it is back to exactly
-  // the photograph's scale by the time the shot hands over to it.
+  // the still's scale by the time the shot hands over to it.
   const push = 1 + 0.02 * band(ms, V_RISE, V_HOLD);
-  // The photograph's scale, not the shot's: the shot is a 16:9 cut of a 1.42
-  // still, so filling the frame with it means drawing it larger than the still
-  // and cropping its sides. Never again.
-  const sc = Math.max(W / HERO_W, H / HERO_H) * V_MATCH * push;
+  // The shot is never cropped. It is fitted: the whole 16:9 frame is on screen
+  // in every window there is, and where the window is a different shape from
+  // the shot, the still it was cut from stands behind it — so the picture is
+  // always the room, never a window cut into it.
+  const sc = Math.min(W / w, H / h) * V_MATCH * push;
   const dw = w * sc;
   const dh = h * sc;
   const dx = (W - dw) / 2;
-  const dy = (H - dh) / 2;
-  // What the shot does not reach: on a 16:10 screen, a little at the top and
-  // the bottom. The photograph carries those, and only once the tank is full —
-  // before that the room above the waterline is still black.
+  // The photograph sits at the hero section's own object-position (50% 46%,
+  // 42% on a phone), and the shot rides with it, so the two are registered the
+  // way they are registered in the still: same scale, same place.
+  const posY = W >= 768 ? 0.46 : 0.42;
+  const ps = Math.max(W / HERO_W, H / HERO_H);
+  const ph = HERO_H * ps;
+  const shift = (H - ph) * (posY - 0.5);
+  const dy = (H - dh) / 2 + shift;
+
   const bandTop = Math.max(0, dy);
   const bandBottom = Math.max(0, H - (dy + dh));
+  const bandLeft = Math.max(0, dx);
+  const bandRight = Math.max(0, W - (dx + dw));
+
   const alpha = 1 - band(ms, V_END - V_FADE, V_END);
   if (alpha <= 0.004) return rise;
 
@@ -985,61 +994,50 @@ const drawFootage = (
     c.clip();
   }
 
-  // The room the shot sits in, where the shot does not reach it. It is the
-  // same photograph at the same scale, so nothing moves and nothing changes
-  // size at the join — the picture simply continues.
-  if (rise > 0.995 && (bandTop > 1 || bandBottom > 1) && heroPlateReady()) {
-    const pw = HERO_W * sc;
-    const ph = HERO_H * sc;
-    c.globalAlpha = alpha;
-    c.drawImage(heroPlate.img as HTMLImageElement, (W - pw) / 2, (H - ph) / 2, pw, ph);
+  // The still, standing behind the shot and continuing it wherever the window
+  // is a different shape from the film. Only once the tank is full: above the
+  // waterline the room is still black, and the hero is not revealed early.
+  if (rise > 0.995 && heroPlateReady()) {
+    const pw = HERO_W * ps;
+    c.drawImage(heroPlate.img as HTMLImageElement, (W - pw) / 2, (H - ph) * posY, pw, ph);
   }
 
-  // the shot itself
+  // The shot itself: whole, centred, at the still's own scale.
   c.drawImage(clip, dx, dy, dw, dh);
 
-  // ...and its edges feathered into the photograph that carries it, so there
-  // is a place where the water ends but no line where it ends.
-  if (rise > 0.995 && (bandTop > 1 || bandBottom > 1)) {
+  // Its edges are masked into the still — a soft band at the top and the foot
+  // always, and a wider one where the window leaves a margin — so there is a
+  // place where the film ends but no line where it ends.
+  if (rise > 0.995 && heroPlateReady()) {
     c.save();
     c.globalCompositeOperation = 'destination-out';
-    const f = Math.min(90, Math.max(28, Math.min(bandTop || 90, bandBottom || 90) * 1.4));
-    if (bandTop > 1) {
-      const g = c.createLinearGradient(0, dy, 0, dy + f);
+    // Long, because the film and the still were graded a little differently
+    // and a short blend shows the join as a change of exposure rather than as
+    // a change of anything else.
+    const soft = Math.max(28, Math.min(52, H * 0.05));
+    const fade = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number) => {
+      const g = c.createLinearGradient(x0, y0, x1, y1);
       g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(0.45, 'rgba(0,0,0,0.72)');
       g.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g;
-      c.fillRect(0, dy, W, f);
-    }
-    if (bandBottom > 1) {
-      const g = c.createLinearGradient(0, dy + dh, 0, dy + dh - f);
-      g.addColorStop(0, 'rgba(0,0,0,1)');
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = g;
-      c.fillRect(0, dy + dh - f, W, f);
-    }
+      c.fillRect(rx, ry, rw, rh);
+    };
+    const vt = Math.min(bandTop + soft, bandBottom + soft, dh * 0.3);
+    fade(0, dy, 0, dy + vt, 0, dy, W, vt);
+    fade(0, dy + dh, 0, dy + dh - vt, 0, dy + dh - vt, W, vt);
+    const hs = Math.min(soft, dw * 0.28);
+    if (bandLeft > 1) fade(dx, 0, dx + hs, 0, dx, dy, hs, dh);
+    if (bandRight > 1) fade(dx + dw, 0, dx + dw - hs, 0, dx + dw - hs, dy, hs, dh);
+    // What the mask cut away is put back from behind, not left open: the still
+    // is laid under the feathered edge so the blend is a blend between two
+    // pictures and never a hole in one of them.
+    c.globalCompositeOperation = 'destination-over';
+    const pw2 = HERO_W * ps;
+    c.drawImage(heroPlate.img as HTMLImageElement, (W - pw2) / 2, (H - ph) * posY, pw2, ph);
     c.restore();
   }
   c.restore();
-
-  // the lip of the water, where the room meets it
-  if (rise < 1) {
-    c.save();
-    c.globalAlpha = alpha;
-    c.strokeStyle = 'rgba(255,255,255,0.5)';
-    c.lineWidth = 1.6;
-    c.beginPath();
-    for (let x = 0; x <= W; x += 12) {
-      const y = level + swellAt(x, now);
-      if (x === 0) c.moveTo(x, y); else c.lineTo(x, y);
-    }
-    c.stroke();
-    for (let i = 0; i < 26; i += 1) {
-      const x = (i / 26) * W + Math.sin(i * 2.1) * 18;
-      bead(c, x, level + swellAt(x, now) - 1.5, 1.4 + (i % 3) * 0.7, 0.5);
-    }
-    c.restore();
-  }
   return rise;
 };
 
