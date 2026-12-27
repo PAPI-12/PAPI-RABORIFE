@@ -74,9 +74,6 @@ const T = {
 /** The C reaches the end of the corridor here and flips for the centre. */
 const RUN_END = 0.62;
 
-/** Where the sheet has drawn back far enough to show the glass — the
- *  homepage is let in here, while the water is still running off the edges. */
-const REVEAL_AT = 0.52;
 /** Where it has cleared the corners: the overlay itself can go. */
 const CLEAR_AT = 0.8;
 
@@ -349,6 +346,43 @@ const drawDialFace = (
 /* ── The water ─────────────────────────────────────────────────────────── */
 
 /**
+ * The burst is a PHOTOGRAPH.
+ *
+ * It used to be painted: a vector sheet with a gradient, foam strokes and
+ * punched droplets, which read as blue paint on a black plate and matched
+ * nothing else on the site. Water is not a shape you can draw with paths — it
+ * is light in a torn surface — so the sheet is a real high-speed photograph,
+ * keyed off its black background (alpha from luminance, colour un-premultiplied
+ * so it composites honestly over anything) and shipped as one 1000px WebP.
+ *
+ * Everything around it is still drawn: the torn hole the burst tears in the
+ * plate, the spray thrown past the sheet, and the droplets it leaves on the
+ * glass. Those are what animate it.
+ */
+const BURST_SRC = '/images/water-burst-1000.webp';
+let burstImg: HTMLImageElement | null = null;
+
+const burstOf = (): HTMLImageElement | null => {
+  if (!burstImg) {
+    try {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = BURST_SRC;
+      burstImg = img;
+    } catch {
+      burstImg = null;
+    }
+  }
+  return burstImg && burstImg.complete && burstImg.naturalWidth > 0 ? burstImg : null;
+};
+
+/** Start the download early; the burst must not arrive mid-splash. */
+const burstReady = () => {
+  burstOf();
+  return !!burstImg && burstImg.complete && burstImg.naturalWidth > 0;
+};
+
+/**
  * Spray thrown out ahead of the burst, fixed for the life of the page so the
  * explosion is the same shape every time rather than a new random one each
  * frame — which is what makes it read as one event and not as static.
@@ -377,25 +411,7 @@ const FINGERS: Array<{ a: number; w: number; len: number }> = (() => {
   }));
 })();
 
-/**
- * Beads of rain riding ON the sheet.
- *
- * The hero's window is beaded with rain; the water that bursts out of the C
- * is that same glass, so the sheet wears the same beads. They are what makes
- * the burst read as wet glass rather than as a grey wash, and they tie the
- * splash to the pane the homepage opens behind.
- */
-const BEADS: Array<{ a: number; d: number; s: number }> = (() => {
-  let s = 0x7f4a7c15;
-  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  return Array.from({ length: 54 }, () => ({
-    a: rnd() * TAU,
-    d: 0.14 + Math.pow(rnd(), 0.6) * 0.82,
-    s: 0.006 + Math.pow(rnd(), 1.7) * 0.03,
-  }));
-})();
-
-/** Droplets left clinging to the pane as the sheet draws back. */
+/** Droplets left clinging to the pane as the water clears off it. */
 const CLING: Array<{ a: number; d: number; sz: number; drop: number }> = (() => {
   let s = 0x6ac24e17;
   const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
@@ -440,56 +456,21 @@ const wavy = (
 };
 
 /**
- * Clear water, not blue water.
+ * The burst, then the drain.
  *
- * The splash is the SAME water that is waiting on the hero's window: warm
- * bone highlights over graphite, which is the palette of the rained-on pane
- * the homepage opens behind (public/images/hero-rain-pane-*.webp). It used to
- * be blue — the reflex — and no amount of foam could stop it reading as paint
- * on a black plate, in a palette the rest of the site never uses. Water has no
- * colour of its own; what gives it a body is the light it throws and what it
- * refracts, so the sheet is drawn as a pale glass with the plate bent through
- * it, and the hue is the pane's own.
- */
-const WATER_TOP = 'rgba(247,244,237,0.92)';
-const WATER_MID = 'rgba(233,228,217,0.62)';
-const WATER_DEEP = 'rgba(203,198,188,0.46)';
-const WATER_FLOOR = 'rgba(120,117,110,0.52)';
-
-/** One offscreen sheet, so the thinning film can be composited as one body. */
-type Sheet = { cv: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
-let sheet: Sheet | null = null;
-const sheetFor = (W: number, H: number, dpr: number): Sheet | null => {
-  const w = Math.round(W * dpr);
-  const h = Math.round(H * dpr);
-  if (sheet && sheet.cv.width === w && sheet.cv.height === h) return sheet;
-  try {
-    const cv = document.createElement('canvas');
-    cv.width = w;
-    cv.height = h;
-    const ctx = cv.getContext('2d');
-    if (!ctx) return null;
-    sheet = { cv, ctx };
-    return sheet;
-  } catch {
-    return null;
-  }
-};
-
-/**
- * The burst, then the recession.
+ * `w` runs 0 → 1 while the water comes out of the C; `g` runs 0 → 1 while it
+ * clears off the glass. In both halves the hero is BEHIND the canvas: the
+ * black plate the C stood on is not painted away, it is TORN away — a torn,
+ * soft-edged hole opens from the mark outwards while the burst comes through
+ * it, so what the water breaks into is the homepage hero and nothing else.
  *
- * The film is drawn onto its own surface so it can thin and tear the way a
- * real sheet does, then composited over the plate — with the plate refracted
- * back through it, smeared, which is what sells water as water rather than as
- * paint. During the recession there is no plate at all: the hole in the film
- * is the homepage showing through, and it leaves droplets clinging to the
- * glass behind it.
+ * Then the drain: the same torn hole opens inside the burst itself and eats it
+ * outward until the hero is standing there, with a few drops still running off
+ * the glass he is behind.
  */
 const drawWater = (
   c: CanvasRenderingContext2D, W: number, H: number, dpr: number, now: number,
   w: number, g: number, under: (() => void) | null,
-  refract: ((c2: CanvasRenderingContext2D) => void) | null,
 ) => {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.globalCompositeOperation = 'source-over';
@@ -497,151 +478,65 @@ const drawWater = (
 
   const x = W / 2;
   const y = H / 2;
-  // Well past the corners: the torn rim never leaves a sliver of plate showing
-  // on the way out, and the film is still clearing the corners when the
-  // homepage is let go.
-  const reach = Math.hypot(Math.max(x, W - x), Math.max(y, H - y)) * 1.3 + 10;
+  const reach = Math.hypot(Math.max(x, W - x), Math.max(y, H - y)) * 1.2 + 10;
   const phase = now / 340;
-  const film = sheetFor(W, H, dpr);
-  const sctx = film ? film.ctx : null;
+  const burst = burstOf();
+  const min = Math.min(W, H);
 
-  const grad = (ctx: CanvasRenderingContext2D) => {
-    const gr = ctx.createLinearGradient(0, 0, 0, H);
-    gr.addColorStop(0, WATER_TOP);
-    gr.addColorStop(0.3, 'rgba(240,236,226,0.74)');
-    gr.addColorStop(0.62, WATER_MID);
-    gr.addColorStop(0.86, WATER_DEEP);
-    gr.addColorStop(1, WATER_FLOOR);
-    return gr;
+  /** Everything except a torn hole, for even-odd clips. */
+  const around = (hole: number, fingers: number) => {
+    c.beginPath();
+    c.rect(-W * 0.15, -H * 0.15, W * 1.3, H * 1.3);
+    wavy(c, x, y, hole, phase, 0.12, fingers);
   };
 
   if (g <= 0) {
-    // The plate, and the C still standing on it: without that underlay the
-    // single frame between the devour and the burst would be an empty plate.
+    /* --- the burst --- */
     if (under) under();
     else { c.fillStyle = '#000000'; c.fillRect(0, 0, W, H); }
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.globalCompositeOperation = 'source-over';
-    c.globalAlpha = 1;
 
-    const r = reach * Math.pow(band(w, 0, 0.55), 0.75);
-    const fade = 1 - band(w, 0.74, 1);
-    const thin = mix(0.42, 1, band(w, 0, 0.4));
-
-    if (film && sctx && r > 2) {
-      /* --- the film, on its own surface --- */
-      sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      sctx.globalCompositeOperation = 'source-over';
-      sctx.clearRect(0, 0, W, H);
-      sctx.globalAlpha = thin;
-      sctx.fillStyle = grad(sctx);
-      sctx.beginPath();
-      wavy(sctx, x, y, r, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
-      sctx.fill();
-
-      // The beads, riding the sheet and clipped to it.
-      if (r > 60) {
-        sctx.save();
-        sctx.beginPath();
-        wavy(sctx, x, y, r * 0.98, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
-        sctx.clip();
-        for (const b of BEADS) {
-          const bs = Math.max(1.6, r * b.s);
-          const bx = x + Math.cos(b.a) * r * b.d;
-          const by = y + Math.sin(b.a) * r * b.d;
-          const bg = sctx.createRadialGradient(bx - bs * 0.35, by - bs * 0.35, 0, bx, by, bs);
-          // A bead, not a bokeh: a bright core, a wet body and a darker
-          // rim, which is what makes a droplet read at any size.
-          bg.addColorStop(0, 'rgba(255,255,255,0.9)');
-          bg.addColorStop(0.5, 'rgba(250,247,240,0.5)');
-          bg.addColorStop(0.84, 'rgba(126,123,116,0.3)');
-          bg.addColorStop(1, 'rgba(126,123,116,0)');
-          sctx.globalAlpha = 0.75 * fade;
-          sctx.fillStyle = bg;
-          sctx.beginPath();
-          sctx.ellipse(bx, by, bs * 0.9, bs, b.a, 0, TAU);
-          sctx.fill();
-        }
-        sctx.restore();
-        sctx.globalAlpha = thin;
-      }
-
-      // Foam collects on the tear, broken up rather than ruled round.
-      sctx.globalAlpha = 0.6 * fade * thin;
-      sctx.strokeStyle = '#ffffff';
-      sctx.lineCap = 'round';
-      sctx.lineWidth = Math.max(2, r * 0.03);
-      sctx.setLineDash([r * 0.075, r * 0.05]);
-      sctx.beginPath();
-      wavy(sctx, x, y, r * 0.985, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
-      sctx.stroke();
-      sctx.setLineDash([]);
-      // A paler crown riding just inside the tear.
-      sctx.globalAlpha = 0.24 * fade * thin;
-      sctx.fillStyle = WATER_TOP;
-      sctx.beginPath();
-      wavy(sctx, x, y, r * 0.84, phase * 1.3 + 1.1, 0.16, mix(0, 0.7, band(w, 0.1, 0.6)));
-      sctx.fill();
-
-      c.drawImage(film.cv, 0, 0, W, H);
-
-      // The plate bent through the film: a smeared, magnified copy of what is
-      // behind it, which is the single strongest cue that this is water.
-      if (refract) {
-        const k = 1 - band(w, 0.35, 0.75);
-        if (k > 0.02) {
-          c.save();
-          c.beginPath();
-          wavy(c, x, y, r, phase, 0.11, mix(0.2, 1, band(w, 0, 0.5)));
-          c.clip();
-          for (const m of [1.03, 1.07, 1.12]) {
-            c.globalAlpha = 0.16 * k;
-            c.save();
-            c.translate(x, y);
-            c.scale(m, m);
-            c.translate(-x, -y);
-            refract(c);
-            c.restore();
-          }
-          c.restore();
-          c.globalAlpha = 1;
-        }
-      }
-    } else if (r > 2) {
-      // No offscreen surface available: draw the film straight onto the plate.
-      c.globalAlpha = thin;
-      c.fillStyle = grad(c);
+    // The plate the C stood on is TORN away from the middle out — punched out
+    // of the film, not faded — and the hero is what is behind it. The tear
+    // leads the burst by a beat so the water is already hitting a visible
+    // homepage when it arrives, instead of arriving onto a black plate and
+    // being replaced by the hero afterwards.
+    const hole = reach * Math.pow(band(w, 0.16, 0.86), 1.25);
+    if (hole > 2) {
+      c.save();
+      c.globalCompositeOperation = 'destination-out';
+      // Soft, ragged edge: solid well inside the tear, gone at its rim.
+      const soft = c.createRadialGradient(x, y, hole * 0.55, x, y, hole * 1.04);
+      soft.addColorStop(0, 'rgba(0,0,0,1)');
+      soft.addColorStop(0.55, 'rgba(0,0,0,0.96)');
+      soft.addColorStop(0.85, 'rgba(0,0,0,0.5)');
+      soft.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = soft;
       c.beginPath();
-      wavy(c, x, y, r, phase, 0.11, 1);
+      wavy(c, x, y, hole, phase, 0.14, mix(0.25, 1, band(w, 0.1, 0.7)));
       c.fill();
-      c.globalAlpha = 1;
+      c.restore();
     }
 
-    // Specular: the light raking across the face of the moving sheet.
-    if (r > 40) {
-      c.globalAlpha = 0.3 * fade * thin;
-      c.fillStyle = '#ffffff';
-      for (let i = 0; i < 4; i += 1) {
-        const a = -2.2 + i * 1.5 + Math.sin(now / 1500 + i) * 0.2;
-        const rr = r * (0.3 + i * 0.14);
-        c.save();
-        c.translate(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-        c.rotate(a + Math.PI / 2);
-        c.beginPath();
-        c.ellipse(0, 0, r * 0.16, Math.max(2, r * 0.02), 0, 0, TAU);
-        c.fill();
-        c.restore();
-      }
-      c.globalAlpha = 1;
+    // The sheet itself: it comes out of the mark and keeps opening toward the
+    // camera until it is past the frame.
+    if (burst) {
+      const d = min * mix(0.46, 2.4, out(band(w, 0, 0.7)));
+      c.save();
+      c.globalAlpha = Math.min(1, band(w, 0, 0.08)) * mix(1, 0.84, band(w, 0.5, 1));
+      c.translate(x, y);
+      c.rotate(-0.05 + 0.17 * out(band(w, 0, 1)));
+      c.drawImage(burst, -d / 2, -d / 2, d, d);
+      c.restore();
     }
 
-    // Mist and spray: ahead of the tear where it reads against the plate.
+    // Spray thrown past the sheet, so the burst keeps moving after the
+    // photograph has said everything it can.
     c.fillStyle = '#ffffff';
     for (const d of DROPS) {
       const k = Math.max(0, band(w, d.lag * 0.3, 0.66));
       if (k <= 0) continue;
-      const rr = r * d.sp * out(k);
-      c.globalAlpha = 0.75 * (1 - k * k) * fade;
+      const rr = reach * 0.72 * d.sp * out(k);
+      c.globalAlpha = 0.7 * (1 - k * k);
       c.beginPath();
       c.ellipse(x + Math.cos(d.a) * rr, y + Math.sin(d.a) * rr,
         d.sz * (1 + k * 1.7), d.sz * 0.6, d.a + d.spin, 0, TAU);
@@ -651,51 +546,25 @@ const drawWater = (
     return;
   }
 
-  /* --- The recession: the film is the whole screen, and the homepage is the
-         hole opening in the middle of it. --- */
-  const hole = reach * inOut(g);
-  if (film && sctx) {
-    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    sctx.globalCompositeOperation = 'source-over';
-    sctx.clearRect(0, 0, W, H);
-    sctx.globalAlpha = mix(1, 0.9, g);
-    sctx.fillStyle = grad(sctx);
-    sctx.beginPath();
-    sctx.rect(0, 0, W, H);
-    if (hole > 2) wavy(sctx, x, y, hole, phase, 0.13, mix(1, 0.35, g));
-    sctx.fill('evenodd');
-
+  /* --- the drain: the hole opens in the middle of the water --- */
+  if (burst) {
+    const hole = reach * inOut(g);
+    const d = min * mix(2.4, 3.15, inOut(g));
+    c.save();
     if (hole > 2) {
-      // The torn edge of the retreating film.
-      sctx.globalAlpha = 0.55 * (1 - g * 0.55);
-      sctx.strokeStyle = '#ffffff';
-      sctx.lineCap = 'round';
-      sctx.lineWidth = Math.max(2, hole * 0.022);
-      sctx.setLineDash([hole * 0.07, hole * 0.05]);
-      sctx.beginPath();
-      wavy(sctx, x, y, hole, phase, 0.13, mix(1, 0.35, g));
-      sctx.stroke();
-      sctx.setLineDash([]);
-      sctx.globalAlpha = 0.14 * (1 - g);
-      sctx.fillStyle = WATER_TOP;
-      sctx.beginPath();
-      wavy(sctx, x, y, hole * 1.09, phase * 1.4 + 2, 0.15, mix(1, 0.3, g));
-      sctx.fill();
+      around(hole, mix(1, 0.4, g));
+      c.clip('evenodd');
     }
-    c.drawImage(film.cv, 0, 0, W, H);
-  } else {
-    c.globalAlpha = mix(1, 0.9, g);
-    c.fillStyle = grad(c);
-    c.beginPath();
-    c.rect(0, 0, W, H);
-    if (hole > 2) wavy(c, x, y, hole, phase, 0.13, mix(1, 0.35, g));
-    c.fill('evenodd');
+    c.globalAlpha = 1 - Math.pow(g, 1.6);
+    c.translate(x, y);
+    c.rotate(0.12 + 0.1 * g);
+    c.drawImage(burst, -d / 2, -d / 2, d, d);
+    c.restore();
   }
-  c.globalAlpha = 1;
 
   // What the water leaves behind on the glass: droplets that appear as the
-  // tear passes them, hang for a beat, then run and fade into the rain that
-  // is already there. This is the seam between the splash and the pane.
+  // tear passes them, hang for a beat, then run and fade into the rain that is
+  // already there. This is the seam between the splash and the pane.
   const cleared = inOut(g) * reach;
   for (const d of CLING) {
     const px = x + Math.cos(d.a) * d.d * reach;
@@ -737,9 +606,9 @@ const drawWater = (
   if (spray < 1) {
     for (const d of DROPS) {
       const k = band(g, 0, 0.45);
-      c.globalAlpha = 0.45 * (1 - k) * (1 - d.lag);
+      c.globalAlpha = 0.4 * (1 - k) * (1 - d.lag);
       c.beginPath();
-      c.ellipse(x + Math.cos(d.a) * reach * d.sp, y + Math.sin(d.a) * reach * d.sp,
+      c.ellipse(x + Math.cos(d.a) * reach * 0.72 * d.sp, y + Math.sin(d.a) * reach * 0.72 * d.sp,
         d.sz * (1 + k * 2), d.sz * 0.6, d.a + d.spin, 0, TAU);
       c.fill();
     }
@@ -830,14 +699,6 @@ const runOf = (L: Layout, W: number) => {
     /** 0..1 of the devour at which each of the other three letters goes down. */
     eats: [1, 2, 3].map((i) => (RUN_END * (at(i) - startX)) / span),
   };
-};
-
-/** The C as it stands at the end of the devour — what the film refracts. */
-const drawFinalC = (c: CanvasRenderingContext2D, shapes: Shapes, W: number, H: number) => {
-  const end = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
-  // Facing the way it came in, mouth home at the logo's own cut: the last
-  // frame of the devour, exactly, so the burst has nothing to snap to.
-  drawC(c, shapes, W / 2, H / 2, end, Math.PI, css(CHOP_LIME), MOUTH_LOGO, 1);
 };
 
 /**
@@ -1093,8 +954,13 @@ const drawVault = (
   c.globalAlpha = 1;
 };
 
-/** The hero's photograph and its rain pane: both in, or both given up on. */
+/**
+ * The hero's photograph, its rain pane and the burst itself: all in, or all
+ * given up on. Opening onto a photograph that has not decoded leaves a black
+ * hole where a face should be.
+ */
 const heroReady = () =>
+  burstReady() &&
   Array.from(document.querySelectorAll<HTMLImageElement>('#hero img')).every((img) => img.complete);
 
 const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ onReveal, onDone }) => {
@@ -1258,6 +1124,9 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     // No canvas, no vault. Nobody is ever locked out of the site.
     if (!canvas || !c) { doneRef.current(); return; }
 
+    // Fetch the burst now, so it is decoded long before the water needs it.
+    burstOf();
+
     const shapes = buildShapes();
     const v = vault.current;
     let raf = 0;
@@ -1382,11 +1251,11 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         const fadeChrome = String(1 - span(t, [T.devour[0], T.devour[0] + 500]));
         if (controlsRef.current) controlsRef.current.style.opacity = fadeChrome;
         if (readoutRef.current) readoutRef.current.style.opacity = fadeChrome;
-        // Two moments, because they are two different things. The homepage
-        // is let in while the sheet is still running off the edges, so the
-        // headline rises through the water rather than after it. The overlay
-        // goes once the sheet has cleared the corners.
-        if (!revealed && t >= mix(T.glass[0], T.glass[1], REVEAL_AT)) {
+        // The hero is let in the moment the water breaks through: the burst
+        // tears the plate away and what is behind it is the hero — photograph,
+        // pane and headline rising out of the water, not after it. The overlay
+        // goes once the water has drained clear.
+        if (!revealed && t >= T.splash[0] + 160) {
           revealed = true;
           revealRef.current();
         }
@@ -1396,8 +1265,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
       const box = layout as Layout;
       if (t >= T.splash[0]) {
         drawWater(c, W, H, dpr, now, span(t, T.splash), span(t, T.glass),
-          () => drawDevour(c, shapes, box, W, H, dpr, now, 1),
-          () => drawFinalC(c, shapes, W, H));
+          () => drawDevour(c, shapes, box, W, H, dpr, now, 1));
       } else if (t >= T.devour[0]) {
         drawDevour(c, shapes, box, W, H, dpr, now, span(t, T.devour));
       } else {
