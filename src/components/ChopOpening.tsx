@@ -359,6 +359,8 @@ const RIM_N = 64;
 const COLS = 96;
 /** Droplets the body breaks into. */
 const BLOBS = 160;
+/** Water running down the glass: x, y, speed, width. */
+const DRIPS = 34;
 /** Splash thrown up by the pointer. */
 const SPARKS = 96;
 
@@ -401,6 +403,11 @@ type Sim = {
   want: Float32Array;
   /** Droplets: x, y, vx, vy, r. */
   b: Float32Array;
+  /** The runs down the glass: x, y, speed, width. */
+  d: Float32Array;
+  /** Seconds to the next run, and which one is being reused. */
+  spawn: number;
+  dnext: number;
   /** Pointer splash: x, y, vx, vy, life. */
   s: Float32Array;
   next: number;
@@ -492,6 +499,9 @@ const buildSim = (W: number, H: number): Sim => {
     want: new Float32Array(COLS),
     b,
     s: new Float32Array(SPARKS * 5),
+    d: new Float32Array(DRIPS * 4),
+    spawn: 0,
+    dnext: 0,
     next: 0,
     last: -1,
     rnd,
@@ -558,7 +568,9 @@ const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPo
 
   /* ── the rim: a spring-coupled chain, still the C's shape underneath ── */
   if (ms < W_SURGE) {
-    const damp = Math.pow(0.0016, dt);
+    // Water has almost no restoring force of its own: it holds a shape only
+    // as long as it is being pushed into one.
+    const damp = Math.pow(0.03, dt);
     for (let i = 0; i < RIM_N; i += 1) {
       const l = ((i - 1) + RIM_N) % RIM_N;
       const r = (i + 1) % RIM_N;
@@ -567,10 +579,12 @@ const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPo
         const rest = m.rest[k];
         const here = m.rim[k];
         // The neighbour chain: what holds the body together as a body.
-        const couple = ((m.rim[l * 2 + axis] + m.rim[r * 2 + axis]) * 0.5 - here) * 260;
-        let acc = (rest - here) * 520 + couple;
-        if (axis === 1) acc += 340;                    // gravity: it sags
-        if (i % 8 === 0) acc += Math.sin(now / 260 + i) * 900;  // the ripple
+        const couple = ((m.rim[l * 2 + axis] + m.rim[r * 2 + axis]) * 0.5 - here) * 26;
+        let acc = (rest - here) * 14 + couple;
+        if (axis === 1) acc += 1500;                   // gravity: it melts
+        // A surface wave travelling round the body, vertex by vertex — the
+        // difference between water and a mask with a wobble on it.
+        acc += Math.sin(now / 300 + i * 0.62) * 300;
         if (touch) {
           const dx = here - ptr.x;
           const dy = m.rim[k + 1 - axis] - ptr.y;
@@ -716,6 +730,31 @@ const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPo
     }
   }
 
+  /* ── water running down the glass ───────────────────────────────────── */
+  for (let i = 0; i < DRIPS; i += 1) {
+    const o = i * 4;
+    if (m.d[o] <= 0) continue;
+    m.d[o + 1] += m.d[o + 2] * dt;
+    const col = Math.min(COLS - 1, Math.max(0, Math.floor((m.d[o] / W) * COLS)));
+    // A run is a drip on the glass: it slows, it wobbles, and it goes when it
+    // reaches the water it belongs to.
+    if (m.d[o + 1] > Math.min(H + 30, m.h[col] + 120) || m.d[o + 1] > H + 30) m.d[o] = 0;
+  }
+  if (ms > W_LIQUID && ms < W_DRAIN) {
+    m.spawn -= dt;
+    if (m.spawn <= 0) {
+      m.spawn = 0.05 + m.rnd() * 0.1;
+      const o = m.dnext * 4;
+      m.dnext = (m.dnext + 1) % DRIPS;
+      const x = 24 + m.rnd() * (W - 48);
+      const col = Math.min(COLS - 1, Math.max(0, Math.floor((x / W) * COLS)));
+      m.d[o] = x;
+      m.d[o + 1] = Math.max(m.h[col], -30) + 8 + m.rnd() * 30;
+      m.d[o + 2] = 55 + m.rnd() * 210;
+      m.d[o + 3] = 0.7 + m.rnd() * 1.7;
+    }
+  }
+
   /* ── the spray the cursor throws ────────────────────────────────────── */
   for (let i = 0; i < SPARKS; i += 1) {
     const o = i * 5;
@@ -750,30 +789,81 @@ const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPo
 
 /* ── Drawing the water ─────────────────────────────────────────────────── */
 
-/** Water, as a material: bright rim, cold middle, dark refracting core. */
-const waterFill = (
-  c: CanvasRenderingContext2D, top: number, bottom: number, alpha: number,
-) => {
-  const g = c.createLinearGradient(0, top, 0, bottom);
-  g.addColorStop(0, `rgba(255,255,255,${0.86 * alpha})`);
-  g.addColorStop(0.3, `rgba(245,243,238,${0.66 * alpha})`);
-  g.addColorStop(0.72, `rgba(214,212,204,${0.46 * alpha})`);
-  g.addColorStop(1, `rgba(96,96,90,${0.5 * alpha})`);
-  return g;
-};
-
-/** A droplet or a bead: wet white over a dark refracting edge. */
+/**
+ * A drop of water on glass.
+ *
+ * Almost none of it is the drop: a pale lens of a body, a rim that catches the
+ * light all the way round, a dark ring where it bends what is behind it, and
+ * one hard highlight up and to the left. Painted as a solid ball it is a bead;
+ * painted like this it is glass, and the eye reads the difference at once.
+ */
 const bead = (c: CanvasRenderingContext2D, x: number, y: number, r: number, alpha: number) => {
   if (r < 0.4 || alpha <= 0.01) return;
-  const g = c.createRadialGradient(x - r * 0.34, y - r * 0.36, r * 0.04, x, y, r);
-  g.addColorStop(0, `rgba(255,255,255,${0.95 * alpha})`);
-  g.addColorStop(0.42, `rgba(240,238,231,${0.5 * alpha})`);
-  g.addColorStop(0.82, `rgba(70,70,66,${0.34 * alpha})`);
-  g.addColorStop(1, `rgba(24,24,22,${0.3 * alpha})`);
-  c.fillStyle = g;
+  // A distant drop is three pixels wide: two rings and a dot, no gradients.
+  // There are a hundred and sixty of these a frame and the gradients are the
+  // only expensive thing in the whole overlay.
+  if (r < 2.4) {
+    c.fillStyle = `rgba(255,255,255,${0.3 * alpha})`;
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    c.fill();
+    c.strokeStyle = `rgba(255,255,255,${0.5 * alpha})`;
+    c.lineWidth = 0.8;
+    c.beginPath();
+    c.arc(x, y, r * 0.9, 0, TAU);
+    c.stroke();
+    return;
+  }
+  const body = c.createLinearGradient(x, y - r, x, y + r);
+  body.addColorStop(0, `rgba(255,255,255,${0.2 * alpha})`);
+  body.addColorStop(0.5, `rgba(244,243,238,${0.06 * alpha})`);
+  body.addColorStop(1, `rgba(28,28,26,${0.2 * alpha})`);
+  c.fillStyle = body;
   c.beginPath();
   c.arc(x, y, r, 0, TAU);
   c.fill();
+  // the rim: brightest underneath, where the drop gathers into itself
+  c.strokeStyle = `rgba(255,255,255,${0.5 * alpha})`;
+  c.lineWidth = Math.max(0.6, r * 0.16);
+  c.beginPath();
+  c.arc(x, y, r * 0.93, 0.35, Math.PI + 0.5);
+  c.stroke();
+  c.strokeStyle = `rgba(255,255,255,${0.32 * alpha})`;
+  c.beginPath();
+  c.arc(x, y, r * 0.93, Math.PI, TAU - 0.2);
+  c.stroke();
+  // and the dark it bends on the far side
+  c.strokeStyle = `rgba(22,22,20,${0.26 * alpha})`;
+  c.lineWidth = Math.max(0.5, r * 0.13);
+  c.beginPath();
+  c.arc(x, y, r * 0.72, 0.5, 3.5);
+  c.stroke();
+  if (r > 1.7) {
+    c.fillStyle = `rgba(255,255,255,${0.8 * alpha})`;
+    c.beginPath();
+    c.ellipse(x - r * 0.3, y - r * 0.33, r * 0.3, r * 0.21, -0.6, 0, TAU);
+    c.fill();
+  }
+};
+
+/**
+ * Grain. Every one of these frames is gradients and strokes, and gradients and
+ * strokes are exactly what a rendered surface is not: a photograph has texture.
+ * A couple of hundred specks drifting down through the clip is enough to stop
+ * the eye reading the water as a vector shape.
+ */
+const speckle = (
+  c: CanvasRenderingContext2D, W: number, H: number, now: number, alpha: number,
+) => {
+  if (alpha <= 0.01) return;
+  c.fillStyle = `rgba(255,255,255,${alpha})`;
+  const drift = (now / 70) % H;
+  for (let i = 0; i < 150; i += 1) {
+    const x = ((i * 0.6180339) % 1) * W;
+    const y = (((i * 0.7548776) % 1) * H + drift) % H;
+    const r = 0.5 + ((i * 0.4142) % 1) * 1.5;
+    c.fillRect(x, y, r, r);
+  }
 };
 
 /**
@@ -814,6 +904,9 @@ const drawWater = (
 
   const cx = W / 2;
   const cy = H / 2;
+  /** How much of the water's own light is on screen: none before it exists,
+   *  none as it goes. */
+  const dropVis = band(ms, W_LIQUID, W_LIQUID + 200) * (1 - band(ms, W_DRAIN - 380, W_DRAIN + 60));
   const scale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
   const R = BODY_R * scale;
 
@@ -833,7 +926,7 @@ const drawWater = (
     if (exact > 0) {
       drawC(c, shapes, cx, cy, scale, Math.PI, css(CHOP_LIME), MOUTH_LOGO, exact);
     }
-    // Lime holding the body's colour, then handing over to water.
+    // The dye leaving the body, and the water arriving.
     const lime = band(ms, 10, 90) * (1 - band(ms, 130, 380)) * (1 - breakUp);
     const wet = band(ms, 70, 420) * (1 - breakUp);
 
@@ -850,49 +943,94 @@ const drawWater = (
       c.save();
       c.clip();
 
-      // The body of it: bright at the shoulder, cold through the middle.
-      c.globalAlpha = wet;
-      c.fillStyle = waterFill(c, cy - R * 1.1, cy + R * 1.1, 1);
-      c.fillRect(cx - R * 1.3, cy - R * 1.3, R * 2.6, R * 2.6);
+      // The body of it. Water has almost no colour of its own — what it has is
+      // what it does to the light — so this is a cold tint and nothing more.
+      const body = c.createLinearGradient(0, cy - R * 1.1, 0, cy + R * 1.1);
+      body.addColorStop(0, `rgba(255,255,255,${0.56 * wet})`);
+      body.addColorStop(0.36, `rgba(238,237,232,${0.4 * wet})`);
+      body.addColorStop(0.78, `rgba(132,132,126,${0.26 * wet})`);
+      body.addColorStop(1, `rgba(28,28,26,${0.3 * wet})`);
+      c.fillStyle = body;
+      c.fillRect(cx - R * 1.4, cy - R * 1.4, R * 2.8, R * 2.8);
+
+      // The lime going out of it: in patches, eaten from the top down, the way
+      // colour leaves water — not a crossfade of one flat colour to another.
+      const prog = band(ms, 90, 640);
+      for (let i = 0; i < 7; i += 1) {
+        const a = -Math.PI / 2 + (i - 3) * 0.47;
+        const px = cx + Math.cos(a) * R * 0.52;
+        const py = cy + Math.sin(a) * R * 0.5 - R * (0.1 + prog * 0.85) + Math.sin(now / 420 + i) * R * 0.1;
+        const rr = R * (0.3 + 0.2 * Math.sin(i * 2.1 + 1)) * (0.55 + prog * 0.85);
+        const clear = c.createRadialGradient(px, py, rr * 0.08, px, py, rr);
+        clear.addColorStop(0, `rgba(255,255,255,${0.5 * wet})`);
+        clear.addColorStop(0.6, `rgba(246,245,240,${0.24 * wet})`);
+        clear.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = clear;
+        c.fillRect(cx - R * 1.4, cy - R * 1.4, R * 2.8, R * 2.8);
+      }
 
       // The dark core: what water does to whatever is behind it.
-      const core = c.createRadialGradient(cx, cy + R * 0.12, R * 0.05, cx, cy + R * 0.12, R * 1.02);
-      core.addColorStop(0, 'rgba(0,0,0,0.34)');
-      core.addColorStop(0.5, 'rgba(0,0,0,0.16)');
+      const core = c.createRadialGradient(cx, cy + R * 0.12, R * 0.05, cx, cy + R * 0.12, R);
+      core.addColorStop(0, `rgba(0,0,0,${0.24 * wet})`);
+      core.addColorStop(0.55, `rgba(0,0,0,${0.1 * wet})`);
       core.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = core;
-      c.fillRect(cx - R * 1.3, cy - R * 1.3, R * 2.6, R * 2.6);
+      c.fillRect(cx - R * 1.4, cy - R * 1.4, R * 2.8, R * 2.8);
 
-      // Ripples travelling through it, then the wet specular on the shoulder.
+      // Surface light. A liquid's highlights are its own silhouette, repeated
+      // inside itself and slipping down under gravity — not three arcs drawn
+      // over a gradient. These ride the rim, so they ripple with it.
       for (let i = 0; i < 4; i += 1) {
-        const rr = R * (0.3 + i * 0.2) + Math.sin(now / 300 + i) * R * 0.03;
-        c.strokeStyle = `rgba(255,255,255,${0.16 - i * 0.03})`;
-        c.lineWidth = 2;
-        c.beginPath();
-        c.arc(cx, cy, rr, -0.8 + Math.sin(now / 900) * 0.2, 2.2);
+        const k = 1 - (i + 1) * 0.085;
+        c.save();
+        c.translate(cx, cy + R * (0.03 + i * 0.035));
+        c.scale(k, k);
+        c.translate(-cx, -cy);
+        spline(c, m.rim, RIM_N, true);
+        c.lineWidth = 2.6 - i * 0.5;
+        c.strokeStyle = `rgba(255,255,255,${(0.42 - i * 0.08) * wet})`;
+        // Broken into glints that slide along the surface: an unbroken offset
+        // contour reads as a contour line, not as light on water.
+        const dash = [R * (0.36 + i * 0.12), R * (0.22 + i * 0.06)];
+        c.setLineDash(dash);
+        c.lineDashOffset = -(now / (60 + i * 26) + i * 140);
         c.stroke();
+        c.setLineDash([]);
+        c.restore();
       }
-      const hi = c.createRadialGradient(
-        cx - R * 0.36, cy - R * 0.5, 0, cx - R * 0.36, cy - R * 0.5, R * 0.66,
-      );
-      hi.addColorStop(0, 'rgba(255,255,255,0.72)');
-      hi.addColorStop(0.45, 'rgba(255,255,255,0.16)');
-      hi.addColorStop(1, 'rgba(255,255,255,0)');
-      c.fillStyle = hi;
-      c.fillRect(cx - R * 1.3, cy - R * 1.3, R * 2.6, R * 2.6);
-      c.globalAlpha = 1;
+
+      // Speculars: two of them, with an edge. Water mirrors the sky in a
+      // shape, and a shape has somewhere it stops.
+      const sp = (x: number, y: number, rx: number, ry: number, rot: number, a: number) => {
+        c.save();
+        c.translate(x, y);
+        c.rotate(rot);
+        const g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
+        g.addColorStop(0, `rgba(255,255,255,${a * wet})`);
+        g.addColorStop(0.55, `rgba(255,255,255,${a * 0.5 * wet})`);
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = g;
+        c.beginPath();
+        c.ellipse(0, 0, rx, ry, 0, 0, TAU);
+        c.fill();
+        c.restore();
+      };
+      sp(cx - R * 0.44, cy - R * 0.62, R * 0.42, R * 0.18, -0.5, 0.85);
       c.restore();
 
-      // Its edge: dark inside the line, a hair of light on it.
-      c.globalAlpha = wet;
+      speckle(c, W, H, now, 0.2 * wet);
+
+      // Its edge. A liquid silhouette is two lines: light caught on the
+      // outside of the meniscus, and the dark it bends just inside that.
       spline(c, m.rim, RIM_N, true);
-      c.strokeStyle = 'rgba(0,0,0,0.45)';
-      c.lineWidth = 2.4;
+      c.lineJoin = 'round';
+      c.lineWidth = 4.5;
+      c.strokeStyle = `rgba(0,0,0,${0.16 * wet})`;
       c.stroke();
-      c.strokeStyle = 'rgba(255,255,255,0.6)';
-      c.lineWidth = 0.9;
+      spline(c, m.rim, RIM_N, true);
+      c.lineWidth = 1.9;
+      c.strokeStyle = `rgba(255,255,255,${0.78 * wet})`;
       c.stroke();
-      c.globalAlpha = 1;
     }
   }
 
@@ -926,8 +1064,85 @@ const drawWater = (
     c.clip();
 
     const top = Math.min(wet0, H);
-    c.fillStyle = waterFill(c, -H * 0.12, H * 1.08, 1);
+    // How much of the sheet is visible at all. On the black plate the water is
+    // the only thing in the frame, so it has to carry its own light; over the
+    // photograph it is an edge, a distortion and a net of caustics — not mist.
+    const under = band(ms, W_SURGE - 150, W_SURGE + 560);
+    const sheet = mix(0.74, 0.34, under);
+    // Deep water is dark water. On the plate the sheet has to stay lit or the
+    // frame goes black; over the photograph it takes the light away instead.
+    const floor = Math.round(mix(150, 14, under));
+    const g = c.createLinearGradient(0, -H * 0.12, 0, H * 1.08);
+    g.addColorStop(0, `rgba(255,255,255,${0.95 * sheet})`);
+    g.addColorStop(0.34, `rgba(238,237,232,${0.72 * sheet})`);
+    g.addColorStop(0.78, `rgba(${floor},${floor},${floor - 5},${(mix(0.52, 0.44, under)) * sheet})`);
+    g.addColorStop(1, `rgba(${Math.round(floor * 0.8)},${Math.round(floor * 0.8)},${Math.round(floor * 0.75)},${0.7 * sheet})`);
+    c.fillStyle = g;
     c.fillRect(-12, -40, W + 24, H + 130);
+
+    speckle(c, W, H, now, 0.13 * (0.4 + sheet));
+
+    // Glints lying on the surface: hard ends, no fade. Water mirrors the sky in
+    // shapes, and a shape stops somewhere.
+    for (let i = 0; i < 8; i += 1) {
+      const t = ((now / (2400 + i * 620) + i * 0.371) % 1);
+      const gx = t * (W + 360) - 180;
+      const col = Math.min(COLS - 1, Math.max(0, Math.floor((gx / W) * COLS)));
+      const gy = m.h[col] + 3 + (i % 3) * 3;
+      if (gy < top || gy > H) continue;
+      const len = 54 + (i % 5) * 46;
+      c.strokeStyle = `rgba(255,255,255,${0.3 * (1 - under * 0.3)})`;
+      c.lineWidth = 1.4 + (i % 2) * 0.6;
+      c.beginPath();
+      c.moveTo(gx - len / 2, gy);
+      c.lineTo(gx + len / 2, gy);
+      c.stroke();
+    }
+
+    // The band of dark right under the surface. Water bends the light coming
+    // at it and throws it down — that shadow under a waterline is the one thing
+    // fog never has, and it is what makes the surface read as a surface.
+    const deep = Math.min(H - top, Math.max(24, H * 0.17));
+    if (deep > 4) {
+      const cut = c.createLinearGradient(0, top, 0, top + deep);
+      cut.addColorStop(0, `rgba(6,6,6,${0.26 * (1 - under * 0.35)})`);
+      cut.addColorStop(0.45, `rgba(6,6,6,${0.12 * (1 - under * 0.35)})`);
+      cut.addColorStop(1, 'rgba(6,6,6,0)');
+      c.fillStyle = cut;
+      c.fillRect(-12, top, W + 24, deep);
+    }
+
+    // Water on glass runs. Of everything here this is the cue that reads as
+    // water at a glance: the rest is light, this is the bit that moves.
+    for (let i = 0; i < DRIPS; i += 1) {
+      const o = i * 4;
+      const x = m.d[o];
+      const y = m.d[o + 1];
+      const sp = m.d[o + 2];
+      const w = m.d[o + 3];
+      if (x <= 0 || y < top - 30 || y > H + 30) continue;
+      const len = 26 + sp * 0.6;
+      const tail = y - len;
+      const trail = c.createLinearGradient(0, tail, 0, y);
+      trail.addColorStop(0, 'rgba(255,255,255,0)');
+      trail.addColorStop(0.6, `rgba(255,255,255,${0.08 * dropVis})`);
+      trail.addColorStop(1, `rgba(255,255,255,${0.3 * dropVis})`);
+      c.strokeStyle = trail;
+      c.lineWidth = w;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(x + Math.sin(y / 190) * 2.5, tail);
+      c.lineTo(x, y);
+      c.stroke();
+      c.strokeStyle = `rgba(18,18,16,${0.12 * dropVis})`;
+      c.lineWidth = w * 0.9;
+      c.beginPath();
+      c.moveTo(x + w * 1.2, tail);
+      c.lineTo(x + w * 1.2, y);
+      c.stroke();
+      c.lineCap = 'butt';
+      bead(c, x, y, 1.5 + w * 1.6, 0.85 * dropVis);
+    }
 
     // The bath: a dark throat at the bottom centre, and the light going round
     // it, which is what makes the drain a whirlpool and not a hole.
@@ -979,20 +1194,23 @@ const drawWater = (
       c.stroke();
     }
     // The sheen just under the waterline: water does not have a flat top.
-    const sheen = c.createLinearGradient(0, top, 0, top + Math.min(180, H - top));
-    sheen.addColorStop(0, 'rgba(255,255,255,0.4)');
-    sheen.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = sheen;
-    c.fillRect(-12, top, W + 24, Math.min(180, H - top));
+    const sheenH = Math.min(150, H - top);
+    if (sheenH > 4) {
+      const sheen = c.createLinearGradient(0, top, 0, top + sheenH);
+      sheen.addColorStop(0, `rgba(255,255,255,${0.3 * sheet})`);
+      sheen.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = sheen;
+      c.fillRect(-12, top, W + 24, sheenH);
+    }
 
     // The waterline itself: a lit meniscus with foam on its crests.
     c.beginPath();
     spline(c, surf, COLS + 2, false);
     c.lineJoin = 'round';
-    c.strokeStyle = 'rgba(255,255,255,0.16)';
+    c.strokeStyle = `rgba(255,255,255,${0.2 * (1 - under * 0.4)})`;
     c.lineWidth = 9;
     c.stroke();
-    c.strokeStyle = 'rgba(255,255,255,0.62)';
+    c.strokeStyle = `rgba(255,255,255,${0.7 * (1 - under * 0.15)})`;
     c.lineWidth = 1.8;
     c.stroke();
     c.save();
@@ -1006,7 +1224,7 @@ const drawWater = (
       const crest = m.h[i] < m.h[i - 1] && m.h[i] < m.h[i + 1];
       if (!crest) continue;
       const x = ((i + 0.5) / COLS) * W;
-      bead(c, x, m.h[i] - 1, 2.2 + Math.min(5, m.hv[i] * 0.02), 0.5);
+      bead(c, x, m.h[i] - 1, 2.2 + Math.min(5, m.hv[i] * 0.02), 0.6 * dropVis);
     }
     c.restore();
   }
@@ -1021,7 +1239,7 @@ const drawWater = (
   }
 
   /* ── droplets, and the spray the cursor throws ──────────────────────── */
-  const dropAlpha = 0.88 * band(ms, W_LIQUID, W_LIQUID + 120) * (1 - band(ms, W_DRAIN - 420, W_DRAIN));
+  const dropAlpha = 0.9 * band(ms, W_LIQUID, W_LIQUID + 120) * (1 - band(ms, W_DRAIN - 420, W_DRAIN));
   for (let i = 0; i < BLOBS; i += 1) {
     const o = i * 5;
     const x = m.b[o];
