@@ -1,8 +1,8 @@
-/** Rain-pane and bounded-work regressions; exercises the real wipe controller
- * and Hero effects. The photograph is the ORIGINAL portrait and the pane is a
- * plate built on it — drawn once onto a canvas, never a computed glass field —
- * so this guards: the base plate is the original, the pane plate is decoded
- * but never shown, the ring squeegees, opaque wipe cores, cached brushes,
+/** Glass and bounded-work regressions; exercises the real wipe controller
+ * and Hero effects. The photograph is the ORIGINAL portrait and it is the only
+ * picture on the page: the glass over it is painted condensation, so nothing
+ * on the canvas is a second copy of him. This guards: the base plate is the
+ * original, the glass paints itself, the ring squeegees, opaque wipe cores, cached brushes,
  * unique coverage, completion only when ALL of it is wiped, a remembered wipe
  * that survives resizes / restores / remounts (never vanishing, never
  * re-fogging), the scroll-past rule,
@@ -102,7 +102,7 @@ async function boot({ width = 1200, height = 800, dpr = 1, touch = false, reduce
       paints: 0, erases: 0, draws: 0, strokes: 0, clears: 0, photoDraws: 0,
       save() { stack.push([this.globalAlpha, this.globalCompositeOperation]); },
       restore() { [this.globalAlpha, this.globalCompositeOperation] = stack.pop(); },
-      setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, ellipse() {},
+      setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, ellipse() {},
       clearRect() { this.clears++; },
       fillRect() { this.paints++; },
       fill() { if (this.globalCompositeOperation === 'destination-out') this.erases++; else this.paints++; },
@@ -275,7 +275,7 @@ async function boot({ width = 1200, height = 800, dpr = 1, touch = false, reduce
   t.imageLoaded();
   t.advance();
   const ctx = t.contexts.get(t.canvas());
-  assert.ok(ctx.photoDraws > 0, 'the sealed glass is already painted');
+  assert.ok(ctx.paints > 0, 'the sealed glass is already painted');
   for (let x = 100; x < 1100; x += 100) t.pointer(x, 300);
   assert.equal(ctx.erases, 0, 'moving the mouse during the opening never wipes the glass');
   assert.equal(t.doc.querySelector('.hero-ring').style.opacity, '0', 'no eraser ring during the opening');
@@ -292,24 +292,24 @@ async function boot({ width = 1200, height = 800, dpr = 1, touch = false, reduce
 {
   const t = await boot();
   const canvas = t.canvas();
-  assert.ok(canvas, 'desktop starts with the rain pane over the photograph');
+  assert.ok(canvas, 'desktop starts with the glass over the photograph');
   const photos = [...t.doc.querySelectorAll('#hero img.hero-photo')];
   assert.equal(photos.length, 1, 'the hero shows exactly one photograph: the original');
   const [photo] = photos;
   assert.ok(/hero-landscape/.test(photo.getAttribute('src')), 'the base plate is the original photograph');
   assert.ok(!/rain|clear/.test(photo.getAttribute('src')), 'the base plate is never a re-rendered scene');
-  const pane = t.doc.querySelector('#hero img.hero-pane-plate');
-  assert.ok(pane && /hero-rain-pane/.test(pane.getAttribute('src')), 'the pane plate is the rain pane built on the original');
-  assert.ok(/\bopacity-0\b/.test(pane.className) && pane.getAttribute('aria-hidden') !== null,
-    'the pane plate is decoded but never shown — the canvas is the only glass on screen');
-  assert.equal(t.imageDataCalls(), 0, 'the pane is a photograph, not a computed glass field');
+  assert.equal(t.doc.querySelectorAll('#hero img').length, 1,
+    'one plate of him on the page — there is no second image to drift against the photograph');
+  assert.equal(t.doc.querySelector('#hero img.hero-pane-plate'), null, 'no hidden pane plate exists');
+  assert.equal(t.imageDataCalls(), 0, 'the glass is painted, not a computed image field');
   assert.equal(t.idle.size, 0, 'no deferred pane work is scheduled');
 
   const ctx = t.contexts.get(canvas);
-  const drawsBefore = ctx.photoDraws;
+  const beadsBefore = ctx.paints;
   t.imageLoaded();
   t.advance();
-  assert.ok(ctx.photoDraws > drawsBefore, 'the pane draws the rain plate itself');
+  assert.ok(ctx.paints > beadsBefore, 'the glass paints its beads straight onto the canvas');
+  assert.equal(ctx.photoDraws, 0, 'and never draws a photograph — nothing of him can slip');
   assert.equal(photo.style.visibility, '', 'the original photograph is never hidden');
   const earring = t.doc.querySelector('.hero-earring');
   assert.ok(earring, 'the earring is on the photograph');
@@ -371,7 +371,7 @@ async function boot({ width = 1200, height = 800, dpr = 1, touch = false, reduce
   t.window.heroTest.unmount();
   assert.equal(grain.style.getPropertyValue('--hero-grain-inset'), '', 'navigation removes the scoped grain mask');
   t.close();
-  console.log('PASS  original photograph, hidden pane plate, StrictMode, late callbacks; resizes, restores and responsive remounts never make the rain vanish; scrolling past the hero clears it');
+  console.log('PASS  one original photograph, painted glass, StrictMode, late callbacks; resizes, restores and responsive remounts never make the rain vanish; scrolling past the hero clears it');
 }
 
 {
@@ -379,10 +379,11 @@ async function boot({ width = 1200, height = 800, dpr = 1, touch = false, reduce
   const c = t.canvas();
   assert.ok(c.width * c.height <= 3_000_000, '4K/Retina effect buffer stays within its pixel budget');
   const ctx = t.contexts.get(c);
-  const draws = ctx.photoDraws;
+  const draws = ctx.paints;
   t.pointer(100, 100);
   t.imageLoaded();
-  assert.ok(ctx.photoDraws > draws, 'a late decode lays the rain down as soon as the plate exists');
+  assert.ok(ctx.paints > draws, 'a late decode lays the glass down as soon as the photograph exists');
+  assert.equal(ctx.photoDraws, 0, 'and it lays water down, never a second photograph');
   assert.ok(c.width * c.height <= 3_000_000, 'and stays within the pixel budget');
   t.close();
   console.log('PASS  high-DPI pane has a fixed pixel budget independent of the sharp photographs');
@@ -392,7 +393,7 @@ for (const options of [{ touch: true, width: 390 }, { reduce: true }]) {
   const t = await boot(options);
   const photo = t.doc.querySelector('img.hero-photo');
   assert.ok(photo && /hero-landscape/.test(photo.getAttribute('src')), 'every visitor gets the original photograph');
-  assert.equal(t.doc.querySelectorAll('#hero img').length, 1, 'no pane plate without a cursor');
+  assert.equal(t.doc.querySelectorAll('#hero img').length, 1, 'one photograph, and no glass, without a cursor');
   assert.equal(t.canvas(), null, 'no pane without a cursor');
   assert.equal(t.doc.querySelector('.hero-ring'), null, 'no ring without a cursor');
   assert.ok(t.doc.querySelector('.hero-earring'), 'the earring is there too');
@@ -404,13 +405,11 @@ console.log('PASS  touch and reduced motion land on the clean original photograp
 {
   const t = await boot();
   const photo = t.doc.querySelector('img.hero-photo');
-  const pane = t.doc.querySelector('img.hero-pane-plate');
   const head = new JSDOM(fs.readFileSync(new URL('../../index.html', import.meta.url), 'utf8'));
   const preloads = [...head.window.document.querySelectorAll('link[rel="preload"][as="image"]')];
-  assert.equal(preloads.length, 2, 'the photograph and the pane are preloaded');
+  assert.equal(preloads.length, 1, 'one plate is preloaded: the photograph itself');
   const plates = [
     { img: photo, width: '2559', height: '1803' },
-    { img: pane, width: '1920', height: '1353' },
   ];
   for (const { img, width, height } of plates) {
     const preload = preloads.find(p => p.getAttribute('imagesrcset') === img.getAttribute('srcset'));
@@ -425,26 +424,18 @@ console.log('PASS  touch and reduced motion land on the clean original photograp
       const [url, descriptor] = candidate.trim().split(/\s+/);
       const file = fs.readFileSync(new URL('../../public' + url, import.meta.url));
       // Honest budgets for a true 4K plate: the photograph's 7680 tier is the
-      // heaviest file (only displays needing >3840 device pixels select it);
-      // panes stop at 2560.
-      const budget = /hero-rain-pane/.test(url) ? 460 : 720;
+      // heaviest file (only displays needing >3840 device pixels select it).
+      const budget = 720;
       assert.ok(file.byteLength < budget * 1024, `${url} stays below ${budget} KB`);
       // The existing lossy WebP's VP8 frame header stores its real width here.
       assert.equal(file.toString('ascii', 12, 16), 'VP8 ');
       assert.equal(file.readUInt16LE(26) & 0x3fff, parseInt(descriptor), 'srcset width matches the actual file, not an invented upscale');
     }
   }
-  // The pane and the photograph share one plate: same aspect to the pixel
-  // tier, so the canvas can place the pane with the photograph's geometry.
-  assert.ok(Math.abs(2559 / 1803 - 1920 / 1353) < 0.002, 'the pane keeps the original plate\'s aspect');
   assert.equal(photo.getAttribute('fetchpriority'), 'high', 'the photograph keeps the high priority');
-  assert.notEqual(pane.getAttribute('fetchpriority'), 'high', 'the pane never competes with the first paint');
-  const panePreload = preloads.find(p => p.getAttribute('imagesrcset') === pane.getAttribute('srcset'));
-  assert.ok(/pointer:\s*fine/.test(panePreload.getAttribute('media') || '') && /min-width/.test(panePreload.getAttribute('media') || ''),
-    'the pane preload is gated to the desktop feature so phones never download glass they cannot wipe');
   assert.equal(preloads.find(p => p.getAttribute('imagesrcset') === photo.getAttribute('srcset')).getAttribute('media'), null,
     'the photograph is preloaded for everyone');
   head.window.close();
   t.close();
-  console.log('PASS  cover-aware responsive images/preloads, aligned plates, accurate dimensions and small payloads');
+  console.log('PASS  cover-aware responsive images/preloads, one plate, accurate dimensions and small payloads');
 }
