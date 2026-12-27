@@ -302,7 +302,14 @@ const AppContent: React.FC = () => {
    * page under it — lasts until the sheet has finished running off.
    */
   const [sealed, setSealed] = useState(opening);
-  const handleReveal = useCallback(() => setSealed(false), []);
+  const handleReveal = useCallback(() => {
+    setSealed(false);
+    // The instant the hero goes live under the water, it is the hero at the
+    // top of the page. Not whatever a restored offset, a hash, or a focused
+    // button left the document at.
+    landOnHero();
+    requestAnimationFrame(landOnHero);
+  }, []);
   /**
    * The overlay is gone — the homepage is open. Whatever the document offset
    * was when it lifted, it is the hero now and only the hero.

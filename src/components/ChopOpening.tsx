@@ -68,7 +68,7 @@ const T = {
   lime: [1000, 1420],
   tagline: [1300, 1680],
   devour: [1700, 4600],
-  water: [4600, 8000],
+  water: [4600, 8200],
 } as const;
 
 /** The C reaches the end of the corridor here and flips for the centre. */
@@ -351,7 +351,7 @@ const drawDialFace = (
  */
 const W_LIQUID = 700;
 const W_SURGE = 1500;
-const W_DRAIN = 3400;
+const W_DRAIN = 3600;
 
 /** Vertices around the C's own outline: the arc and the two jaws. */
 const RIM_N = 64;
@@ -624,7 +624,7 @@ const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPo
     // It starts going down the moment the hero is revealed — no long hold on a
     // full frame — picks up speed as the whirlpool takes, and is out of the
     // frame a beat before the overlay goes, so nothing is cut off on the way.
-    const kk = Math.min(1, k3 / 0.86);
+    const kk = Math.min(1, k3 / 0.9);
     target = mix(-H * 0.06, H + 160, kk * (0.35 + 0.65 * kk));
     funnelAmt = band(ms, W_SURGE, W_SURGE + 700) * (1 - band(k3, 0.82, 1));
   }
@@ -935,144 +935,94 @@ const drawWater = (
     }
   }
 
-  /* ── the C, liquefying in place ─────────────────────────────────────── */
-  if (ms < W_LIQUID + 220) {
-    const breakUp = band(ms, W_LIQUID, W_LIQUID + 200);
+  /* ── the vault: the C turns its mouth up, splits on its own seam, and the
+     two halves pull the door apart ─────────────────────────────────────── */
+  if (ms < W_LIQUID + 260) {
     // Frame zero is the frame the devour ended on, pixel for pixel: the glyph
     // itself, drawn by the same routine the mark has always been drawn with.
-    const exact = 1 - band(ms, 40, 220);
+    const exact = 1 - band(ms, 30, 190);
     if (exact > 0) {
       drawC(c, shapes, cx, cy, scale, Math.PI, css(CHOP_LIME), MOUTH_LOGO, exact);
     }
-    // The dye leaving the body, and the water arriving.
-    const lime = band(ms, 10, 90) * (1 - band(ms, 130, 380)) * (1 - breakUp);
-    const wet = band(ms, 70, 420) * (1 - breakUp);
 
-    if (lime > 0) {
-      spline(c, m.rim, RIM_N, true);
-      c.globalAlpha = lime;
-      c.fillStyle = css(CHOP_LIME);
-      c.fill();
-      c.globalAlpha = 1;
+    // It stands on its mouth — the C turns until the cut faces the ceiling —
+    // and then it comes apart along that cut, because the C already is two
+    // halves: the mark has been a disc with a mouth in it since the day it was
+    // drawn, and the mouth is the seam.
+    const turn = inOut(band(ms, 40, 400));
+    const split = inOut(band(ms, 300, W_LIQUID + 120));
+    if (turn > 0) {
+      const rot = Math.PI + turn * (Math.PI / 2);
+      const apart = split * R * 1.02;
+      const swing = split * 0.66;
+      // and it lets go of them: by the time the sea is up, the handles are
+      // gone into it
+      const hang = 1 - band(ms, W_LIQUID + 80, W_LIQUID + 380);
+      for (let i = 0; i < 2; i += 1) {
+        const dir = i === 0 ? 1 : -1;
+        // The two halves are the handles: they leave the centre together and
+        // swing out, and the dark they were covering comes up between them.
+        c.save();
+        c.translate(cx + dir * apart, cy + dir * apart * 0.16);
+        c.rotate(rot + dir * swing);
+        c.globalAlpha = hang;
+        c.scale(scale, scale);
+        const g = c.createLinearGradient(-101, -101, 101, 101);
+        g.addColorStop(0, i === 0 ? '#e9f7b6' : css(CHOP_LIME));
+        g.addColorStop(0.5, css(CHOP_LIME));
+        g.addColorStop(1, i === 0 ? '#8fb015' : '#6c8a10');
+        c.fillStyle = g;
+        c.fill(shapes.parts[0][i]);
+        // the machined edge the split leaves behind
+        c.lineWidth = 2.4 / scale;
+        c.strokeStyle = 'rgba(255,255,255,0.5)';
+        c.stroke(shapes.parts[0][i]);
+        c.restore();
+      }
     }
 
-    if (wet > 0) {
-      spline(c, m.rim, RIM_N, true);
-      c.save();
-      c.clip();
+    // What the halves were holding shut. It opens as they part, and the water
+    // in it is already coming out.
+    const gap = inOut(band(ms, 340, 980));
+    if (gap > 0) {
+      const h = R * (0.5 + gap * 1.5);
+      const w = R * (0.16 + gap * 0.5);
+      const hole = c.createLinearGradient(0, cy - h, 0, cy + h);
+      hole.addColorStop(0, 'rgba(0,0,0,0)');
+      hole.addColorStop(0.35, `rgba(0,0,0,${0.92 * gap})`);
+      hole.addColorStop(1, 'rgba(0,0,0,0.98)');
+      c.fillStyle = hole;
+      c.beginPath();
+      c.ellipse(cx, cy + h * 0.2, w, h, 0, 0, TAU);
+      c.fill();
+    }
 
-      // The body of it. Water has almost no colour of its own — what it has is
-      // what it does to the light — so this is a cold tint and nothing more.
-      const body = c.createLinearGradient(0, cy - R * 1.1, 0, cy + R * 1.1);
-      body.addColorStop(0, `rgba(255,255,255,${0.62 * wet})`);
-      body.addColorStop(0.36, `rgba(238,237,232,${0.46 * wet})`);
-      body.addColorStop(0.78, `rgba(132,132,126,${0.26 * wet})`);
-      body.addColorStop(1, `rgba(28,28,26,${0.3 * wet})`);
-      c.fillStyle = body;
-      c.fillRect(cx - R * 1.4, cy - R * 1.4, R * 2.8, R * 2.8);
-
-      // The lime going out of it: in patches, eaten from the top down, the way
-      // colour leaves water — not a crossfade of one flat colour to another.
-      const prog = band(ms, 90, 640);
-      for (let i = 0; i < 7; i += 1) {
-        const a = -Math.PI / 2 + (i - 3) * 0.47;
-        const px = cx + Math.cos(a) * R * 0.52;
-        const py = cy + Math.sin(a) * R * 0.5 - R * (0.1 + prog * 0.85) + Math.sin(now / 420 + i) * R * 0.1;
-        const rr = R * (0.3 + 0.2 * Math.sin(i * 2.1 + 1)) * (0.55 + prog * 0.85);
-        const clear = c.createRadialGradient(px, py, rr * 0.08, px, py, rr);
-        clear.addColorStop(0, `rgba(255,255,255,${0.5 * wet})`);
-        clear.addColorStop(0.6, `rgba(246,245,240,${0.24 * wet})`);
-        clear.addColorStop(1, 'rgba(255,255,255,0)');
-        c.fillStyle = clear;
-        c.fillRect(cx - R * 1.4, cy - R * 1.4, R * 2.8, R * 2.8);
+    // The first of it escaping: a column of water coming through the gap, and
+    // the drops it throws off as it finds the air.
+    const spill = inOut(band(ms, 480, W_LIQUID + 260));
+    if (spill > 0) {
+      const top = cy - R * 0.2;
+      const bottom = mix(cy + R * 0.1, H + 40, spill);
+      const w0 = R * 0.1 * spill;
+      const w1 = R * 0.22 * spill;
+      const fall = c.createLinearGradient(0, top, 0, bottom);
+      fall.addColorStop(0, `rgba(255,255,255,${0.5 * spill})`);
+      fall.addColorStop(0.4, `rgba(240,239,233,${0.34 * spill})`);
+      fall.addColorStop(1, `rgba(200,200,193,${0.1 * spill})`);
+      c.fillStyle = fall;
+      c.beginPath();
+      c.moveTo(cx - w0, top);
+      c.bezierCurveTo(cx - w1, top + (bottom - top) * 0.4, cx - w1 * 1.4, bottom - 40, cx - w1, bottom);
+      c.lineTo(cx + w1, bottom);
+      c.bezierCurveTo(cx + w1 * 1.4, bottom - 40, cx + w1, top + (bottom - top) * 0.4, cx + w0, top);
+      c.closePath();
+      c.fill();
+      for (let i = 0; i < 14; i += 1) {
+        const t = i / 14;
+        const y = mix(top, bottom, t) + Math.sin(now / 200 + i) * 6;
+        const x = cx + Math.sin(now / 260 + i * 1.7) * w1 * 1.6;
+        bead(c, x, y, 1.8 + (i % 3), 0.5 * spill);
       }
-
-      // The dark core: what water does to whatever is behind it.
-      const core = c.createRadialGradient(cx, cy + R * 0.12, R * 0.05, cx, cy + R * 0.12, R);
-      core.addColorStop(0, `rgba(0,0,0,${0.24 * wet})`);
-      core.addColorStop(0.55, `rgba(0,0,0,${0.1 * wet})`);
-      core.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = core;
-      c.fillRect(cx - R * 1.4, cy - R * 1.4, R * 2.8, R * 2.8);
-
-      // Surface light. A liquid's highlights are its own silhouette, repeated
-      // inside itself and slipping down under gravity — not three arcs drawn
-      // over a gradient. These ride the rim, so they ripple with it.
-      for (let i = 0; i < 4; i += 1) {
-        const k = 1 - (i + 1) * 0.085;
-        c.save();
-        c.translate(cx, cy + R * (0.03 + i * 0.035));
-        c.scale(k, k);
-        c.translate(-cx, -cy);
-        spline(c, m.rim, RIM_N, true);
-        c.lineWidth = 2.6 - i * 0.5;
-        c.strokeStyle = `rgba(255,255,255,${(0.42 - i * 0.08) * wet})`;
-        // Broken into glints that slide along the surface: an unbroken offset
-        // contour reads as a contour line, not as light on water.
-        const dash = [R * (0.36 + i * 0.12), R * (0.22 + i * 0.06)];
-        c.setLineDash(dash);
-        c.lineDashOffset = -(now / (60 + i * 26) + i * 140);
-        c.stroke();
-        c.setLineDash([]);
-        c.restore();
-      }
-
-      // Speculars: two of them, with an edge. Water mirrors the sky in a
-      // shape, and a shape has somewhere it stops.
-      const sp = (x: number, y: number, rx: number, ry: number, rot: number, a: number) => {
-        c.save();
-        c.translate(x, y);
-        c.rotate(rot);
-        const g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
-        g.addColorStop(0, `rgba(255,255,255,${a * wet})`);
-        g.addColorStop(0.55, `rgba(255,255,255,${a * 0.5 * wet})`);
-        g.addColorStop(1, 'rgba(255,255,255,0)');
-        c.fillStyle = g;
-        c.beginPath();
-        c.ellipse(0, 0, rx, ry, 0, 0, TAU);
-        c.fill();
-        c.restore();
-      };
-      sp(cx - R * 0.44, cy - R * 0.62, R * 0.42, R * 0.18, -0.5, 0.85);
-      c.restore();
-
-      speckle(c, W, H, now, 0.2 * wet);
-
-      // Its edge. A liquid silhouette is two lines: light caught on the
-      // outside of the meniscus, and the dark it bends just inside that.
-      // What it is running off: strands pulling away from the underside, each
-      // with the drop it is about to become still hanging on the end of it.
-      if (wet > 0.2) {
-        for (let i = 0; i < RIM_N; i += 9) {
-          if (m.rim[i * 2 + 1] < cy + R * 0.3) continue;
-          const dx = m.rim[i * 2] + Math.sin(now / 300 + i) * 3;
-          const dy = m.rim[i * 2 + 1];
-          const len = 10 + ((i * 7) % 17) + wet * 12;
-          c.strokeStyle = `rgba(232,231,226,${0.34 * wet})`;
-          c.lineWidth = 1.4;
-          c.beginPath();
-          c.moveTo(dx, dy - 4);
-          c.lineTo(dx + Math.sin(now / 260 + i) * 2, dy + len);
-          c.stroke();
-          bead(c, dx, dy + len, 2.4 + ((i * 3) % 4), 0.7 * wet);
-        }
-      }
-
-      spline(c, m.rim, RIM_N, true);
-      c.lineJoin = 'round';
-      c.lineWidth = 4.5;
-      c.strokeStyle = `rgba(0,0,0,${0.16 * wet})`;
-      c.stroke();
-      // The rim light: a soft bloom under a hard line, which is what a wet edge
-      // does when it is the only lit thing in the frame.
-      spline(c, m.rim, RIM_N, true);
-      c.lineWidth = 7;
-      c.strokeStyle = `rgba(255,255,255,${0.12 * wet})`;
-      c.stroke();
-      spline(c, m.rim, RIM_N, true);
-      c.lineWidth = 2.2;
-      c.strokeStyle = `rgba(255,255,255,${0.85 * wet})`;
-      c.stroke();
     }
   }
 
@@ -1936,6 +1886,11 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
           if (bar.style.getPropertyValue('--p') !== p) bar.style.setProperty('--p', p);
         }
       });
+
+      // Nothing behind this overlay is allowed to move — not while a dial is
+      // being turned, not when the unlock button takes focus, not at the
+      // handover. Whatever the browser restored, the answer is the top.
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
 
       const showing = !v.dragging && v.step < LETTERS.length && now - v.touchedAt > GUIDE_AFTER_MS;
       guide += ((showing ? 1 : 0) - guide) * (1 - Math.exp(-dt / (showing ? 220 : 70)));
