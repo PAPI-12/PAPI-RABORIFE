@@ -2063,6 +2063,8 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     let waterSoundAt = 0;
     /** The clip is wired into the audio graph once, and never twice. */
     let mediaOn = false;
+    /** The hero is only told to settle once. */
+    let settled = false;
     let layout: Layout | null = null;
 
     const cues: Array<[number, 'bolt' | 'unlock']> = [
@@ -2218,6 +2220,13 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
             }
             footageOn.current = true;
           }
+        }
+        // The frame the shot starts dissolving into the hero: the stage lands
+        // at the footage's framing and settles out to the photograph's own, so
+        // the two never fight over where his face is.
+        if (!settled && ms > V_END - V_FADE) {
+          settled = true;
+          document.getElementById('hero-stage')?.classList.add('hero-settle');
         }
         drawWater(c, shapes, W, H, dpr, now, ms, pointer.current, footageOn.current ? clip : null);
         // The water sounds like water because it is the water: the clip's own

@@ -945,7 +945,7 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
       ref={heroRef}
       className="relative h-[100dvh] min-h-[540px] flex items-center justify-center overflow-hidden bg-[#000000]"
     >
-      <div className="absolute inset-0 z-0">
+      <div id="hero-stage" className="absolute inset-0 z-0">
         {/* The original photograph — the one plate every visitor lands on,
             and what the desktop wipe reveals. Never filtered, never
             re-rendered: this is the real me. */}
