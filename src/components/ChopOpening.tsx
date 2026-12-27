@@ -1845,6 +1845,9 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     let cue = 0;
     let chewed = 0;
     let revealed = false;
+    /** The water bed is started once and ridden for the whole sequence. */
+    let waterSound = false;
+    let waterSoundAt = 0;
     let layout: Layout | null = null;
 
     const cues: Array<[number, 'bolt' | 'unlock' | 'splash' | 'glass']> = [
@@ -1979,7 +1982,23 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
 
       const box = layout as Layout;
       if (t >= T.water[0]) {
-        drawWater(c, shapes, W, H, dpr, now, t - T.water[0], pointer.current);
+        const ms = t - T.water[0];
+        drawWater(c, shapes, W, H, dpr, now, ms, pointer.current);
+        // The sound of it follows the picture frame by frame: how much water
+        // is on screen, and how hard it is working. Throttled — an audio
+        // parameter does not need sixty updates a second to glide.
+        if (now - waterSoundAt > 70) {
+          waterSoundAt = now;
+          const covered = Math.min(1, Math.max(0, (ms - 620) / 620));
+          const working = Math.min(1, Math.max(0, (ms - 900) / 900)) * (ms > W_SURGE ? 1 : 0.6);
+          if (!waterSound) { waterSound = true; }
+          soundRef.current?.waterStart();
+          soundRef.current?.waterAt(covered, working);
+        }
+        if (waterSound && ms > W_DRAIN - 500) {
+          waterSound = false;
+          soundRef.current?.waterStop();
+        }
       } else if (t >= T.devour[0]) {
         drawDevour(c, shapes, box, W, H, dpr, now, span(t, T.devour));
       } else {
