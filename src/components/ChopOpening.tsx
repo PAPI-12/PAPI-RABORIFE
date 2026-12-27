@@ -68,7 +68,7 @@ const T = {
   lime: [1000, 1420],
   tagline: [1300, 1680],
   devour: [1700, 4600],
-  water: [4600, 8200],
+  water: [4600, 12800],
 } as const;
 
 /** The C reaches the end of the corridor here and flips for the centre. */
@@ -352,6 +352,26 @@ const drawDialFace = (
 const W_LIQUID = 700;
 const W_SURGE = 1500;
 const W_DRAIN = 3600;
+
+/* ── The footage ────────────────────────────────────────────────────────────
+ * The water is filmed. `public/videos/hero-water.mp4` is the hero's own tank:
+ * the surface climbing the glass, breaking over the frame, and running out
+ * again until there is nothing but the wet pane. The opening uses it as a
+ * camera would — the doors part onto a shot that was already there — instead
+ * of painting water over a photograph.
+ */
+/** The hole in the doors starts opening here, in water-phase milliseconds. */
+const V_START = 260;
+/** ...and the shot owns the whole frame by here. */
+const V_GROW = 1180;
+/** The clip is played a little ahead of real time: 10 s of water, 8 s on screen. */
+const V_RATE = 1.25;
+/** Its length once the rate is applied. */
+const V_LEN = 10000 / V_RATE;
+/** The last of the clip is crossfaded into the hero underneath it. */
+const V_FADE = 520;
+/** The shot is done, and so is the opening. */
+const V_END = V_START + V_LEN;
 
 /** Vertices around the C's own outline: the arc and the two jaws. */
 const RIM_N = 64;
@@ -892,9 +912,68 @@ const speckle = (
  *               bottom centre — a bathtub you can put your cursor through
  *   3400        nothing left: the canvas unmounts on that frame
  */
+/** A drawn frame's own size, whichever kind of source it is. */
+const sourceSize = (src: CanvasImageSource) => {
+  const v = src as HTMLVideoElement;
+  if (v.videoWidth) return { w: v.videoWidth, h: v.videoHeight };
+  const i = src as HTMLImageElement;
+  return { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height };
+};
+
+/**
+ * The water, as filmed. It arrives through the opening in the doors — a lens
+ * of real footage widening until it is the whole frame — and from there the
+ * shot is the shot: no sheet, no caustic net, no drawn swell. The only thing
+ * laid over it is a slow push, so the image is never dead still, and a
+ * crossfade at the very end that hands the last wet frame to the hero.
+ *
+ * Returns how much of the frame it covers, so the doors know when to let go.
+ */
+const drawFootage = (
+  c: CanvasRenderingContext2D, clip: CanvasImageSource | null,
+  W: number, H: number, cx: number, cy: number, R: number, ms: number,
+): number => {
+  if (!clip) return 0;
+  const k = inOut(band(ms, V_START, V_GROW));
+  if (k <= 0) return 0;
+  const { w, h } = sourceSize(clip);
+  if (!w || !h) return 0;
+  const alpha = 1 - band(ms, V_END - V_FADE, V_END);
+  const push = 1 + 0.04 * band(ms, V_GROW, V_END);
+  const s = Math.max(W / w, H / h) * push;
+  const dw = w * s;
+  const dh = h * s;
+  const dx = (W - dw) / 2;
+  const dy = (H - dh) / 2;
+  if (alpha > 0.004) {
+    const rad = mix(R * 0.72, Math.hypot(W, H) * 0.62, k);
+    c.save();
+    c.globalAlpha = alpha;
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = 'high';
+    c.beginPath();
+    c.arc(cx, cy, rad, 0, TAU);
+    c.clip();
+    c.drawImage(clip, dx, dy, dw, dh);
+    // the edge of the hole is a vignette, not a cut-out: the room is black
+    // and the lens falls off into it
+    if (k < 1) {
+      const ring = c.createRadialGradient(cx, cy, rad * 0.5, cx, cy, rad);
+      ring.addColorStop(0, 'rgba(0,0,0,0)');
+      ring.addColorStop(0.72, `rgba(0,0,0,${0.5 * (1 - k)})`);
+      ring.addColorStop(1, `rgba(0,0,0,${0.96 * (1 - k)})`);
+      c.fillStyle = ring;
+      c.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+    }
+    c.restore();
+  }
+  return k;
+};
+
 const drawWater = (
   c: CanvasRenderingContext2D, shapes: Shapes,
   W: number, H: number, dpr: number, now: number, ms: number, ptr: WaterPointer,
+  clip: CanvasImageSource | null = null,
 ) => {
   // Every frame starts from nothing: the water draws itself, it never stacks
   // on the last one — which is what keeps a dropping frame rate from leaving
@@ -935,6 +1014,11 @@ const drawWater = (
     }
   }
 
+  // Before the doors: the shot behind them. Whatever the doors are holding
+  // shut is already happening out there, and the plate is the room it is seen
+  // from.
+  const cover = drawFootage(c, clip, W, H, cx, cy, R, ms);
+
   /* ── the vault: the C turns its mouth up, splits on its own seam, and the
      two halves pull the door apart ─────────────────────────────────────── */
   if (ms < W_LIQUID + 260) {
@@ -955,9 +1039,8 @@ const drawWater = (
       const rot = Math.PI + turn * (Math.PI / 2);
       const apart = split * R * 1.02;
       const swing = split * 0.66;
-      // and it lets go of them: by the time the sea is up, the handles are
-      // gone into it
-      const hang = 1 - band(ms, W_LIQUID + 80, W_LIQUID + 380);
+      // and it lets go of them: the shot widens and the handles go into it
+      const hang = (1 - band(ms, W_LIQUID + 80, W_LIQUID + 380)) * (1 - cover) ** 2;
       for (let i = 0; i < 2; i += 1) {
         const dir = i === 0 ? 1 : -1;
         // The two halves are the handles: they leave the centre together and
@@ -967,23 +1050,30 @@ const drawWater = (
         c.rotate(rot + dir * swing);
         c.globalAlpha = hang;
         c.scale(scale, scale);
-        const g = c.createLinearGradient(-101, -101, 101, 101);
-        g.addColorStop(0, i === 0 ? '#e9f7b6' : css(CHOP_LIME));
-        g.addColorStop(0.5, css(CHOP_LIME));
-        g.addColorStop(1, i === 0 ? '#8fb015' : '#6c8a10');
-        c.fillStyle = g;
-        c.fill(shapes.parts[0][i]);
-        // the machined edge the split leaves behind
-        c.lineWidth = 2.4 / scale;
-        c.strokeStyle = 'rgba(255,255,255,0.5)';
-        c.stroke(shapes.parts[0][i]);
+        if (cover > 0) {
+          // Once the shot is behind them the halves are between the camera and
+          // the light: they stop being lime and become the shadow of the door.
+          c.fillStyle = `rgba(0,0,0,${0.88 * hang})`;
+          c.fill(shapes.parts[0][i]);
+        } else {
+          const g = c.createLinearGradient(-101, -101, 101, 101);
+          g.addColorStop(0, i === 0 ? '#e9f7b6' : css(CHOP_LIME));
+          g.addColorStop(0.5, css(CHOP_LIME));
+          g.addColorStop(1, i === 0 ? '#8fb015' : '#6c8a10');
+          c.fillStyle = g;
+          c.fill(shapes.parts[0][i]);
+          // the machined edge the split leaves behind
+          c.lineWidth = 2.4 / scale;
+          c.strokeStyle = 'rgba(255,255,255,0.5)';
+          c.stroke(shapes.parts[0][i]);
+        }
         c.restore();
       }
     }
 
     // What the halves were holding shut. It opens as they part, and the water
     // in it is already coming out.
-    const gap = inOut(band(ms, 340, 980));
+    const gap = cover > 0 ? 0 : inOut(band(ms, 340, 980));
     if (gap > 0) {
       const h = R * (0.5 + gap * 1.5);
       const w = R * (0.16 + gap * 0.5);
@@ -999,7 +1089,7 @@ const drawWater = (
 
     // The first of it escaping: a column of water coming through the gap, and
     // the drops it throws off as it finds the air.
-    const spill = inOut(band(ms, 480, W_LIQUID + 260));
+    const spill = cover > 0 ? 0 : inOut(band(ms, 480, W_LIQUID + 260));
     if (spill > 0) {
       const top = cy - R * 0.2;
       const bottom = mix(cy + R * 0.1, H + 40, spill);
@@ -1025,6 +1115,11 @@ const drawWater = (
       }
     }
   }
+
+  // A shot needs no sea drawn over it. When there is footage, the sea below is
+  // dead code kept alive for exactly one purpose: the frame where the clip has
+  // not arrived yet. That is the only water that still has to be invented.
+  if (clip) return;
 
   /* ── the sea ────────────────────────────────────────────────────────── */
   let wet0 = H;
@@ -1620,6 +1715,10 @@ const heroReady = () =>
 const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ onReveal, onDone }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** The hero's own footage, drawn into the water's place. */
+  const videoRef = useRef<HTMLVideoElement>(null);
+  /** True once the clip has actually produced a frame we could draw. */
+  const footageOn = useRef(false);
   const guideRef = useRef<HTMLDivElement>(null);
   const readoutRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -1800,11 +1899,13 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     let waterSoundAt = 0;
     let layout: Layout | null = null;
 
-    const cues: Array<[number, 'bolt' | 'unlock' | 'splash' | 'glass']> = [
+    const cues: Array<[number, 'bolt' | 'unlock' | 'door' | 'splash' | 'glass']> = [
       [T.bolt[0], 'bolt'],
       [T.join[0], 'unlock'],
       // The body breaking up, and the water closing over the frame.
-      [T.water[0] + W_LIQUID, 'splash'],
+      // the door, then the tank going over
+      [T.water[0] + 240, 'door'],
+      [T.water[0] + V_START + 2600, 'splash'],
       [T.water[0] + W_SURGE, 'glass'],
     ];
 
@@ -1920,14 +2021,18 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         // The handoff is the frame the sheet closes over the viewport: the
         // hero's rain pane is already decoded underneath, and the water that
         // has just filled the screen starts draining off it on the next frame.
-        if (!revealed && t >= T.water[0] + W_SURGE - 200) {
+        // The hero goes live underneath as soon as the shot owns the frame —
+        // the clip is opaque over it, so nothing shows and nothing shifts, and
+        // the last wet frame of the footage is crossfaded into it.
+        if (!revealed && t >= T.water[0] + V_GROW) {
           revealed = true;
           revealRef.current();
         }
         // Past the bottom edge. Not a fade and not a transition: the canvas is
         // removed on this frame, so the very next pointer move is already
         // wiping the hero's glass.
-        if (t >= T.water[0] + W_DRAIN) {
+        const waterEnd = footageOn.current ? V_END : W_DRAIN + 400;
+        if (t >= T.water[0] + waterEnd) {
           if (!revealed) { revealed = true; revealRef.current(); }
           cancelAnimationFrame(raf);
           doneRef.current();
@@ -1938,19 +2043,36 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
       const box = layout as Layout;
       if (t >= T.water[0]) {
         const ms = t - T.water[0];
-        drawWater(c, shapes, W, H, dpr, now, ms, pointer.current);
-        // The sound of it follows the picture frame by frame: how much water
-        // is on screen, and how hard it is working. Throttled — an audio
-        // parameter does not need sixty updates a second to glide.
+        // The shot runs on its own clock once it is called for, so the water
+        // moves at the speed it was filmed at rather than at the speed the
+        // doors happened to open.
+        const clip = videoRef.current;
+        if (clip) {
+          if (ms > V_START && clip.paused && !clip.ended) {
+            clip.playbackRate = V_RATE;
+            void clip.play().catch(() => {});
+          }
+          if (clip.readyState >= 2) {
+            if (!footageOn.current) {
+              // the first frame we can actually draw: put it on its mark
+              try { clip.currentTime = Math.max(0, (ms - V_START) / 1000); } catch { /* seeking is a nicety */ }
+            }
+            footageOn.current = true;
+          }
+        }
+        drawWater(c, shapes, W, H, dpr, now, ms, pointer.current, footageOn.current ? clip : null);
+        // The sound of it follows the picture frame by frame: how much of the
+        // shot is on screen, and how hard the water in it is working.
         if (now - waterSoundAt > 70) {
           waterSoundAt = now;
-          const covered = Math.min(1, Math.max(0, (ms - 620) / 620));
-          const working = Math.min(1, Math.max(0, (ms - 900) / 900)) * (ms > W_SURGE ? 1 : 0.6);
+          const covered = Math.min(1, Math.max(0, (ms - V_START) / (V_GROW - V_START)));
+          const working = Math.min(1, Math.max(0, (ms - V_GROW) / 700)) * (ms > W_SURGE ? 1 : 0.62);
           if (!waterSound) { waterSound = true; }
           soundRef.current?.waterStart();
           soundRef.current?.waterAt(covered, working);
         }
-        if (waterSound && ms > W_DRAIN - 500) {
+        // the tank runs out before the shot does
+        if (waterSound && ms > V_END - 1500) {
           waterSound = false;
           soundRef.current?.waterStop();
         }
@@ -1963,6 +2085,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
+      videoRef.current?.pause();
       soundRef.current?.dispose();
       soundRef.current = null;
     };
@@ -2046,6 +2169,19 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         onPointerDown={onWaterMove}
         onPointerUp={() => { pointer.current.down = false; }}
         onPointerLeave={() => { pointer.current.down = false; pointer.current.seen = -1e9; }}
+      />
+
+      {/* The water. Filmed, preloaded during the vault, and drawn into the
+          canvas by hand — it is never shown as a video element. */}
+      <video
+        ref={videoRef}
+        src="/videos/hero-water.mp4"
+        className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
+        muted
+        playsInline
+        preload="auto"
+        aria-hidden
+        tabIndex={-1}
       />
 
       {!open && LETTERS.map((letter, i) => (
