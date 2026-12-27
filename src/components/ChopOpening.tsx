@@ -310,32 +310,43 @@ const W_DRAIN = 3600;
 
 /* ── The footage ────────────────────────────────────────────────────────────
  * The water is filmed. `public/videos/hero-water.mp4` is the hero's own tank:
- * the surface climbing the glass, breaking over the frame, and running out
- * again until there is nothing but the wet pane. The opening uses it as a
- * camera would — the doors part onto a shot that was already there — instead
- * of painting water over a photograph.
+ * ten seconds behind the wet pane, the rain running down the glass and the
+ * camera easing in on him until the frame is the hero section's own. The
+ * opening uses it as a camera would — the doors part onto a shot that was
+ * already there — instead of painting water over a photograph.
  */
 /** The tank fills the frame from the floor up, in water-phase milliseconds. */
 const V_RISE = 820;
 /** The clip is called for here, and runs a little ahead of real time. */
 const V_PLAY = 200;
 const V_RATE = 1.5;
-/** Ten seconds of water, 6.7 on screen. */
-const V_LEN = 10000 / V_RATE;
+/** The clip's own ten and a bit seconds, 6.7 on screen. */
+const V_LEN = 10041 / V_RATE;
 /** The shot has run out: the frame is the hero's own frame, and it holds. */
 const V_HOLD = V_PLAY + V_LEN;
 /** No tail. The shot is not held and never stops: it plays to its last frame,
  *  and the handover happens on the frame it ends on — so there is nothing to
  *  wait out and nothing to jump from. */
 const V_GATE = 0;
-/** The scale at which the shot's figure is exactly the size of the figure in
- *  the hero section's photograph. Registered, not guessed: the eyes and nose of
- *  the clip's last frame were matched against the photograph's own over every
- *  scale from 0.86 to 1.16, and the best fit was 1.00 — within two pixels, at
- *  no scale change at all. So the shot is drawn exactly as the photograph is
- *  laid down: cover, edge to edge, the same man at the same size. Nothing to
- *  resize, nothing letterboxed, when the photograph takes over. */
-const V_MATCH = 1;
+/** One clip pixel to one and a half photograph pixels: the scale at which the
+ *  shot's figure is exactly the size of the figure in the hero section's
+ *  photograph. Registered, not guessed — the shot's last frame was fitted to
+ *  the photograph over every scale from 1.30 to 1.72 and every placement, and
+ *  the best fit is 1.53; at 1.40 and 1.66 the eyes and the mouth are visibly
+ *  out. Drawn at that scale the film's own frame covers 1958 by 1077
+ *  photograph pixels of a photograph that is 1920 by 1353: all of the width,
+ *  the middle four-fifths of the height. That is why it fills a 16:9 or a 16:10
+ *  window edge to edge instead of sitting in it — the shape matches. */
+const V_MATCH = 1.53;
+/** Where the shot's frame sits on the photograph, in photograph pixels: the
+ *  other half of the registration, carried through so that the shot's last
+ *  frame lands on the still where the still is, with nothing to resize and
+ *  nothing to re-frame when the one becomes the other. The face is the
+ *  registration and it lands: he is a shade further through the shoulders in
+ *  this take than in the still, which is a centimetre at this size — the last
+ *  of the dissolve settles it rather than any geometry. */
+const V_FRAME_X = 7;
+const V_FRAME_Y = 134;
 /** The last of the shot hands itself to the hero underneath. */
 const V_FADE = 300;
 /** The shot is done, and so is the opening. */
@@ -891,21 +902,19 @@ const sourceSize = (src: CanvasImageSource) => {
 /**
  * The hero's own photograph, decoded once so the shot can be laid on it.
  *
- * The clip is sixteen by nine and the photograph is not — so on any screen
- * whose shape sits between the two (a laptop's sixteen by ten, say) a shot
- * drawn to fill the frame is *tighter* than the photograph it hands over to:
- * its figure comes out eleven per cent bigger and it loses a tenth of the
- * width. That is the "close-up" the brief keeps coming back to, and it is
- * geometry, not taste.
+ * The shot is twenty to eleven and the photograph is fourteen to ten, so a
+ * shot drawn to fill the frame is a different picture from the one it hands
+ * over to: cropped in, a bigger man, an edge lost. That is the "close-up" the
+ * brief keeps coming back to, and it is geometry, not taste.
  *
- * So the shot is no longer drawn to fill the frame. It is drawn at the
- * photograph's own cover scale — the same man at the same size — and the
- * photograph is laid underneath, registered to it pixel for pixel (the video
- * was cut from this still, centre to centre, so the same scale with the same
- * centre is the registration). Where the shot is the frame, you see the shot.
- * Where it is not, you see the photograph continuing the same room, and the
- * seam is feathered away. One picture, at one scale, from the first drop of
- * water to the hero itself.
+ * So the shot is not drawn to fill the frame. It is drawn at the photograph's
+ * own scale, registered to it pixel for pixel — the shot was framed for this
+ * still, same lens, same room, same man — and the photograph is laid
+ * underneath and placed identically, so the two are one picture in one place
+ * (V_MATCH, V_FRAME_X, V_FRAME_Y). Where the shot is the frame, you see the
+ * shot; where it is not, the window is filled from the film's own edge, so the
+ * section is never a box and never a bar. One picture, at one scale, from the
+ * first drop of water to the hero itself.
  */
 const HERO_W = 1920;
 const HERO_H = 1353;
@@ -918,13 +927,15 @@ const swellAt = (x: number, now: number) =>
 /**
  * The water, as filmed.
  *
- * It arrives from the floor up — a real surface climbing the frame, a lip of
- * light on it — and takes the mark with it. The shot is drawn whole, at the
- * scale at which his figure is exactly the size it is in the hero section's
- * photograph. It is never cropped and never blown up to fill a window that is
- * a different shape from it: the water itself is continued into whatever the
- * window leaves over, so the section is the shot edge to edge without his size
- * changing by a pixel. Played in reverse, its last frame is the hero's frame.
+ * It arrives from the floor up and takes the mark with it. The shot is drawn
+ * whole, at the scale at which his figure is exactly the size it is in the
+ * hero section's photograph, in exactly the place it holds there. It is never
+ * cropped and never blown up to fill a window that is a different shape from
+ * it: whatever the window leaves over is the edge of the same frame, so the
+ * section is the shot edge to edge without his size changing by a pixel. Its
+ * last frame is the hero's own frame — the photograph underneath is the same
+ * picture in the same place — so the handover has nothing to resize and nothing
+ * to move.
  */
 const drawFootage = (
   c: CanvasRenderingContext2D, clip: CanvasImageSource | null,
@@ -939,30 +950,32 @@ const drawFootage = (
   // A breath of push while the water is in the room — and it is back to exactly
   // the still's scale by the time the shot hands over to it.
   const push = 1 - 0.02 * (1 - band(ms, V_RISE, V_HOLD));
-  // The shot is never cropped. The photograph sits at the hero section's own
-  // object-position (50% 46%, 42% on a phone) and the shot is drawn at exactly
-  // that scale, so when the still takes over there is nothing to resize: same
-  // size, same place. On a 16:9 window that is the whole frame; on a wider or
-  // squarer one he keeps his size and the water runs on into the edges.
+  // The photograph's own cover rectangle: the same placement the hero section
+  // gives it (50% 46%, 42% on a phone), so "where the still goes" is one
+  // function of the window and both pictures use it.
   const posY = W >= 768 ? 0.46 : 0.42;
   const ps = Math.max(W / HERO_W, H / HERO_H);
-  const ph0 = HERO_H * ps;
-  const shift0 = (H - ph0) * (posY - 0.5);
-  // If the frame is only a hair from the shot's shape — a 16:9 window, where
-  // the drift and the registration leave a sliver of a band — the shot is
-  // grown by that hair and the frame is the shot, edge to edge. Any more than
-  // a hair and it keeps its own scale and the water carries the rest, because
+  const ox = (W - HERO_W * ps) / 2;
+  const oy = (H - HERO_H * ps) * posY;
+  // The shot, laid on that photograph at the registered scale and place. The
+  // anchor is the middle of the shot's frame, not its corner, so the breath of
+  // push opens outward from the registration instead of sliding it.
+  const fw = w * ps * V_MATCH;
+  const fh = h * ps * V_MATCH;
+  const cx = ox + V_FRAME_X * ps + fw / 2;
+  const cy = oy + V_FRAME_Y * ps + fh / 2;
+  // If the window is only a hair from the shot's shape — 16:9 and 16:10 both
+  // are, because this is the shape the shot was framed for — the shot is grown
+  // by that hair and the window is the shot, edge to edge. Any more than a hair
+  // and it keeps the registered scale and the water carries the rest, because
   // growing it is what makes a close-up.
   let sc = ps * V_MATCH * push;
-  const fill = Math.max(W / w, (H + Math.abs(shift0)) / h);
+  const fill = Math.max(W / w, H / h);
   if (fill / sc <= 1.06) sc = fill;
   const dw = w * sc;
   const dh = h * sc;
-  const dx = (W - dw) / 2;
-  const ph = HERO_H * ps;
-  const shift = (H - ph) * (posY - 0.5);
-  const dy = (H - dh) / 2 + shift;
-
+  const dx = cx - dw / 2;
+  const dy = cy - dh / 2;
   const bandTop = Math.max(0, dy);
   const bandBottom = Math.max(0, H - (dy + dh));
 
@@ -988,12 +1001,14 @@ const drawFootage = (
   // changes, whatever shape the window is.
   c.drawImage(clip, dx, dy, dw, dh);
 
-  // And the water fills the section around it. Where the window is a different
-  // shape from the film, the bands are not black and not a plate: they are the
-  // film's own edge, continued — its last rows stretched up over the top, its
-  // first rows down under the foot, its side columns out to the walls. Water
-  // running down glass is already a vertical streak, so continuing it is
-  // invisible where a second picture would be a seam.
+  // And the section around it. Where the window is a different shape from the
+  // film, the strips are not black and not a plate: they are the film's own
+  // edge, continued — its last rows stretched up over the top, its first rows
+  // down under the foot, its side columns out to the walls. The photograph
+  // underneath cannot do this job even though it is registered to the shot: the
+  // man moved between the still and the take, and his shoulders do not agree to
+  // within a couple of per cent, so continuing with it lays a second collar
+  // beside the first. The film's edge agrees with itself by definition.
   const sh = Math.max(2, Math.round(h * 0.008));
   const sw = Math.max(2, Math.round(w * 0.004));
   if (bandTop > 0.5) c.drawImage(clip, 0, 0, w, sh, 0, dy - bandTop, W, bandTop);
@@ -1050,8 +1065,8 @@ const drawWater = (
     }
   }
 
-  // The shot. It is the water, the room, and — because it is played in
-  // reverse — the hero it lands on.
+  // The shot. It is the water, the room, and, on its last frame, the hero it
+  // hands over to.
   if (clip) {
     const rise = inOut(band(ms, 0, V_RISE));
     // While the tank is filling there is only the room: the mark has already

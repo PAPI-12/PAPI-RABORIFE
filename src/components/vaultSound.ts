@@ -657,6 +657,12 @@ export function createVaultSound(): VaultSound {
       }
       try {
         const src = ctx.createMediaElementSource(el);
+        // The film arrived about nine decibels under the one it replaces
+        // (mean −35.6 dBFS against −26.3, peak −13.1 against −4.7), so the
+        // water would have dropped out of the room the moment the picture
+        // came up. The trim lives here, in the mix, and not in the file.
+        const trim = ctx.createGain();
+        trim.gain.value = 2.6;
         const hp = ctx.createBiquadFilter();
         hp.type = 'highpass';
         hp.frequency.value = 42;
@@ -676,7 +682,8 @@ export function createVaultSound(): VaultSound {
         comp.release.value = 0.22;
         const g = ctx.createGain();
         g.gain.value = 0.0001;
-        src.connect(hp);
+        src.connect(trim);
+        trim.connect(hp);
         hp.connect(shelf);
         shelf.connect(presence);
         presence.connect(comp);
