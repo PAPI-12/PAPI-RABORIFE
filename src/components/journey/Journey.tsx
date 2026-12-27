@@ -162,7 +162,7 @@ const VERT = /* glsl */ `
 
     // Depth is brightness, gently: the far city is silver haze, not soot.
     float far = 1.0 - smoothstep(150.0, 460.0, depth);
-    float near = 1.0 - smoothstep(3.0, 24.0, depth) * 0.2;
+    float near = 1.0 - smoothstep(2.0, 34.0, depth) * 0.45;
     float twinkle = 0.72 + 0.28 * sin(uTime * 1.1 + aSeed * 40.0);
     vAlpha = far * near * twinkle * uAlphaMul * (1.0 + infl * 1.8);
 
@@ -296,8 +296,8 @@ const Journey = () => {
     // Two passes over the same buffer: a tight bright body, and a wide soft
     // glow behind it. Two draw calls, and the field reads as light rather
     // than as dots.
-    const bodyMat = makeMaterial(30, 1, 0.95);
-    const glowMat = makeMaterial(30, 2.6, 0.16);
+    const bodyMat = makeMaterial(30, 1, 0.82);
+    const glowMat = makeMaterial(30, 2.6, 0.22);
     const body = new THREE.Points(geometry, bodyMat);
     const glow = new THREE.Points(geometry, glowMat);
     body.frustumCulled = false;

@@ -608,7 +608,7 @@ const wallX = (e: Emit, cz: number, y1: number, x: number, d: number, n: number,
 
 const umuzi = (e: Emit, n: number, seed: number): void => {
   const cx = 134.5;
-  const cz = 5;
+  const cz = 17;
   const backX = cx + 7.4;
 
   // floor, ruled, and the ceiling strip that lights it
@@ -627,8 +627,8 @@ const umuzi = (e: Emit, n: number, seed: number): void => {
   }
 
   // the projector wall: a poster layout being explained
-  wallX(e, cz, 4.8, backX, 10, Math.round(n * 0.03), seed + 2800);
-  const poster = Math.round(n * 0.05);
+  wallX(e, cz, 4.8, backX, 10, Math.round(n * 0.018), seed + 2800);
+  const poster = Math.round(n * 0.028);
   rectXY(e, backX - 0.06, 2.9, cz, 3.4, 2.2, Math.round(poster * 0.45), seed + 2900, 0.02);
   for (let r = 0; r < 4; r += 1) {
     seg(e, [backX - 0.06, 2.1 + r * 0.4, cz - 1.5], [backX - 0.06, 2.1 + r * 0.4, cz + (r === 0 ? 1.5 : 0.4)], Math.round((poster * 0.4) / 4), seed + 2950 + r, 0.015);
@@ -1219,7 +1219,7 @@ export const CAM: Pose[] = [
   { pos: [-19, 24, 41], tgt: [11, 0, -5] }, // 00 raking aerial over Dobsonville
   { pos: [4.6, 2.05, 8.0], tgt: [12.2, 1.3, 1.2] }, // 01 street level, the taxi
   { pos: [76, 11, 9], tgt: [112, 3.4, -1] }, // 02 low aerial down the Maboneng street
-  { pos: [127.9, 2.15, 5.0], tgt: [139.4, 1.95, 5.0] }, // 03 from the back of the classroom
+  { pos: [127.9, 2.15, 17.0], tgt: [139.4, 1.95, 17.0] }, // 03 from the back of the classroom
   { pos: [190, 3.6, 11], tgt: [214, 2.4, 0] }, // 04 Bree rank, tracking north
   { pos: [243, 17, 26], tgt: [270, 10, 0] }, // 05 up into Sandton
   { pos: [351.6, 1.2, 14.2], tgt: [357.4, 4.6, 20.4] }, // 06 crane into Fuel
