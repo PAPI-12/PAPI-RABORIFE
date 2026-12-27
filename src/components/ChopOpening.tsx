@@ -995,8 +995,8 @@ const drawFootage = (
     if (settle > 0) {
       c.save();
       c.globalCompositeOperation = 'destination-out';
-      const fw = dw * mix(0.02, 0.22, settle);
-      const fh = dh * mix(0.02, 0.22, settle);
+      const fw = dw * mix(0.015, 0.11, settle);
+      const fh = dh * mix(0.015, 0.11, settle);
       const side = (
         x0: number, y0: number, x1: number, y1: number,
         rx: number, ry: number, rw: number, rh: number,
@@ -1100,14 +1100,14 @@ const drawWater = (
       if (eaten > 0) {
         const rr = R * 1.08;
         c.fillStyle = '#000';
-        for (let i = 0; i < 190; i += 1) {
+        for (let i = 0; i < 320; i += 1) {
           const a = ((i * 2.399963) % TAU);
           const rad = Math.sqrt((i % 97) / 97) * rr;
           const px = cx + Math.cos(a + i * 0.37) * rad;
           const py = cy + Math.sin(a * 1.13 + i * 0.21) * rad * 1.05;
           const grow = Math.min(1, Math.max(0, eaten * 1.6 - ((i % 97) / 97) * 0.75));
           if (grow <= 0) continue;
-          const size = R * 0.12 * grow * (0.6 + ((i * 37) % 11) / 11);
+          const size = R * 0.075 * grow * (0.5 + ((i * 37) % 11) / 11);
           c.beginPath();
           c.arc(px, py + grow * R * 0.12, size, 0, TAU);
           c.fill();
