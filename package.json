@@ -15,12 +15,14 @@
   "dependencies": {
     "clsx": "2.1.1",
     "framer-motion": "^12.42.2",
+    "gsap": "^3.15.1",
     "lenis": "^1.3.31",
     "lucide-react": "^1.24.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "react-router-dom": "^7.18.1",
-    "tailwind-merge": "3.4.0"
+    "tailwind-merge": "3.4.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@fontsource/anton": "^5.3.1",
@@ -46,6 +48,7 @@
     "@types/node": "22.19.17",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "5.1.1",
     "concurrently": "^9.1.2",
     "esbuild": "^0.28.2",

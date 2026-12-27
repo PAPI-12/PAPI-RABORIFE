@@ -1,0 +1,916 @@
+/**
+ * THE WORLD — Soweto to now, as one continuous place.
+ *
+ * This is not eight sets. It is a single volume laid out along +X: the
+ * township, the CBD and the Umuzi studio, the Bree rank and the highway up to
+ * Sandton, the film studio and the ridge, the creative hubs and the car, the
+ * orbital sphere and the final horizon. The camera flies through it, so there
+ * is never a cut — only travel — and the act boundaries are simply where the
+ * copy changes.
+ *
+ * Everything here is pure and deterministic: a point is a function of its
+ * index and a seed, nothing else. No DOM, no three.js objects, no state. That
+ * keeps the geometry testable in Node (see tools/vis/journey.mjs) and means
+ * the cloud can be rebuilt at any size — 28,000 grains on a desktop, 9,000 on
+ * a phone — without any shape changing meaning.
+ *
+ * Units are roughly metres, Y is up, and the route runs down the +X axis.
+ */
+
+export type Vec3 = [number, number, number];
+
+/* ── determinism ─────────────────────────────────────────────────────────── */
+
+const hash = (i: number, salt: number): number => {
+  let x = (i * 374761393 + salt * 668265263) | 0;
+  x = (x ^ (x >>> 13)) * 1274126177;
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+};
+
+/** Symmetric jitter in [-r, r]. */
+const jit = (i: number, salt: number, r: number): number => (hash(i, salt) * 2 - 1) * r;
+
+type Emit = (x: number, y: number, z: number) => void;
+
+/* ── the kit ─────────────────────────────────────────────────────────────── */
+
+/** A straight run of grains. The workhorse: every edge in the world is one. */
+const seg = (
+  e: Emit,
+  a: Vec3,
+  b: Vec3,
+  n: number,
+  seed: number,
+  spread = 0,
+): void => {
+  for (let k = 0; k < n; k += 1) {
+    const t = (k + 0.5) / n;
+    e(
+      a[0] + (b[0] - a[0]) * t + jit(seed + k, 1, spread),
+      a[1] + (b[1] - a[1]) * t + jit(seed + k, 2, spread),
+      a[2] + (b[2] - a[2]) * t + jit(seed + k, 3, spread),
+    );
+  }
+};
+
+/** A polyline through `pts`, grains spread evenly over the whole length. */
+const poly = (e: Emit, pts: Vec3[], n: number, seed: number, spread = 0): void => {
+  const legs = pts.length - 1;
+  let total = 0;
+  for (let s = 0; s < legs; s += 1) {
+    total += Math.hypot(pts[s + 1][0] - pts[s][0], pts[s + 1][1] - pts[s][1], pts[s + 1][2] - pts[s][2]);
+  }
+  let acc = 0;
+  for (let s = 0; s < legs; s += 1) {
+    const L = Math.hypot(pts[s + 1][0] - pts[s][0], pts[s + 1][1] - pts[s][1], pts[s + 1][2] - pts[s][2]);
+    const share = Math.round((n * L) / Math.max(total, 1e-6));
+    acc += 1;
+    seg(e, pts[s], pts[s + 1], Math.max(1, share), seed + acc * 131, spread);
+  }
+};
+
+/** Ellipse in the XY plane, optionally tilted; used for wheels, lenses, orbits. */
+const ellipse = (
+  e: Emit,
+  c: Vec3,
+  rx: number,
+  ry: number,
+  n: number,
+  seed: number,
+  spread = 0,
+  axis: 'x' | 'y' | 'z' = 'z',
+): void => {
+  for (let k = 0; k < n; k += 1) {
+    const a = (k / n) * Math.PI * 2;
+    const u = Math.cos(a) * rx;
+    const v = Math.sin(a) * ry;
+    const j1 = jit(seed + k, 4, spread);
+    const j2 = jit(seed + k, 5, spread);
+    if (axis === 'z') e(c[0] + u + j1, c[1] + v + j2, c[2]);
+    else if (axis === 'x') e(c[0], c[1] + u + j1, c[2] + v + j2);
+    else e(c[0] + u + j1, c[1], c[2] + v + j2);
+  }
+};
+
+/** Rectangle outline in the XZ plane — a footprint, a floor plate, a roof. */
+const plate = (e: Emit, cx: number, cz: number, w: number, d: number, y: number, n: number, seed: number, spread = 0): void => {
+  const per = Math.max(1, Math.round(n / 4));
+  poly(
+    e,
+    [
+      [cx - w / 2, y, cz - d / 2],
+      [cx + w / 2, y, cz - d / 2],
+      [cx + w / 2, y, cz + d / 2],
+      [cx - w / 2, y, cz + d / 2],
+      [cx - w / 2, y, cz - d / 2],
+    ],
+    per * 4,
+    seed,
+    spread,
+  );
+};
+
+/** Rectangle outline standing up in the XY plane — a screen, a window, a sign. */
+const rectXY = (e: Emit, cx: number, cy: number, cz: number, w: number, h: number, n: number, seed: number, spread = 0): void => {
+  poly(
+    e,
+    [
+      [cx - w / 2, cy - h / 2, cz],
+      [cx + w / 2, cy - h / 2, cz],
+      [cx + w / 2, cy + h / 2, cz],
+      [cx - w / 2, cy + h / 2, cz],
+      [cx - w / 2, cy - h / 2, cz],
+    ],
+    n,
+    seed,
+    spread,
+  );
+};
+
+/** A box shell: twelve edges, no interior. Reads as a wireframe solid. */
+const box = (e: Emit, c: Vec3, w: number, h: number, d: number, n: number, seed: number, spread = 0): void => {
+  const [x, y, z] = c;
+  const hx = w / 2;
+  const hz = d / 2;
+  const per = Math.max(1, Math.round(n / 12));
+  const bot: Vec3[] = [
+    [x - hx, y, z - hz],
+    [x + hx, y, z - hz],
+    [x + hx, y, z + hz],
+    [x - hx, y, z + hz],
+    [x - hx, y, z - hz],
+  ];
+  const top: Vec3[] = bot.map((p) => [p[0], y + h, p[2]] as Vec3);
+  poly(e, bot, per * 4, seed, spread);
+  poly(e, top, per * 4, seed + 4001, spread);
+  for (let k = 0; k < 4; k += 1) seg(e, bot[k], top[k], Math.max(1, Math.round(per * 0.9)), seed + 7000 + k * 57, spread);
+};
+
+/**
+ * A figure: capsule torso, sphere head, two legs, two arms. Silhouette only —
+ * these are never seen closer than a few metres, and at that distance the
+ * point of one is the stance, not the anatomy.
+ */
+const human = (e: Emit, base: Vec3, s: number, n: number, seed: number, lean = 0): void => {
+  const [x, y, z] = base;
+  const head = n * 0.09;
+  const torso = n * 0.3;
+  const limbs = n * 0.61;
+  // head
+  for (let k = 0; k < head; k += 1) {
+    const a = hash(seed + k, 8) * Math.PI * 2;
+    const b = Math.acos(hash(seed + k, 9) * 2 - 1);
+    const r = s * 0.16;
+    e(
+      x + Math.sin(b) * Math.cos(a) * r,
+      y + s * 0.88 + Math.cos(b) * r,
+      z + Math.sin(b) * Math.sin(a) * r,
+    );
+  }
+  // torso: a tapered capsule
+  for (let k = 0; k < torso; k += 1) {
+    const t = (k + 0.5) / torso;
+    const a = hash(seed + k, 12) * Math.PI * 2;
+    const r = s * (0.19 - t * 0.05);
+    e(x + Math.cos(a) * r + lean * t * s * 0.3, y + s * (0.42 + t * 0.34), z + Math.sin(a) * r);
+  }
+  const limb = Math.max(2, Math.round(limbs / 4));
+  seg(e, [x - s * 0.1, y + s * 0.44, z], [x - s * 0.14, y + s * 0.02, z + s * 0.06], limb, seed + 101, s * 0.012);
+  seg(e, [x + s * 0.1, y + s * 0.44, z], [x + s * 0.16, y + s * 0.02, z - s * 0.05], limb, seed + 211, s * 0.012);
+  seg(e, [x - s * 0.19, y + s * 0.72, z], [x - s * 0.26, y + s * 0.4, z + s * 0.08], limb, seed + 311, s * 0.012);
+  seg(e, [x + s * 0.19, y + s * 0.72, z], [x + s * 0.3, y + s * 0.52, z + s * 0.12], limb, seed + 411, s * 0.012);
+};
+
+/** A street grid over a rectangle — the thing that makes an aerial read as a map. */
+const mapGrid = (e: Emit, n: number, x0: number, z0: number, w: number, d: number, step: number, seed: number): void => {
+  const cols = Math.round(w / step);
+  const rows = Math.round(d / step);
+  const per = Math.max(2, Math.round(n / (cols + rows)));
+  for (let c = 0; c <= cols; c += 1) {
+    const x = x0 + (c / cols) * w;
+    seg(e, [x, 0, z0], [x, 0, z0 + d], per, seed + c * 13, 0.04);
+  }
+  for (let r = 0; r <= rows; r += 1) {
+    const z = z0 + (r / rows) * d;
+    seg(e, [x0, 0, z], [x0 + w, 0, z], per, seed + 500 + r * 17, 0.04);
+  }
+};
+
+/* ── Act 01: Dobsonville, before the sun ─────────────────────────────────── */
+
+const township = (e: Emit, n: number, seed: number): void => {
+  // Seven by seven blocks of small houses, seen from above: footprints and
+  // roof caps, with the gaps between them left empty so the grid reads.
+  mapGrid(e, Math.round(n * 0.3), -21, -21, 48, 48, 6.2, seed + 11);
+  const rows = 7;
+  const cols = 7;
+  const per = (n * 0.7) / (rows * cols);
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const i = r * cols + c;
+      const cx = -18 + c * 6.2 + jit(i, 21, 0.5);
+      const cz = -18 + r * 6.2 + jit(i, 22, 0.5);
+      const w = 2.6 + hash(i, 23) * 1.4;
+      const d = 2.2 + hash(i, 24) * 1.6;
+      const share = Math.max(4, Math.round(per));
+      plate(e, cx, cz, w, d, 0, Math.round(share * 0.55), seed + i * 37, 0.05);
+      // the roof, sparse — the aerial view is mostly gaps
+      const cap = Math.round(share * 0.45);
+      for (let k = 0; k < cap; k += 1) {
+        e(cx + (hash(i * 31 + k, 25) - 0.5) * w, 0.7 + hash(i * 31 + k, 26) * 1.5, cz + (hash(i * 31 + k, 27) - 0.5) * d);
+      }
+    }
+  }
+};
+
+/* ── the taxi: a Toyota HiAce, and the door that slides ──────────────────── */
+
+const taxiProfile: Vec3[] = [
+  [0, 0.55, 0],
+  [0.05, 1.15, 0],
+  [0.55, 1.85, 0],
+  [3.9, 1.95, 0],
+  [4.55, 1.55, 0],
+  [4.6, 0.7, 0],
+  [4.35, 0.4, 0],
+  [0.6, 0.35, 0],
+  [0, 0.55, 0],
+];
+
+const van = (e: Emit, c: Vec3, rot: number, s: number, n: number, seed: number, doorOpen = 0): void => {
+  const cs = Math.cos(rot);
+  const sn = Math.sin(rot);
+  const put = (x: number, y: number, z: number) => e(c[0] + (x * cs - z * sn) * s, c[1] + y * s, c[2] + (x * sn + z * cs) * s);
+  const shell = (pts: Vec3[], count: number, sd: number) => {
+    for (const zz of [-0.82, 0.82]) {
+      const world: Vec3[] = pts.map((p) => [p[0] - 2.3, p[1], p[2] + zz] as Vec3);
+      poly((x, y, z) => put(x, y, z), world, Math.round(count / 2), sd, 0.012);
+    }
+    // the roof and the floor, tying the two sides into a solid
+    for (let k = 0; k < Math.round(count * 0.25); k += 1) {
+      const t = hash(seed + k, 31);
+      put(0.55 + t * 3.3 - 2.3, 1.93 + jit(seed + k, 32, 0.02), (hash(seed + k, 33) - 0.5) * 1.64);
+    }
+  };
+  shell(taxiProfile, n * 0.52, seed);
+  // window band
+  const win = Math.round(n * 0.14);
+  const w2 = (x: number, y: number, z: number) => put(x - 2.3, y, z);
+  const sideWindow = (z: number): Vec3[] => [
+    [0.62, 1.32, z],
+    [3.85, 1.32, z],
+    [3.85, 1.72, z],
+    [0.62, 1.72, z],
+    [0.62, 1.32, z],
+  ];
+  poly(w2, sideWindow(0.83), win, seed + 501, 0.01);
+  poly(w2, sideWindow(-0.83), win, seed + 601, 0.01);
+  // wheels
+  const wheel = Math.round(n * 0.1);
+  for (const wx of [1.05, 3.75]) {
+    const cx = c[0] + (wx - 2.3) * cs * s;
+    const cz = c[2] + (wx - 2.3) * sn * s;
+    ellipse(e, [cx, c[1] + 0.36 * s, cz], 0.36 * s, 0.36 * s, wheel, seed + wx * 13, 0.01, 'x');
+  }
+  // the sliding door — a panel that has been pulled back, so the opening reads
+  const door = Math.round(n * 0.16);
+  const slide = 1.05 + doorOpen * 0.9;
+  const dz = -0.86;
+  poly(
+    (x, y, z) => put(x, y, z),
+    [
+      [0.5 + slide - 2.3, 0.55, dz],
+      [2.25 + slide - 2.3, 0.55, dz],
+      [2.25 + slide - 2.3, 1.9, dz],
+      [0.5 + slide - 2.3, 1.9, dz],
+      [0.5 + slide - 2.3, 0.55, dz],
+    ],
+    door,
+    seed + 901,
+    0.008,
+  );
+};
+
+/* ── Act 02: the CBD map, into Maboneng, into the studio ─────────────────── */
+
+const cbd = (e: Emit, n: number, seed: number): void => {
+  mapGrid(e, Math.round(n * 0.26), 93, -18, 40, 36, 5.2, seed + 23);
+  const rows = 6;
+  const cols = 7;
+  const per = (n * 0.74) / (rows * cols);
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const i = r * cols + c;
+      const cx = 96 + c * 5.2;
+      const cz = -15 + r * 5.6;
+      const tall = hash(i, 41);
+      const h = tall > 0.68 ? 5 + hash(i, 42) * 12 : 1.2 + hash(i, 43) * 2.6;
+      const w = 2.2 + hash(i, 44) * 1.6;
+      const d = 2.2 + hash(i, 45) * 1.4;
+      const share = Math.max(6, Math.round(per));
+      box(e, [cx, 0, cz], w, h, d, share, seed + i * 53, 0.04);
+      // facade grain on the tall ones, so they are not just cages
+      if (tall > 0.68) {
+        const cap = Math.round(share * 0.5);
+        for (let k = 0; k < cap; k += 1) {
+          const face = hash(i * 97 + k, 46) > 0.5 ? 1 : -1;
+          e(
+            cx + face * (w / 2) * (hash(i * 97 + k, 47) > 0.5 ? 1 : 0.93),
+            hash(i * 97 + k, 48) * h,
+            cz + (hash(i * 97 + k, 49) - 0.5) * d,
+          );
+        }
+      }
+    }
+  }
+};
+
+/** A room's back wall — verticals and a rail, so an interior has a horizon. */
+const wall = (e: Emit, cx: number, y1: number, z: number, w: number, n: number, seed: number): void => {
+  const cols = 9;
+  const rows = 5;
+  const per = Math.max(2, Math.round(n / (cols + rows)));
+  for (let c = 0; c <= cols; c += 1) {
+    const x = cx - w / 2 + (c / cols) * w;
+    seg(e, [x, 0, z], [x, y1, z], per, seed + c * 23, 0.03);
+  }
+  for (let r = 1; r <= rows; r += 1) {
+    const y = (r / rows) * y1;
+    seg(e, [cx - w / 2, y, z], [cx + w / 2, y, z], per, seed + 300 + r * 29, 0.03);
+  }
+};
+
+/** The same wall, standing across X at the far end of a room. */
+const wallX = (e: Emit, cz: number, y1: number, x: number, d: number, n: number, seed: number): void => {
+  const cols = 9;
+  const rows = 5;
+  const per = Math.max(2, Math.round(n / (cols + rows)));
+  for (let c = 0; c <= cols; c += 1) {
+    const z = cz - d / 2 + (c / cols) * d;
+    seg(e, [x, 0, z], [x, y1, z], per, seed + c * 23, 0.03);
+  }
+  for (let r = 1; r <= rows; r += 1) {
+    const y = (r / rows) * y1;
+    seg(e, [x, y, cz - d / 2], [x, y, cz + d / 2], per, seed + 300 + r * 29, 0.03);
+  }
+};
+
+/**
+ * Umuzi: a room you dolly straight down the middle of — desk left, desk
+ * right, the DSLR on its legs at the far end, and the lights that taught me
+ * graphic design, photography and videography standing either side.
+ */
+const umuzi = (e: Emit, n: number, seed: number): void => {
+  const cx = 134.5;
+  const cz = 5;
+  // floor, ruled — the room's perspective comes from this grid
+  const floor = Math.round(n * 0.1);
+  const lines = 8;
+  for (let k = 0; k < lines; k += 1) {
+    const t = k / (lines - 1);
+    seg(e, [cx - 7, 0, cz - 5 + t * 10], [cx + 7, 0, cz - 5 + t * 10], Math.round(floor / lines), seed + 1000 + k * 17, 0.04);
+    seg(e, [cx - 7 + t * 14, 0, cz - 5], [cx - 7 + t * 14, 0, cz + 5], Math.round(floor / lines), seed + 2000 + k * 19, 0.04);
+  }
+  // the room's two far walls, faint — they are background, not subject
+  wallX(e, cz, 4.8, cx + 7.2, 10, Math.round(n * 0.045), seed + 2500);
+  wall(e, cx, 4.8, cz + 5.2, 14, Math.round(n * 0.035), seed + 2700);
+  // a strip light across the ceiling
+  seg(e, [cx - 2.4, 4.6, cz], [cx + 2.4, 4.6, cz], Math.round(n * 0.012), seed + 2600, 0.02);
+
+  // two workstations, left and right of the dolly
+  const desks: Array<[number, number]> = [[cx - 0.6, cz - 2.6], [cx + 2.2, cz + 2.4]];
+  desks.forEach(([dx, dz], d) => {
+    plate(e, dx, dz, 4.6, 1.8, 0.75, Math.round(n * 0.05), seed + 3000 + d * 71, 0.01);
+    seg(e, [dx - 2.3, 0, dz - 0.9], [dx - 2.3, 0.75, dz - 0.9], 10, seed + 3100 + d, 0.01);
+    seg(e, [dx + 2.3, 0, dz + 0.9], [dx + 2.3, 0.75, dz + 0.9], 10, seed + 3200 + d, 0.01);
+    // monitor, facing the seat
+    const mz = dz + (d === 0 ? -0.4 : 0.4);
+    rectXY(e, dx - 0.6, 1.34, mz, 1.7, 1.0, Math.round(n * 0.045), seed + 3300 + d * 31, 0.008);
+    // glyphs on the screen — a grid, because it is a design tool
+    const gl = Math.round(n * 0.014);
+    for (let k = 0; k < gl; k += 1) {
+      e(dx - 1.2 + hash(seed + k + d * 13, 51) * 1.2, 0.98 + hash(seed + k + d * 13, 52) * 0.72, mz + (d === 0 ? -0.02 : 0.02));
+    }
+    // chair
+    rectXY(e, dx - 1.5, 0.95, dz + (d === 0 ? 1.1 : -1.1), 1.1, 1.0, Math.round(n * 0.02), seed + 3400 + d * 41, 0.01);
+  });
+
+  // the DSLR, at the end of the room, on three legs
+  const camX = cx + 5.4;
+  const camZ = cz + 0.2;
+  box(e, [camX, 1.3, camZ], 0.8, 0.5, 0.56, Math.round(n * 0.06), seed + 4000, 0.006);
+  ellipse(e, [camX + 0.5, 1.55, camZ], 0.22, 0.22, Math.round(n * 0.03), seed + 4100, 0.004, 'x');
+  for (const [ox, oz] of [[-0.55, -0.55], [0.55, -0.4], [0.05, 0.6]]) {
+    seg(e, [camX, 1.3, camZ], [camX + ox, 0, camZ + oz], Math.round(n * 0.022), seed + 4200 + ox * 17, 0.006);
+  }
+
+  // lights either side of the subject
+  for (let L = 0; L < 2; L += 1) {
+    const lx = cx + 3.4;
+    const lz = cz + (L === 0 ? -4.2 : 4.2);
+    seg(e, [lx, 0, lz], [lx, 2.7, lz], Math.round(n * 0.022), seed + 5000 + L * 61, 0.006);
+    const sm = Math.round(n * 0.06);
+    for (let k = 0; k < sm; k += 1) {
+      const u = hash(seed + k + L * 29, 55) - 0.5;
+      const v = hash(seed + k + L * 29, 56);
+      e(lx + v * 0.5, 2.7 + v * 1.0, lz + u * 1.6 * (1 - v * 0.1));
+    }
+  }
+
+  // and me, at the right-hand desk
+  human(e, [cx + 1.2, 0, cz + 3.9], 1.72, Math.round(n * 0.05), seed + 6000, 0.15);
+};
+
+/* ── Act 03: the rank, the highway, the skyline ──────────────────────────── */
+
+const highway = (e: Emit, n: number, seed: number): void => {
+  const x0 = 196;
+  const x1 = 252;
+  const half = 3.4;
+  const edge = Math.round(n * 0.2);
+  // the road's two edges, running with a slight camber
+  for (const z of [-half, half]) {
+    for (let k = 0; k < edge; k += 1) {
+      const t = k / edge;
+      e(x0 + t * (x1 - x0), 0.05 + Math.cos(t * Math.PI) * 0.06, z + jit(seed + k, 62, 0.03));
+    }
+  }
+  // dashes down the middle
+  const dash = Math.round(n * 0.22);
+  const dashes = 16;
+  for (let d = 0; d < dashes; d += 1) {
+    const x = x0 + ((d + 0.2) / dashes) * (x1 - x0);
+    seg(e, [x, 0.06, 0], [x + 1.6, 0.06, 0], Math.round(dash / dashes), seed + 700 + d * 23, 0.02);
+  }
+  // gantry signs and the M1's guard rail, for speed cues
+  const rail = Math.round(n * 0.18);
+  for (let k = 0; k < rail; k += 1) {
+    const t = k / rail;
+    e(x0 + t * (x1 - x0), 1.1 + Math.sin(t * 40) * 0.05, half + 0.35);
+  }
+  // the taxi, mid-run
+  van(e, [214, 0.05, 0], 0, 1.15, Math.round(n * 0.4), seed + 8000, 0.15);
+};
+
+const sandton = (e: Emit, n: number, seed: number): void => {
+  const towers: Array<[number, number, number, number]> = [
+    // x, z, width, height
+    [262, -8, 5, 12],
+    [268, 0, 6.4, 24], // FCB Joburg, the tall one
+    [275, 7, 5, 15],
+    [280, -3, 4.4, 20],
+    [258, 8, 4, 9],
+    [286, 5, 4.6, 11],
+  ];
+  const per = n / towers.length;
+  towers.forEach(([x, z, w, h], i) => {
+    box(e, [x, 0, z], w, h, w * 0.9, Math.round(per * 0.62), seed + i * 181, 0.03);
+    // floor lines up the facade
+    const floors = Math.max(3, Math.round(h / 2.4));
+    const lines = Math.round(per * 0.38);
+    for (let f = 1; f < floors; f += 1) {
+      const y = (f / floors) * h;
+      seg(e, [x - w / 2, y, z - w * 0.45], [x + w / 2, y, z - w * 0.45], Math.max(1, Math.round(lines / floors)), seed + 9000 + i * 131 + f, 0.02);
+    }
+  });
+  // the ground: a plate of blocks, seen from the air on the way in
+  const grid = Math.round(n * 0.001);
+  for (let k = 0; k < grid; k += 1) {
+    e(252 + hash(seed + k, 71) * 40, 0, -18 + hash(seed + k, 72) * 36);
+  }
+};
+
+/* ── Act 04: Fuel Content, then the ridge ────────────────────────────────── */
+
+const filmStudio = (e: Emit, n: number, seed: number): void => {
+  const cx = 356;
+  const cz = 17;
+  // the stage floor and two faint walls — a room, not a void
+  const fl = Math.round(n * 0.09);
+  for (let k = 0; k < 7; k += 1) {
+    seg(e, [cx - 7, 0, cz - 4.4 + k * 1.5], [cx + 7, 0, cz - 4.4 + k * 1.5], Math.round(fl / 7), seed + 50 + k * 7, 0.04);
+    seg(e, [cx - 7 + k * 2.33, 0, cz - 4.4], [cx - 7 + k * 2.33, 0, cz + 4.6], Math.round(fl / 7), seed + 90 + k * 11, 0.04);
+  }
+  wallX(e, cz, 5.4, cx + 7.4, 9.6, Math.round(n * 0.04), seed + 180);
+  wall(e, cx, 5.4, cz + 5.0, 14, Math.round(n * 0.03), seed + 140);
+
+  // the crane: mast, arm, counterweight at the back, camera on the head
+  const mast: Vec3 = [cx - 4.6, 0, cz + 3.2];
+  seg(e, mast, [mast[0], 5.6, mast[2]], Math.round(n * 0.07), seed + 100, 0.02);
+  const head: Vec3 = [cx + 1.6, 6.6, cz - 0.6];
+  seg(e, [mast[0], 5.6, mast[2]], head, Math.round(n * 0.08), seed + 200, 0.02);
+  box(e, [mast[0] - 1.6, 4.4, mast[2]], 1.0, 1.6, 1.0, Math.round(n * 0.05), seed + 300, 0.01);
+  // the cinema camera, lens forward
+  box(e, head, 1.8, 1.1, 1.0, Math.round(n * 0.11), seed + 400, 0.008);
+  ellipse(e, [head[0] + 0.95, head[1], head[2]], 0.46, 0.46, Math.round(n * 0.055), seed + 500, 0.005, 'x');
+  ellipse(e, [head[0] - 0.55, head[1] + 0.62, head[2]], 0.32, 0.32, Math.round(n * 0.032), seed + 600, 0.006, 'x');
+  // a light on a stand, and its beam falling across the stage
+  seg(e, [cx + 5.4, 0, cz - 2.6], [cx + 5.4, 5.6, cz - 2.6], Math.round(n * 0.03), seed + 700, 0.01);
+  const beam = Math.round(n * 0.1);
+  for (let k = 0; k < beam; k += 1) {
+    const t = hash(seed + k, 81);
+    const a = hash(seed + k, 82) * Math.PI * 2;
+    const r = t * 1.4;
+    e(cx + 5.4 + Math.cos(a) * r, 5.6 - t * 5.4, cz - 2.6 + Math.sin(a) * r * 0.6);
+  }
+  // the edit suite: two monitors with the waveform running through them
+  plate(e, cx + 1.2, cz + 4.2, 4.6, 1.6, 0.8, Math.round(n * 0.03), seed + 800, 0.01);
+  rectXY(e, cx + 0.2, 1.45, cz + 4.6, 1.8, 1.1, Math.round(n * 0.035), seed + 900, 0.006);
+  rectXY(e, cx + 2.8, 1.45, cz + 4.6, 1.8, 1.1, Math.round(n * 0.035), seed + 1000, 0.006);
+};
+
+const waveform = (e: Emit, cx: number, cy: number, cz: number, w: number, n: number, seed: number): void => {
+  for (let k = 0; k < n; k += 1) {
+    const t = k / n;
+    const x = cx - w / 2 + t * w;
+    const a = Math.sin(t * 26) * 0.32 + Math.sin(t * 61 + 1.2) * 0.12;
+    e(x, cy + a * (0.5 + Math.abs(Math.sin(t * 7))), cz);
+    if (k % 3 === 0) e(x, cy - a * 0.6, cz + jit(seed + k, 3, 0.05));
+  }
+};
+
+const ridge = (e: Emit, n: number, seed: number): void => {
+  // A quiet Joburg ridge: a long soft crest running away in Z, with two
+  // figures standing on it — the same two as the About page's own still.
+  for (let k = 0; k < n * 0.82; k += 1) {
+    const t = hash(seed + k, 91);
+    const z = -46 + t * 92;
+    const y = Math.sin(z * 0.11) * 1.6 + Math.sin(z * 0.31 + 1.1) * 0.5 + 0.4;
+    const depth = hash(seed + k, 92);
+    e(392 + depth * 26 - 6, y - depth * 2.2, z);
+  }
+  human(e, [394, 2.05, 2.2], 1.7, Math.round(n * 0.09), seed + 300, 0);
+  human(e, [396.4, 2.35, 4.6], 1.65, Math.round(n * 0.09), seed + 400, 0);
+};
+
+/* ── Act 05: the hubs, and the car ───────────────────────────────────────── */
+
+const hubs = (e: Emit, n: number, seed: number): void => {
+  const clusters: Array<[number, number, number]> = [
+    [460, -9, 1], // M&C Saatchi Abel — the flame
+    [472, 7, 2], // The Niche Guys — the ruled system
+    [484, -2, 3], // Monkey & Donkey — the nodes
+  ];
+  const per = n / clusters.length;
+  clusters.forEach(([x, z, kind], idx) => {
+    plate(e, x, z, 6, 6, 0, Math.round(per * 0.16), seed + idx * 211, 0.02);
+    if (kind === 1) {
+      // the arch, and the flame standing in it
+      ellipse(e, [x, 1.2, z], 3.2, 3.2, Math.round(per * 0.2), seed + idx * 211 + 10, 0.02, 'x');
+      for (let k = 0; k < per * 0.2; k += 1) {
+        const t = hash(seed + idx * 7 + k, 101);
+        const w = (1 - t * 0.7) * 0.9;
+        e(x + (hash(seed + idx * 7 + k, 102) - 0.5) * w, 0.2 + t * 3.4, z + (hash(seed + idx * 7 + k, 103) - 0.5) * w);
+      }
+    } else if (kind === 2) {
+      // three ruled sheets — print, social, ATL
+      for (let s = 0; s < 3; s += 1) {
+        const gx = x + (s - 1) * 0.4;
+        const gy = 0.6 + s * 1.9;
+        const gz = z + (s - 1) * 1.8;
+        const cnt = Math.round(per * 0.2);
+        for (let k = 0; k < cnt; k += 1) {
+          if (k % 2 === 0) e(gx - 2.4, gy + hash(seed + k + s * 31, 111) * 1.5, gz - 2.4 + (k / cnt) * 4.8);
+          else e(gx - 2.4 + (k / cnt) * 4.8, gy + hash(seed + k + s * 31, 112) * 1.5, gz - 2.4);
+        }
+      }
+    } else {
+      // an AI network: a core, and nodes on the wire
+      for (let k = 0; k < per * 0.34; k += 1) {
+        const a = hash(seed + idx * 3 + k, 121) * Math.PI * 2;
+        const r = 0.4 + hash(seed + idx * 3 + k, 122) * 3.2;
+        const y = hash(seed + idx * 3 + k, 123) * 3.6;
+        e(x + Math.cos(a) * r, 0.3 + y, z + Math.sin(a) * r);
+      }
+      seg(e, [x, 0.2, z], [x, 4.2, z], Math.round(per * 0.04), seed + idx * 17, 0.02);
+    }
+    // each cluster sits on its own plinth of grain
+    const skirt = Math.round(per * 0.1);
+    for (let k = 0; k < skirt; k += 1) {
+      e(x + (hash(seed + idx * 5 + k, 131) - 0.5) * 9, 0.02, z + (hash(seed + idx * 5 + k, 132) - 0.5) * 9);
+    }
+  });
+};
+
+/** A long, low silhouette — the Audi, from the side, extruded thin. */
+const audiProfile: [number, number][] = [
+  [-2.6, 0.42],
+  [-2.45, 0.72],
+  [-1.5, 0.86],
+  [-0.75, 1.18],
+  [0.35, 1.22],
+  [1.15, 0.9],
+  [2.2, 0.82],
+  [2.6, 0.6],
+  [2.62, 0.4],
+  [2.3, 0.28],
+  [-2.3, 0.28],
+  [-2.6, 0.42],
+];
+
+const audi = (e: Emit, c: Vec3, s: number, n: number, seed: number): void => {
+  const shape: Vec3[] = audiProfile.map(([x, y]) => [c[0] + x * s, c[1] + y * s, c[2] - 0.92 * s]);
+  poly(e, shape, Math.round(n * 0.42), seed, 0.008);
+  const far: Vec3[] = audiProfile.map(([x, y]) => [c[0] + x * s, c[1] + y * s, c[2] + 0.92 * s]);
+  poly(e, far, Math.round(n * 0.3), seed + 500, 0.008);
+  // the greenhouse and the shoulder, tying the two sides together
+  for (let k = 0; k < n * 0.14; k += 1) {
+    const t = hash(seed + k, 141);
+    const x = c[0] + (-0.75 + t * 1.1) * s;
+    e(x, c[1] + (1.18 + Math.sin(t * Math.PI) * 0.04) * s, c[2] + (hash(seed + k, 142) - 0.5) * 1.84 * s);
+  }
+  ellipse(e, [c[0] - 1.6 * s, c[1] + 0.42 * s, c[2] - 0.95 * s], 0.42 * s, 0.42 * s, Math.round(n * 0.05), seed + 200, 0.006, 'z');
+  ellipse(e, [c[0] + 1.7 * s, c[1] + 0.42 * s, c[2] - 0.95 * s], 0.42 * s, 0.42 * s, Math.round(n * 0.05), seed + 300, 0.006, 'z');
+  ellipse(e, [c[0] - 1.6 * s, c[1] + 0.42 * s, c[2] + 0.95 * s], 0.42 * s, 0.42 * s, Math.round(n * 0.5 * 0.08), seed + 400, 0.006, 'z');
+};
+
+const trails = (e: Emit, n: number, seed: number): void => {
+  const lines = 7;
+  for (let l = 0; l < lines; l += 1) {
+    const y = 0.15 + hash(seed + l, 151) * 1.4;
+    const z = -12 + hash(seed + l, 152) * 24;
+    const from = 470 + hash(seed + l, 153) * 12;
+    const to = from + 14 + hash(seed + l, 154) * 28;
+    const cnt = Math.max(4, Math.round(n / lines));
+    for (let k = 0; k < cnt; k += 1) {
+      const t = k / cnt;
+      e(from + t * (to - from), y + Math.sin(t * 3 + l) * 0.3, z + Math.sin(t * 2.2 + l) * 1.6);
+    }
+  }
+};
+
+/* ── Act 06: the 360°, the product, the horizon ──────────────────────────── */
+
+const orbitSphere = (e: Emit, c: Vec3, r: number, n: number): void => {
+  const shell = Math.round(n * 0.55);
+  for (let k = 0; k < shell; k += 1) {
+    // fibonacci shell: even, no clumps
+    const y = 1 - (k / (shell - 1)) * 2;
+    const rad = Math.sqrt(Math.max(0, 1 - y * y));
+    const phi = k * 2.399963229728653;
+    e(c[0] + Math.cos(phi) * rad * r, c[1] + y * r, c[2] + Math.sin(phi) * rad * r);
+  }
+  // three orbit rings at different inclinations — 360, in all directions
+  const rings: Array<[number, number]> = [[0.18, 0], [1.05, 1.3], [2.2, -0.6]];
+  const per = Math.round((n - shell) / rings.length);
+  rings.forEach(([inc, phase], i) => {
+    for (let k = 0; k < per; k += 1) {
+      const a = (k / per) * Math.PI * 2;
+      const x = Math.cos(a) * r * 1.42;
+      const z = Math.sin(a) * r * 1.42;
+      const y = z * Math.sin(inc);
+      e(c[0] + x, c[1] + y + phase * 0.3, c[2] + z * Math.cos(inc));
+    }
+    void i;
+  });
+};
+
+const wireframes = (e: Emit, c: Vec3, n: number, seed: number): void => {
+  // a phone and a browser, floating, at two depths
+  const phone: Vec3 = [c[0] - 3.0, c[1], c[2] + 2.2];
+  const pn = Math.round(n * 0.34);
+  rectXY(e, phone[0], phone[1], phone[2], 3.0, 6.0, Math.round(pn * 0.5), seed + 100, 0.006);
+  const rows = 5;
+  for (let r = 0; r < rows; r += 1) {
+    const y = phone[1] + 1.6 - r * 0.75;
+    seg(e, [phone[0] - 0.85, y, phone[2]], [phone[0] + (r % 2 === 0 ? 0.85 : 0.35), y, phone[2]], Math.round((pn * 0.5) / rows), seed + 200 + r, 0.006);
+  }
+  // the browser window
+  const win: Vec3 = [c[0] + 3.4, c[1] + 1.2, c[2] - 1.8];
+  const bn = Math.round(n * 0.44);
+  rectXY(e, win[0], win[1], win[2], 7.6, 4.8, Math.round(bn * 0.5), seed + 300, 0.006);
+  seg(e, [win[0] - 3.2, win[1] + 1.35, win[2]], [win[0] + 3.2, win[1] + 1.35, win[2]], Math.round(bn * 0.08), seed + 400, 0.006);
+  for (let r = 0; r < 3; r += 1) {
+    const y = win[1] + 0.7 - r * 0.8;
+    seg(e, [win[0] - 2.6, y, win[2]], [win[0] + (r === 0 ? 2.2 : 0.9), y, win[2]], Math.round((bn * 0.25) / 3), seed + 500 + r, 0.006);
+  }
+  // a cursor, between them
+  poly(
+    e,
+    [
+      [c[0] - 0.3, c[1] - 0.6, c[2] + 0.4],
+      [c[0] + 0.35, c[1] - 1.35, c[2] + 0.4],
+      [c[0] - 0.15, c[1] - 1.5, c[2] + 0.4],
+      [c[0] - 0.3, c[1] - 0.6, c[2] + 0.4],
+    ],
+    Math.round(n * 0.06),
+    seed + 600,
+    0.004,
+  );
+};
+
+/** The corridor between the 360° and the product: cards in the air, in flow. */
+const corridor = (e: Emit, n: number): void => {
+  const cards = 4;
+  const per = n / cards;
+  for (let c = 0; c < cards; c += 1) {
+    const x = 586 + c * 5.4;
+    const y = 3.4 + Math.sin(c * 1.7) * 1.6;
+    const z = Math.cos(c * 2.1) * 3.2;
+    const rot = 0.5 + c * 0.35;
+    const w = 2.2;
+    const h = 3.0;
+    const cs = Math.cos(rot);
+    const sn = Math.sin(rot);
+    const cnt = Math.round(per * 0.62);
+    for (let k = 0; k < cnt; k += 1) {
+      const edge = k % 4;
+      const t = (k >> 2) / Math.max(1, cnt >> 2);
+      const lx = edge < 2 ? (edge === 0 ? -w / 2 : w / 2) : -w / 2 + t * w;
+      const ly = edge < 2 ? -h / 2 + t * h : edge === 2 ? -h / 2 : h / 2;
+      e(x + lx * cs - ly * sn, y + lx * sn + ly * cs, z);
+    }
+    // a line of grain linking each card to the next — the flow itself
+    if (c < cards - 1) {
+      const link = Math.round(per * 0.38);
+      const nx = 586 + (c + 1) * 5.4;
+      const ny = 3.4 + Math.sin((c + 1) * 1.7) * 1.6;
+      const nz = Math.cos((c + 1) * 2.1) * 3.2;
+      for (let k = 0; k < link; k += 1) {
+        const t = k / link;
+        e(x + (nx - x) * t, y + (ny - y) * t + Math.sin(t * Math.PI) * 0.5, z + (nz - z) * t);
+      }
+    }
+  }
+};
+
+const horizon = (e: Emit, c: Vec3, n: number, seed: number): void => {
+  for (let k = 0; k < n; k += 1) {
+    const t = hash(seed + k, 161);
+    const z = (hash(seed + k, 162) - 0.5) * 150;
+    const depth = hash(seed + k, 163);
+    const y =
+      Math.sin(z * 0.045 + t * 2) * 0.8 +
+      Math.sin(z * 0.11 + 1.4) * 0.35 +
+      Math.sin(t * Math.PI * 2 + z * 0.02) * 0.2;
+    e(c[0] + depth * 44 - 10, y + 0.2, c[2] + z);
+  }
+};
+
+/* ── the camera ──────────────────────────────────────────────────────────── */
+
+export type Pose = { pos: Vec3; tgt: Vec3 };
+
+/**
+ * The flight. Each act is a span of these waypoints, and consecutive acts
+ * share the waypoint they meet on — so the path is one continuous curve with
+ * no cut and no jump, and the act boundaries are simply where the copy
+ * changes. Act 06 gets the most room, because it is the finale and it has
+ * three separate beats: the sphere, the orbit round it, and the horizon.
+ */
+export const CAM: Pose[] = [
+  { pos: [-14, 46, 40], tgt: [4, 0, 0] }, // 00 aerial over Dobsonville
+  { pos: [4.6, 2.1, 8.4], tgt: [10, 1.35, 0] }, // 01 street level, the taxi
+  { pos: [78, 24, 22], tgt: [110, 6, 0] }, // 02 across the CBD to Maboneng
+  { pos: [127.8, 2.25, 5.0], tgt: [137, 1.85, 5.0] }, // 03 dolly into Umuzi
+  { pos: [190, 3.6, 11], tgt: [214, 2.4, 0] }, // 04 Bree rank, tracking north
+  { pos: [243, 17, 26], tgt: [270, 10, 0] }, // 05 up into Sandton
+  { pos: [349.4, 1.5, 13.2], tgt: [356.6, 4.0, 17.2] }, // 06 crane into Fuel
+  { pos: [384, 5.0, 16], tgt: [394, 1.8, 0] }, // 07 out onto the ridge
+  { pos: [448, 26, 30], tgt: [472, 2.5, 0] }, // 08 isometric over the hubs
+  { pos: [493.5, 2.6, 10], tgt: [500, 1.4, 6] }, // 09 the car, and its trails
+  { pos: [560, 6.5, 17], tgt: [578, 7.5, 0] }, // 10 the 360 sphere
+  { pos: [582, 9, -15], tgt: [578, 7.5, 0] }, // 11 orbit round it
+  { pos: [596, 5.2, 12], tgt: [604, 5.2, 0] }, // 12 the product
+  { pos: [634, 10, 24], tgt: [652, 1, 0] }, // 13 the horizon
+];
+
+/** Where each act starts and ends in CAM. Acts share their boundary waypoint. */
+export const ACT_SPAN: Array<[number, number]> = [
+  [0, 2],
+  [2, 4],
+  [4, 6],
+  [6, 8],
+  [8, 10],
+  [10, 13],
+];
+
+/* ── assembly ────────────────────────────────────────────────────────────── */
+
+/** Share of the cloud each structure gets. Sums to ~1; normalised below. */
+const SHARE: Array<[string, number]> = [
+  ['township', 0.08],
+  ['taxi', 0.032],
+  ['taxiFigures', 0.016],
+  ['cbd', 0.09],
+  ['umuzi', 0.092],
+  ['highway', 0.04],
+  ['sandton', 0.072],
+  ['fuel', 0.078],
+  ['waveform', 0.022],
+  ['ridge', 0.05],
+  ['hubs', 0.085],
+  ['audi', 0.032],
+  ['trails', 0.014],
+  ['sphere', 0.07],
+  ['wireframes', 0.05],
+  ['corridor', 0.028],
+  ['horizon', 0.052],
+  ['dust', 0.175],
+];
+
+export type World = {
+  positions: Float32Array;
+  seeds: Float32Array;
+  count: number;
+};
+
+/**
+ * Build the whole world at (approximately) `count` grains. The last few
+ * percent are dust — a thin volume of motes along the whole route, which is
+ * what keeps the frame alive between structures and makes the emptiness feel
+ * like air rather than like a void.
+ */
+export const buildWorld = (count: number): World => {
+  const total = SHARE.reduce((s, [, v]) => s + v, 0);
+  const pts: number[] = [];
+  const emit: Emit = (x, y, z) => {
+    pts.push(x, y, z);
+  };
+  let seed = 1;
+
+  for (const [name, share] of SHARE) {
+    const n = Math.max(24, Math.round((count * share) / total));
+    switch (name) {
+      case 'township':
+        township(emit, n, (seed += 1000));
+        break;
+      case 'taxi':
+        van(emit, [10, 0, 0], 0.06, 1.35, n, (seed += 1000), 0.85);
+        break;
+      case 'taxiFigures':
+        human(emit, [5.4, 0, 3.4], 1.72, Math.round(n * 0.55), (seed += 1000), 0.1);
+        human(emit, [7.1, 0, -3.1], 1.66, Math.round(n * 0.45), (seed += 1000), -0.1);
+        break;
+      case 'cbd':
+        cbd(emit, n, (seed += 1000));
+        break;
+      case 'umuzi':
+        umuzi(emit, n, (seed += 1000));
+        break;
+      case 'highway':
+        highway(emit, n, (seed += 1000));
+        break;
+      case 'sandton':
+        sandton(emit, n, (seed += 1000));
+        break;
+      case 'fuel':
+        filmStudio(emit, n, (seed += 1000));
+        break;
+      case 'waveform':
+        waveform(emit, 356, 1.5, 13.2, 12, n, (seed += 1000));
+        break;
+      case 'ridge':
+        ridge(emit, n, (seed += 1000));
+        break;
+      case 'hubs':
+        hubs(emit, n, (seed += 1000));
+        break;
+      case 'audi':
+        audi(emit, [500, 0.05, 6], 1.5, n, (seed += 1000));
+        break;
+      case 'trails':
+        trails(emit, n, (seed += 1000));
+        break;
+      case 'sphere':
+        orbitSphere(emit, [578, 7.5, 0], 9, n);
+        seed += 1000;
+        break;
+      case 'wireframes':
+        wireframes(emit, [604, 5.2, 0], n, (seed += 1000));
+        break;
+      case 'corridor':
+        corridor(emit, n);
+        seed += 1000;
+        break;
+      case 'horizon':
+        horizon(emit, [664, 0, 0], n, (seed += 1000));
+        break;
+      default: {
+        // dust, laid along the route and everywhere above and beside it
+        for (let k = 0; k < n; k += 1) {
+          const x = -30 + hash(seed + k, 171) * 720;
+          // a tube around the route, denser near the floor and the camera line
+          const z = (hash(seed + k, 172) - 0.5) * (hash(seed + k, 174) > 0.2 ? 60 : 150);
+          const y = Math.pow(hash(seed + k, 173), 0.7) * (hash(seed + k, 175) > 0.3 ? 18 : 54);
+          emit(x, y, z);
+        }
+        seed += 1000;
+      }
+    }
+  }
+
+  const have = pts.length / 3;
+  const positions = new Float32Array(Math.min(have, count) * 3);
+  const seeds = new Float32Array(Math.min(have, count));
+  // Even thinning if the builders overshot; the shapes keep their proportions.
+  const stride = have / Math.min(have, count);
+  for (let i = 0; i < Math.min(have, count); i += 1) {
+    const src = Math.floor(i * stride);
+    positions[i * 3] = pts[src * 3];
+    positions[i * 3 + 1] = pts[src * 3 + 1];
+    positions[i * 3 + 2] = pts[src * 3 + 2];
+    seeds[i] = hash(i, 999);
+  }
+  return { positions, seeds, count: Math.min(have, count) };
+};

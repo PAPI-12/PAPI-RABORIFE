@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import CTAButton from '../components/CTAButton';
 import AboutHeroTitle from '../components/AboutHeroTitle';
-import WhatIDo from '../components/WhatIDo';
+import Journey from '../components/journey/Journey';
 import XrayHero, { type XrayHeroHandle, type Phase } from '../components/XrayHero';
 
 /**
@@ -54,7 +54,7 @@ const About: React.FC = () => {
   }, []);
 
   // The hero "contracts" as it scrolls away: the copy scales down a touch,
-  // lifts, and fades to nothing as the What I Do black panel grows over it.
+  // lifts, and fades to nothing as the journey's black stage grows over it.
   // Scroll-linked, passive — the intro runs once, the contract follows the
   // scroll so it never fights the pinned section underneath.
   useEffect(() => {
@@ -115,7 +115,10 @@ const About: React.FC = () => {
         </div>
       </section>
 
-      <WhatIDo variant="about" />
+      {/* The second section: the journey, flown. What I Do used to sit here;
+          it now lives on the homepage only, because the About page's job is
+          the story, and the story is a place you travel through. */}
+      <Journey />
 
       <section className="px-4 sm:px-6 lg:px-12 xl:px-24 py-14 md:py-24">
         <div className="max-w-[1600px] mx-auto">

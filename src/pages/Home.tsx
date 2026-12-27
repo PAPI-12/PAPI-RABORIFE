@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import Hero from '../components/Hero';
 import Clients from '../components/Clients';
 import SelectedWork from '../components/SelectedWork';
@@ -6,7 +6,6 @@ import WhatIDo, { type MatrixHandoff } from '../components/WhatIDo';
 import CTAButton from '../components/CTAButton';
 import { ScribbleX } from '../components/Scribbles';
 import Reveal from '../components/Reveal';
-import AboutArc from '../components/aboutArc/AboutArc';
 
 const projects = [
   { title: 'TAU FOODS', subtitle: 'UX/UI', image: '/images/tau-hero-phones.webp', link: '/work/tau-foods' },
@@ -16,13 +15,6 @@ const projects = [
 
 const Home: React.FC<{ sealed?: boolean }> = ({ sealed }) => {
   const matrixHandoffRef = useRef<MatrixHandoff>({ source: null, active: false, revealed: false });
-  /**
-   * The dossier. "More about me" opens the arc over the page rather than
-   * navigating away: the eight chapters are the answer to that question, and
-   * the full page is still one link away from the last of them.
-   */
-  const [arcOpen, setArcOpen] = useState(false);
-
   return (
     // A single, viewport-locked ambient wash spans the ENTIRE home page — the
     // grain film used to be per-section, and each section's own film sliding
@@ -67,7 +59,7 @@ const Home: React.FC<{ sealed?: boolean }> = ({ sealed }) => {
                   A selectively skilled product designer with strong focus on producing high quality & impactful digital experiences — culture-led, systems-minded.
                 </p>
                 <div className="flex flex-wrap items-center gap-5 md:gap-6">
-                  <CTAButton onClick={() => setArcOpen(true)}>MORE ABOUT ME</CTAButton>
+                  <CTAButton to="/about">MORE ABOUT ME</CTAButton>
                   <span className="hand-note text-[#d7c4aa] text-lg md:text-2xl rotate-[-3deg]">the maker · JHB SA</span>
                 </div>
               </Reveal>
@@ -95,8 +87,6 @@ const Home: React.FC<{ sealed?: boolean }> = ({ sealed }) => {
           </Reveal>
         </div>
       </section>
-
-      {arcOpen && <AboutArc onClose={() => setArcOpen(false)} />}
     </div>
   );
 };
