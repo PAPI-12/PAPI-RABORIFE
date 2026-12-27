@@ -288,35 +288,6 @@ const roomIR = (ac: AudioContext, seconds: number): AudioBuffer => {
   return buf;
 };
 
-/** A struck piece of steel: partials that are not related to each other. */
-const metal = (
-  ac: AudioContext,
-  out: AudioNode,
-  base: number,
-  ratios: number[],
-  shape: Shape,
-  gain: number,
-  delay = 0,
-): void => {
-  const t0 = ac.currentTime + delay;
-  ratios.forEach((r, i) => {
-    const osc = ac.createOscillator();
-    osc.type = 'sine';
-    const f = base * r;
-    if (f > 12000) return;
-    osc.frequency.setValueAtTime(f, t0);
-    const amp = ac.createGain();
-    const lvl = gain * [1, 0.6, 0.4, 0.28, 0.18, 0.12][i % 6];
-    const decay = shape[1] / (1 + i * 0.6);
-    amp.gain.setValueAtTime(0.0001, t0);
-    amp.gain.linearRampToValueAtTime(lvl, t0 + shape[0] + i * 0.002);
-    amp.gain.exponentialRampToValueAtTime(0.0001, t0 + shape[0] + decay);
-    osc.connect(amp);
-    amp.connect(out);
-    osc.start(t0);
-    osc.stop(t0 + shape[0] + decay + 0.05);
-  });
-};
 
 /** The weight under a heavy thing: a sine that falls, not a filter that opens. */
 const sub = (
@@ -343,71 +314,14 @@ const sub = (
   osc.stop(t0 + shape[0] + shape[1] + 0.05);
 };
 
-/**
- * Water under pressure.
- *
- * Three beds, because water is three things at once: a low body that carries
- * the mass of it, a mid rush that is the sheet moving, and a spray on top that
- * only appears where it is breaking. `level` is how much water is on screen
- * and `bright` is how hard it is working — the drain is loud and dark, the
- * surge is quieter and brighter.
- */
-type WaterBed = {
-  low: Voice;
-  mid: Voice;
-  top: Voice;
-  lfo: OscillatorNode;
-  set(level: number, bright: number): void;
-  stop(fade: number): void;
-};
 
-const waterBed = (ac: AudioContext, out: AudioNode): WaterBed => {
-  const low = noiseVoice(ac, out, 8192, 'lowpass', 150, 0.8);
-  const mid = noiseVoice(ac, out, 8192, 'bandpass', 560, 0.9);
-  const top = noiseVoice(ac, out, 4096, 'highpass', 3400, 0.5);
-  // A slow wobble on the mid band: standing water is a filter that keeps
-  // moving, and without it the bed is a hiss with a name.
-  const lfo = ac.createOscillator();
-  lfo.type = 'sine';
-  lfo.frequency.value = 0.17;
-  const depth = ac.createGain();
-  depth.gain.value = 210;
-  lfo.connect(depth);
-  depth.connect(mid.filter.frequency);
-  lfo.start(ac.currentTime);
-
-  return {
-    low,
-    mid,
-    top,
-    lfo,
-    set(level, bright) {
-      const now = ac.currentTime;
-      const l = clamp(level, 0, 1);
-      const b = clamp(bright, 0, 1);
-      low.gain.gain.setTargetAtTime(l * 0.55, now, 0.12);
-      mid.gain.gain.setTargetAtTime(l * (0.1 + b * 0.3), now, 0.1);
-      mid.filter.frequency.setTargetAtTime(420 + b * 1600, now, 0.15);
-      top.gain.gain.setTargetAtTime(l * b * 0.1, now, 0.1);
-    },
-    stop(fade) {
-      const now = ac.currentTime;
-      [low, mid, top].forEach((v) => v.gain.gain.setTargetAtTime(0, now, fade / 3));
-      try { lfo.stop(now + fade); } catch { /* already stopped */ }
-    },
-  };
-};
 
 export type VaultSound = {
   /** Sound on or off. A true value resumes the context — call it from a press. */
   setEnabled(on: boolean): void;
   /** The wheel turned past one notch. `vel` is how hard it is being turned, 0-1. */
   tick(vel?: number): void;
-  /**
-   * The whole mechanism's current speed, 0-1 — called every frame. This is
-   * what carries the scrape, the grain and the weight under the ticks; the
-   * ticks alone are only the top of it.
-   */
+  /** The whole mechanism's speed, 0-1 — called every frame. */
   setSpeed(vel: number): void;
   /** The whole wheel came to rest against a detent. */
   land(i: number): void;
@@ -415,32 +329,25 @@ export type VaultSound = {
   bolt(): void;
   /** The mechanism letting go. */
   unlock(): void;
-  /** A letter going down the C's throat. */
-  chomp(): void;
-  /** The water. */
-  splash(): void;
-  /** The sheet of it arriving: a bed that is ridden, not fired. */
-  waterStart(): void;
-  /** How much water is on screen (0-1) and how hard it is working (0-1). */
-  waterAt(level: number, bright: number): void;
-  /** The last of it going down the plug. */
-  waterStop(): void;
-  /** A bubble turning over in it. */
-  gurgle(): void;
-  /** The vault door splitting and swinging: mass on a hinge. */
-  door(): void;
-  /** The glass. */
-  glass(): void;
+  /**
+   * The water's own soundtrack. The clip that is the water is also the only
+   * sound the water has: routed into this graph so it can be filtered, given a
+   * room and faded with the picture, rather than played as-is.
+   */
+  attachMedia(el: HTMLMediaElement): void;
+  /** How much of the shot is on screen (0-1): the water gets louder with it. */
+  mediaAt(level: number): void;
+  /** Everything down, and the context closed. */
   dispose(): void;
 };
-
 export function createVaultSound(): VaultSound {
   let ac: AudioContext | null = null;
   let master: GainNode | null = null;
   let wheel: Voice | null = null;
   let grains: Voice | null = null;
   let body: Voice | null = null;
-  let water: WaterBed | null = null;
+  let mediaEl: HTMLMediaElement | null = null;
+  let mediaGain: GainNode | null = null;
   let enabled = false;
   let disposed = false;
 
@@ -542,51 +449,33 @@ export function createVaultSound(): VaultSound {
       resume();
       const { ctx, out } = l;
       const v = clamp(vel, 0, 1);
-      // A burst, not a single click: two or three grains a few milliseconds
-      // apart is what makes a wheel sound like it has balls in it rather than
-      // like a metronome.
-      const grainsInBurst = v > 0.55 ? 3 : v > 0.2 ? 2 : 1;
-      const gap = 0.0044 - v * 0.0018;
-      // The mass behind the ball: a body thump you feel more than hear. One
-      // per notch, and it is what makes a wheel a wheel.
-      sub(ctx, out, 110 + v * 40, 52, [0.002, 0.09], 0.055 + v * 0.02);
-      for (let i = 0; i < grainsInBurst; i += 1) {
-        const at = ctx.currentTime + i * gap;
-        const lvl = 0.05 * (1 - i * 0.34);
-
+      // A vault wheel does not ring. A ball drops into a notch and stops: one
+      // hard, short, unpitched arrest, with the weight of the wheel behind it
+      // and the steel it is bolted to underneath. Nothing here is a note.
+      const grains = v > 0.5 ? 2 : 1;
+      const gap = 0.0054 - v * 0.0016;
+      sub(ctx, out, 94 + v * 28, 48, [0.002, 0.07], 0.055 + v * 0.02);
+      for (let n = 0; n < grains; n += 1) {
+        const at = ctx.currentTime + n * gap;
+        const lvl = 0.085 * (1 - n * 0.42);
         const src = ctx.createBufferSource();
         src.buffer = ctx.createBuffer(1, 1024, ctx.sampleRate);
         src.buffer.copyToChannel(noise.take(1024), 0);
-        const hp = ctx.createBiquadFilter();
-        hp.type = 'highpass';
-        hp.frequency.value = 620 + v * 520;
+        const band = ctx.createBiquadFilter();
+        band.type = 'bandpass';
+        band.frequency.value = 1250 + v * 650;
+        band.Q.value = 1.7;
         const g = ctx.createGain();
         g.gain.setValueAtTime(0.0001, at);
-        g.gain.linearRampToValueAtTime(lvl, at + 0.0012);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.012);
-        src.connect(hp);
-        hp.connect(g);
+        g.gain.linearRampToValueAtTime(lvl, at + 0.0009);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.019);
+        src.connect(band);
+        band.connect(g);
         g.connect(out);
         src.start(at);
-        src.stop(at + 0.03);
-
-        // Three resonances, none of them harmonic — a ring, not a fork — and
-        // low enough to be a bearing in a steel wheel rather than a toy.
-        [1, 2.7, 5.3].forEach((ratio, r) => {
-          const band = ctx.createBiquadFilter();
-          band.type = 'bandpass';
-          band.Q.value = 7 + r * 3;
-          band.frequency.value = (760 + v * 900) * ratio;
-          const lvl2 = 0.075 * [1, 0.5, 0.26][r];
-          const rg = ctx.createGain();
-          rg.gain.setValueAtTime(0.0001, at);
-          rg.gain.linearRampToValueAtTime(lvl2, at + 0.0012);
-          rg.gain.exponentialRampToValueAtTime(0.0001, at + 0.009);
-          g.connect(band);
-          band.connect(rg);
-          rg.connect(out);
-        });
+        src.stop(at + 0.04);
       }
+      slap(ctx, out, 240 + v * 90, 1.1, [0.001, 0.045], 0.05);
     },
 
     land(i: number) {
@@ -594,16 +483,13 @@ export function createVaultSound(): VaultSound {
       if (!l) return;
       resume();
       const { ctx, out } = l;
-      // The heavier the letter, the lower and longer the landing: C is the
-      // wordmark's weight, P the lightest.
+      // The heavier the letter, the lower and longer the landing. It is a stop
+      // being hit: short, low, and made of noise rather than of anything with
+      // a pitch in it.
       const weight = [1.15, 1, 0.92, 0.86][clamp(i, 0, 3)];
-      detent(ctx, out, 0.2, [0.004, 0.05], 0.3 / weight);
-      // A letter is a machined block of steel dropping onto a stop: modal
-      // partials, a low seat, and the mass arriving under it.
-      metal(ctx, out, 132 / weight, [1, 2.41, 3.87, 5.61], [0.003, 0.42], 0.1);
-      tone(ctx, out, midi(43) / weight, [0.004, 0.13], 0.09, 'sine', 0.7);
-      slap(ctx, out, 900, 0.8, [0.004, 0.085], 0.12);
-      sub(ctx, out, 96 / weight, 44, [0.003, 0.22], 0.16);
+      slap(ctx, out, 320 / weight, 0.9, [0.002, 0.055], 0.17);
+      thump(ctx, out, 300 / weight, [0.003, 0.15], 0.24);
+      sub(ctx, out, 88 / weight, 42, [0.003, 0.2], 0.16);
     },
 
     bolt() {
@@ -694,247 +580,77 @@ export function createVaultSound(): VaultSound {
     },
 
 
-    chomp() {
-      const l = live();
-      if (!l) return;
-      resume();
-      const { ctx, out } = l;
-      const t0 = ctx.currentTime;
-      // A wet, low gulp: a short body drop with a filtered slap on top.
-      thump(ctx, out, 420, [0.008, 0.22], 0.36);
-      slap(ctx, out, 620, 1.4, [0.006, 0.13], 0.2);
-      tone(ctx, out, 150, [0.008, 0.26], 0.14, 'sine', 0.42);
-      // The weight of what it just swallowed: it has to land in the body.
-      sub(ctx, out, 82, 34, [0.006, 0.34], 0.26);
-      // The swallow going down.
-      const g = ctx.createBufferSource();
-      g.buffer = ctx.createBuffer(1, 4096, ctx.sampleRate);
-      g.buffer.copyToChannel(noise.take(4096), 0);
-      g.loop = true;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.Q.value = 3;
-      bp.frequency.setValueAtTime(1800, t0);
-      bp.frequency.exponentialRampToValueAtTime(320, t0 + 0.3);
-      const gg = ctx.createGain();
-      gg.gain.setValueAtTime(0.0001, t0);
-      gg.gain.linearRampToValueAtTime(0.28, t0 + 0.02);
-      gg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.34);
-      g.connect(bp);
-      bp.connect(gg);
-      gg.connect(out);
-      g.start(t0);
-      g.stop(t0 + 0.36);
-    },
-
-    waterStart() {
-      if (water) return;
-      const l = live();
-      if (!l) return;
-      resume();
-      water = waterBed(l.ctx, l.out);
-      water.set(0, 0);
-    },
-
-    waterAt(level, bright) {
-      if (!water) return;
-      water.set(level, bright);
-      // Bubbles, on the fly: the bed is the body of the water, and the body of
-      // water that never bubbles is a hiss.
-      if (level > 0.15 && Math.random() < 0.06 + level * 0.1) {
-        this.gurgle();
+    /**
+     * The water's own sound. The footage is not played as a video: it is
+     * decoded, routed into this graph and treated as a recording — a high pass
+     * for the rumble, a shelf for the low end, a compressor to hold it, a send
+     * into the same room as the mechanism, and a gain the picture rides.
+     */
+    attachMedia(el: HTMLMediaElement) {
+      const ctx = boot();
+      if (!ctx || !master) return;
+      if (mediaEl === el && mediaGain) {
+        el.muted = false;
+        return;
       }
-    },
-
-    waterStop() {
-      if (!water) return;
-      water.stop(1.6);
-      const dying = water;
-      water = null;
-      window.setTimeout(() => { try { dying.low.stop(); dying.mid.stop(); dying.top.stop(); } catch { /* gone */ } }, 2400);
-    },
-
-    gurgle() {
-      const l = live();
-      if (!l) return;
-      const { ctx, out } = l;
-      const t0 = ctx.currentTime;
-      // A bubble: a pitch rising as it collapses, a few tens of milliseconds,
-      // and a wet tick on the front of it.
-      const f = 180 + Math.random() * 320;
-      tone(ctx, out, f, [0.004, 0.03 + Math.random() * 0.05], 0.05 + Math.random() * 0.04,
-        'sine', 1.9 + Math.random() * 1.4);
-      if (Math.random() < 0.4) slap(ctx, out, 1400 + Math.random() * 2200, 3, [0.002, 0.03], 0.03);
-      void t0;
-    },
-
-    door() {
-      const l = live();
-      if (!l) return;
-      resume();
-      const { ctx, out } = l;
-      const t0 = ctx.currentTime;
-
-      // The hinge: a groan that has a pitch, because a half-tonne door on a
-      // worn pin has a pitch.
-      const groan = ctx.createOscillator();
-      groan.type = 'sawtooth';
-      groan.frequency.setValueAtTime(58, t0);
-      groan.frequency.linearRampToValueAtTime(41, t0 + 1.9);
-      const vib = ctx.createOscillator();
-      vib.type = 'sine';
-      vib.frequency.value = 5.4;
-      const vibDepth = ctx.createGain();
-      vibDepth.gain.value = 2.6;
-      vib.connect(vibDepth);
-      vibDepth.connect(groan.frequency);
-      const gbp = ctx.createBiquadFilter();
-      gbp.type = 'bandpass';
-      gbp.Q.value = 5;
-      gbp.frequency.setValueAtTime(240, t0);
-      gbp.frequency.linearRampToValueAtTime(140, t0 + 1.9);
-      const gg = ctx.createGain();
-      gg.gain.setValueAtTime(0.0001, t0);
-      gg.gain.linearRampToValueAtTime(0.2, t0 + 0.35);
-      gg.gain.linearRampToValueAtTime(0.12, t0 + 1.2);
-      gg.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.1);
-      groan.connect(gbp);
-      gbp.connect(gg);
-      gg.connect(out);
-      groan.start(t0);
-      groan.stop(t0 + 2.2);
-      vib.start(t0);
-      vib.stop(t0 + 2.2);
-
-      // Air and water finding the gap: a hiss that opens upward.
-      const hiss = ctx.createBufferSource();
-      hiss.buffer = ctx.createBuffer(1, 8192, ctx.sampleRate);
-      hiss.buffer.copyToChannel(noise.take(8192), 0);
-      hiss.loop = true;
-      const hbp = ctx.createBiquadFilter();
-      hbp.type = 'bandpass';
-      hbp.Q.value = 0.9;
-      hbp.frequency.setValueAtTime(420, t0);
-      hbp.frequency.exponentialRampToValueAtTime(3200, t0 + 1.3);
-      const hg = ctx.createGain();
-      hg.gain.setValueAtTime(0.0001, t0);
-      hg.gain.linearRampToValueAtTime(0.16, t0 + 0.5);
-      hg.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.4);
-      hiss.connect(hbp);
-      hbp.connect(hg);
-      hg.connect(out);
-      hiss.start(t0);
-      hiss.stop(t0 + 2.5);
-
-      // The bolt letting go, and the mass of the leaf taking up weight.
-      metal(ctx, out, 88, [1, 2.13, 3.42, 5.9], [0.004, 1.1], 0.16, 0.02);
-      sub(ctx, out, 62, 26, [0.01, 1.6], 0.34, 0.02);
-      thump(ctx, out, 260, [0.01, 0.9], 0.3);
-    },
-
-    splash() {
-      const l = live();
-      if (!l) return;
-      resume();
-      const { ctx, out } = l;
-      const t0 = ctx.currentTime;
-
-      // The burst: white through a filter that opens and then closes, so the
-      // water arrives as a wall and leaves as a hiss.
-      const burst = ctx.createBufferSource();
-      burst.buffer = ctx.createBuffer(1, 8192, ctx.sampleRate);
-      burst.buffer.copyToChannel(noise.take(8192), 0);
-      burst.loop = true;
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.value = 900;
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.Q.value = 0.5;
-      lp.frequency.setValueAtTime(600, t0);
-      lp.frequency.exponentialRampToValueAtTime(9000, t0 + 0.12);
-      lp.frequency.exponentialRampToValueAtTime(1400, t0 + 1.4);
-      const bg = ctx.createGain();
-      bg.gain.setValueAtTime(0.0001, t0);
-      bg.gain.linearRampToValueAtTime(0.48, t0 + 0.05);
-      bg.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.6);
-      burst.connect(hp);
-      hp.connect(lp);
-      lp.connect(bg);
-      bg.connect(out);
-      burst.start(t0);
-      burst.stop(t0 + 1.65);
-
-      // The body of the water — a low whoosh carrying the mass.
-      const mass = ctx.createBufferSource();
-      mass.buffer = ctx.createBuffer(1, 4096, ctx.sampleRate);
-      mass.buffer.copyToChannel(noise.take(4096), 0);
-      mass.loop = true;
-      const mlp = ctx.createBiquadFilter();
-      mlp.type = 'lowpass';
-      mlp.frequency.setValueAtTime(400, t0);
-      mlp.frequency.exponentialRampToValueAtTime(120, t0 + 1.2);
-      const mg = ctx.createGain();
-      mg.gain.setValueAtTime(0.0001, t0);
-      mg.gain.linearRampToValueAtTime(0.4, t0 + 0.06);
-      mg.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.5);
-      mass.connect(mlp);
-      mlp.connect(mg);
-      mg.connect(out);
-      mass.start(t0);
-      mass.stop(t0 + 1.55);
-
-      // Droplets: high, short, scattered across the first second.
-      for (let i = 0; i < 26; i += 1) {
-        tone(ctx, out, 1400 + Math.random() * 3200, [0.002, 0.03 + Math.random() * 0.05],
-          0.05 * (1 - i / 34), 'sine', 1.9, 0.06 + Math.pow(i / 26, 1.7) * 1.1);
-      }
-    },
-
-    glass() {
-      const l = live();
-      if (!l) return;
-      resume();
-      const { ctx, out } = l;
-      const t0 = ctx.currentTime;
-      // A thin sheet of glass singing as the water leaves it.
-      [1, 2.02, 3.31, 4.9].forEach((r, i) => {
-        const osc = ctx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.value = 1180 * r;
+      try {
+        const src = ctx.createMediaElementSource(el);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 42;
+        const shelf = ctx.createBiquadFilter();
+        shelf.type = 'lowshelf';
+        shelf.frequency.value = 180;
+        shelf.gain.value = 3.5;
+        const presence = ctx.createBiquadFilter();
+        presence.type = 'highshelf';
+        presence.frequency.value = 4200;
+        presence.gain.value = -1.5;
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -22;
+        comp.knee.value = 18;
+        comp.ratio.value = 3.5;
+        comp.attack.value = 0.006;
+        comp.release.value = 0.22;
         const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, t0);
-        g.gain.linearRampToValueAtTime(0.05 / (i + 1), t0 + 0.06);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.9 - i * 0.25);
-        osc.connect(g);
-        g.connect(out);
-        osc.start(t0);
-        osc.stop(t0 + 2);
-      });
-      // The last of the water running off.
-      const run = ctx.createBufferSource();
-      run.buffer = ctx.createBuffer(1, 4096, ctx.sampleRate);
-      run.buffer.copyToChannel(noise.take(4096), 0);
-      run.loop = true;
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.setValueAtTime(4000, t0);
-      hp.frequency.exponentialRampToValueAtTime(900, t0 + 1.6);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(0.1, t0 + 0.1);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.7);
-      run.connect(hp);
-      hp.connect(g);
-      g.connect(out);
-      run.start(t0);
-      run.stop(t0 + 1.75);
+        g.gain.value = 0.0001;
+        src.connect(hp);
+        hp.connect(shelf);
+        shelf.connect(presence);
+        presence.connect(comp);
+        comp.connect(g);
+        g.connect(master);
+        try {
+          const send = ctx.createGain();
+          send.gain.value = 0.25;
+          const room = ctx.createConvolver();
+          room.buffer = roomIR(ctx, 2.6);
+          g.connect(send);
+          send.connect(room);
+          room.connect(master);
+        } catch { /* dry is fine */ }
+        mediaEl = el;
+        mediaGain = g;
+        el.muted = false;
+        el.volume = 1;
+        resume();
+      } catch {
+        /* no media source: the picture still runs, silently */
+      }
+    },
+
+    /** The picture rides the water: no water on screen, no water in the mix. */
+    mediaAt(level: number) {
+      const ctx = ac;
+      if (!ctx || !mediaGain) return;
+      const v = clamp(level, 0, 1);
+      mediaGain.gain.setTargetAtTime(Math.pow(v, 0.8) * 0.85, ctx.currentTime, 0.09);
     },
 
     dispose() {
       disposed = true;
-      water?.stop(0.4);
-      water = null;
+      mediaGain = null;
+      mediaEl = null;
       wheel?.stop();
       grains?.stop();
       body?.stop();

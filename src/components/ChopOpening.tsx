@@ -77,6 +77,9 @@ const RUN_END = 0.62;
 /* ── Dial geometry, in dial-local units ─────────────────────────────────── */
 
 const RING_R = 146;
+/** How much the panel is tilted away from the eye: 1 is dead on. */
+const DIAL_TILT = 0.84;
+
 /** The letter sits inside the engraved scale with room to breathe. */
 const DIAL_LETTER = 0.85;
 const BEZEL_OUT = 140;
@@ -360,18 +363,21 @@ const W_DRAIN = 3600;
  * camera would — the doors part onto a shot that was already there — instead
  * of painting water over a photograph.
  */
-/** The hole in the doors starts opening here, in water-phase milliseconds. */
-const V_START = 300;
-/** ...and the shot owns the whole frame by here. */
-const V_GROW = 1180;
-/** The clip is played a little ahead of real time: 10 s of water, 8 s on screen. */
-const V_RATE = 1.25;
-/** Its length once the rate is applied. */
+/** The tank fills the frame from the floor up, in water-phase milliseconds. */
+const V_RISE = 820;
+/** The clip is called for here, and runs a little ahead of real time. */
+const V_PLAY = 200;
+const V_RATE = 1.5;
+/** Ten seconds of water, 6.7 on screen. */
 const V_LEN = 10000 / V_RATE;
-/** The last of the clip is crossfaded into the hero underneath it. */
-const V_FADE = 520;
+/** The shot has run out: the frame is the hero's own frame, and it holds. */
+const V_HOLD = V_PLAY + V_LEN;
+/** The C comes back to open the vault, now that the water is out of it. */
+const V_GATE = 1200;
+/** The last of the shot hands itself to the hero underneath. */
+const V_FADE = 700;
 /** The shot is done, and so is the opening. */
-const V_END = V_START + V_LEN;
+const V_END = V_HOLD + V_GATE;
 
 /** Vertices around the C's own outline: the arc and the two jaws. */
 const RIM_N = 64;
@@ -920,56 +926,127 @@ const sourceSize = (src: CanvasImageSource) => {
   return { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height };
 };
 
+/** The waterline, as a function of x: a slow swell with a fast chop on it. */
+const swellAt = (x: number, now: number) =>
+  Math.sin(x * 0.0042 + now * 0.0011) * 9 +
+  Math.sin(x * 0.0113 - now * 0.0019) * 3.4 +
+  Math.sin(x * 0.0261 + now * 0.0031) * 1.5;
+
 /**
- * The water, as filmed. It arrives through the opening in the doors — a lens
- * of real footage widening until it is the whole frame — and from there the
- * shot is the shot: no sheet, no caustic net, no drawn swell. The only thing
- * laid over it is a slow push, so the image is never dead still, and a
- * crossfade at the very end that hands the last wet frame to the hero.
+ * The water, as filmed. It does not arrive through a door — the tank fills the
+ * room from the floor up, a real surface climbing the frame with a lip of light
+ * on it, and once it has reached the top the shot is simply the shot: no sheet,
+ * no caustic net, no drawn swell. The clip plays in reverse, so its last frame
+ * is the hero's own frame — which is why nothing has to be faked at the end.
  *
- * Returns how much of the frame it covers, so the doors know when to let go.
+ * Returns how much of the frame it covers, so the gate knows when it has the
+ * room to itself.
  */
 const drawFootage = (
   c: CanvasRenderingContext2D, clip: CanvasImageSource | null,
-  W: number, H: number, cx: number, cy: number, R: number, ms: number,
+  W: number, H: number, now: number, ms: number,
 ): number => {
   if (!clip) return 0;
-  const k = inOut(band(ms, V_START, V_GROW));
-  if (k <= 0) return 0;
+  if (ms < 0) return 0;
   const { w, h } = sourceSize(clip);
   if (!w || !h) return 0;
-  const alpha = 1 - band(ms, V_END - V_FADE, V_END);
-  const push = 1 + 0.04 * band(ms, V_GROW, V_END);
-  const s = Math.max(W / w, H / h) * push;
-  const dw = w * s;
-  const dh = h * s;
+
+  const rise = inOut(band(ms, 0, V_RISE));
+  const push = 1 + 0.045 * band(ms, V_RISE, V_END);
+  const sc = Math.max(W / w, H / h) * push;
+  const dw = w * sc;
+  const dh = h * sc;
   const dx = (W - dw) / 2;
   const dy = (H - dh) / 2;
+  const alpha = 1 - band(ms, V_END - V_FADE, V_END);
+
   if (alpha > 0.004) {
-    // far enough out that the last corner of the frame is covered before the
-    // lens stops being a lens
-    const rad = mix(R * 0.72, Math.hypot(W, H) * 0.78, k);
+    const level = mix(H + 40, -10, rise);
     c.save();
     c.globalAlpha = alpha;
     c.imageSmoothingEnabled = true;
     c.imageSmoothingQuality = 'high';
-    c.beginPath();
-    c.arc(cx, cy, rad, 0, TAU);
-    c.clip();
-    c.drawImage(clip, dx, dy, dw, dh);
-    // the edge of the hole is a vignette, not a cut-out: the room is black
-    // and the lens falls off into it
-    if (k < 1) {
-      const ring = c.createRadialGradient(cx, cy, rad * 0.5, cx, cy, rad);
-      ring.addColorStop(0, 'rgba(0,0,0,0)');
-      ring.addColorStop(0.72, `rgba(0,0,0,${0.5 * (1 - k)})`);
-      ring.addColorStop(1, `rgba(0,0,0,${0.96 * (1 - k)})`);
-      c.fillStyle = ring;
-      c.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+    // the shot is only where the water is
+    if (rise < 1) {
+      c.beginPath();
+      c.moveTo(0, level + swellAt(0, now));
+      for (let x = 24; x <= W; x += 24) c.lineTo(x, level + swellAt(x, now));
+      c.lineTo(W, H);
+      c.lineTo(0, H);
+      c.closePath();
+      c.clip();
     }
+    c.drawImage(clip, dx, dy, dw, dh);
+    c.restore();
+
+    // the lip of it, where the room meets the water
+    if (rise < 1) {
+      c.save();
+      c.globalAlpha = alpha;
+      c.strokeStyle = 'rgba(255,255,255,0.5)';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      for (let x = 0; x <= W; x += 12) {
+        const y = level + swellAt(x, now);
+        if (x === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.stroke();
+      for (let i = 0; i < 26; i += 1) {
+        const x = (i / 26) * W + Math.sin(i * 2.1) * 18;
+        bead(c, x, level + swellAt(x, now) - 1.5, 1.4 + (i % 3) * 0.7, 0.5);
+      }
+      c.restore();
+    }
+  }
+  return rise;
+};
+
+
+/**
+ * The gate. The vault was always the C, and it opens last: the water has run
+ * out, the frame is the hero's own frame, and now the glyph that ate the site
+ * comes back to open it — it stands on its mouth, splits along its own seam,
+ * and the two halves pull the door apart as handles before letting go.
+ */
+const drawGate = (
+  c: CanvasRenderingContext2D, shapes: Shapes,
+  cx: number, cy: number, R: number, scale: number, ms: number,
+) => {
+  const t = ms - (V_HOLD - 150);
+  if (t <= 0) return;
+  const appear = inOut(band(t, 0, 260));
+  const turn = inOut(band(t, 60, 460));
+  const split = inOut(band(t, 400, 1000));
+  const gone = 1 - band(t, 1000, V_GATE);
+  const alpha = appear * gone;
+  if (alpha <= 0.01) return;
+  const rot = Math.PI + turn * (Math.PI / 2);
+  const apart = split * R * 1.45;
+  const swing = split * 0.72;
+  for (let i = 0; i < 2; i += 1) {
+    const dir = i === 0 ? 1 : -1;
+    c.save();
+    c.translate(cx + dir * apart, cy - dir * apart * 0.08);
+    c.rotate(rot + dir * swing);
+    c.scale(scale, scale);
+    c.globalAlpha = alpha;
+    // it has to sit on a photograph, so it carries its own shadow
+    c.shadowColor = 'rgba(0,0,0,0.42)';
+    c.shadowBlur = 26 / scale;
+    c.shadowOffsetY = 6 / scale;
+    const g = c.createLinearGradient(-101, -101, 101, 101);
+    g.addColorStop(0, i === 0 ? '#eefbb8' : css(CHOP_LIME));
+    g.addColorStop(0.5, css(CHOP_LIME));
+    g.addColorStop(1, i === 0 ? '#8fb015' : '#6c8a10');
+    c.fillStyle = g;
+    c.fill(shapes.parts[0][i]);
+    c.shadowColor = 'transparent';
+    c.shadowBlur = 0;
+    c.lineWidth = 2.2 / scale;
+    c.strokeStyle = 'rgba(255,255,255,0.55)';
+    c.stroke(shapes.parts[0][i]);
     c.restore();
   }
-  return k;
 };
 
 const drawWater = (
@@ -1016,10 +1093,32 @@ const drawWater = (
     }
   }
 
-  // Before the doors: the shot behind them. Whatever the doors are holding
-  // shut is already happening out there, and the plate is the room it is seen
-  // from.
-  const cover = drawFootage(c, clip, W, H, cx, cy, R, ms);
+  // The shot. It is the water, the room, and — because it is played in
+  // reverse — the hero it lands on.
+  if (clip) {
+    const rise = inOut(band(ms, 0, V_RISE));
+    // While the tank is filling there is still a room, and the mark is still
+    // standing in it — the water comes up over it and takes it.
+    if (rise < 1) {
+      c.fillStyle = '#000';
+      c.fillRect(0, 0, W, H);
+      drawC(
+        c, shapes, cx, cy, scale, Math.PI, css(CHOP_LIME), MOUTH_LOGO,
+        1 - band(rise, 0.72, 1),
+      );
+    }
+    // and the tank coming up over it until there is nothing but the shot
+    const cover = drawFootage(c, clip, W, H, now, ms);
+    if (cover > 0) {
+      // ...and when it has run out, the C opens what is left of the vault.
+      drawGate(c, shapes, cx, cy, R, scale * 0.9, ms);
+      return;
+    }
+    return;
+  }
+
+  // No shot: the water has to be drawn, so the doors open onto a drawn sea.
+  const cover = 0;
 
   /* ── the vault: the C turns its mouth up, splits on its own seam, and the
      two halves pull the door apart ─────────────────────────────────────── */
@@ -1616,7 +1715,63 @@ const drawVault = (
 
     // The dials recede into the word as it assembles.
     const face = chrome * (1 - Math.min(1, span(t, T.join) * 2.5));
-    if (face > 0.01) drawDialFace(c, d, face, active, locked, now);
+
+    // A dial is a drum bolted through a panel, seen from a little above — not
+    // a printed disc. So it is built the way a turned part is: the side of the
+    // drum first, knurled, with the light falling away down it; then the plate
+    // itself laid on top in perspective, which is what turns every circle on it
+    // into an ellipse.
+    if (face > 0.01) {
+      const h = BEZEL_OUT * (1 - DIAL_TILT) + 10;
+      const wallH = BEZEL_OUT * DIAL_TILT;
+      c.globalAlpha = face;
+      const wall = c.createLinearGradient(0, 0, 0, h + wallH);
+      wall.addColorStop(0, '#242422');
+      wall.addColorStop(0.45, '#131312');
+      wall.addColorStop(1, '#050505');
+      c.fillStyle = wall;
+      c.beginPath();
+      c.ellipse(0, h, BEZEL_OUT, wallH, 0, 0, Math.PI);
+      c.fill();
+      c.fillRect(-BEZEL_OUT, 0, BEZEL_OUT * 2, h);
+      // the knurl, cut into the wall: each groove is a hairline of shadow and a
+      // hairline of light, and it is the detail that says machined steel
+      for (let k = -18; k <= 18; k += 1) {
+        const a = (k / 18) * Math.PI;
+        const kx = Math.cos(a) * BEZEL_OUT;
+        c.globalAlpha = face * 0.5 * Math.cos(a * 0.5);
+        c.fillStyle = k % 2 ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.05)';
+        c.fillRect(kx - 1.2, Math.sin(a) * wallH * 0.25, 2.4, h + wallH * 0.5);
+      }
+      c.globalAlpha = face;
+      // the mouth of the bore the plate sits in
+      c.fillStyle = '#000';
+      c.beginPath();
+      c.ellipse(0, 0, BEZEL_OUT + 1.5, (BEZEL_OUT + 1.5) * DIAL_TILT, 0, 0, TAU);
+      c.fill();
+    }
+
+    c.scale(1, DIAL_TILT);
+    if (face > 0.01) {
+      drawDialFace(c, d, face, active, locked, now);
+      // Glass over the plate: a rake of light across it, and a hot spot where
+      // the panel's lamp catches the bezel.
+      const sheen = c.createLinearGradient(-FACE_R, -FACE_R, FACE_R * 0.5, FACE_R);
+      sheen.addColorStop(0, `rgba(255,255,255,${0.075 * face})`);
+      sheen.addColorStop(0.42, 'rgba(255,255,255,0.014)');
+      sheen.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = sheen;
+      c.beginPath();
+      c.arc(0, 0, FACE_R, 0, TAU);
+      c.fill();
+      const hot = c.createRadialGradient(-FACE_R * 0.42, -FACE_R * 0.58, 2, -FACE_R * 0.42, -FACE_R * 0.58, FACE_R * 0.75);
+      hot.addColorStop(0, `rgba(255,255,255,${0.07 * face})`);
+      hot.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = hot;
+      c.beginPath();
+      c.arc(0, 0, FACE_R, 0, TAU);
+      c.fill();
+    }
 
     // How far the due dial still has to go, read round the plate.
     if (active && !locked && face > 0.01) {
@@ -1771,6 +1926,13 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     if (vault.current.started) return;
     vault.current.started = true;
     setStarted(true);
+    // The first touch of the vault is the invitation: a mechanism that answers
+    // your hand is the point of it, and the water's own sound is the reward at
+    // the end. The toggle is still there for anyone who wants it quiet.
+    if (!sound) {
+      setSound(true);
+      player().setEnabled(true);
+    }
   };
 
   /** Sends the current letter home if it is upright. It glides the last bit. */
@@ -1895,21 +2057,18 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     let enter = 0;
     let guide = 0;
     let cue = 0;
-    let chewed = 0;
     let revealed = false;
     /** The water bed is started once and ridden for the whole sequence. */
     let waterSound = false;
     let waterSoundAt = 0;
+    /** The clip is wired into the audio graph once, and never twice. */
+    let mediaOn = false;
     let layout: Layout | null = null;
 
-    const cues: Array<[number, 'bolt' | 'unlock' | 'door' | 'splash' | 'glass']> = [
+    const cues: Array<[number, 'bolt' | 'unlock']> = [
       [T.bolt[0], 'bolt'],
       [T.join[0], 'unlock'],
       // The body breaking up, and the water closing over the frame.
-      // the door, then the tank going over
-      [T.water[0] + 240, 'door'],
-      [T.water[0] + V_START + 2600, 'splash'],
-      [T.water[0] + W_SURGE, 'glass'],
     ];
 
     const frame = (now: number) => {
@@ -2011,13 +2170,6 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
           soundRef.current?.[cues[cue][1]]();
           cue += 1;
         }
-        // Each letter going down is its own small event, on the same
-        // geometry the canvas bites on — so the chomp lands with the jaws.
-        const eats = runOf(layout as Layout, W).eats;
-        if (chewed < eats.length && t >= T.devour[0] + eats[chewed] * (T.devour[1] - T.devour[0])) {
-          soundRef.current?.chomp();
-          chewed += 1;
-        }
         const fadeChrome = String(1 - span(t, [T.devour[0], T.devour[0] + 500]));
         if (controlsRef.current) controlsRef.current.style.opacity = fadeChrome;
         if (readoutRef.current) readoutRef.current.style.opacity = fadeChrome;
@@ -2027,7 +2179,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         // The hero goes live underneath as soon as the shot owns the frame —
         // the clip is opaque over it, so nothing shows and nothing shifts, and
         // the last wet frame of the footage is crossfaded into it.
-        if (!revealed && t >= T.water[0] + V_GROW) {
+        if (!revealed && t >= T.water[0] + V_RISE) {
           revealed = true;
           revealRef.current();
         }
@@ -2051,33 +2203,34 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         // doors happened to open.
         const clip = videoRef.current;
         if (clip) {
-          if (ms > V_START && clip.paused && !clip.ended) {
+          if (!mediaOn) {
+            mediaOn = true;
+            soundRef.current?.attachMedia(clip);
+          }
+          if (ms > V_PLAY && clip.paused && !clip.ended) {
             clip.playbackRate = V_RATE;
             void clip.play().catch(() => {});
           }
           if (clip.readyState >= 2) {
             if (!footageOn.current) {
               // the first frame we can actually draw: put it on its mark
-              try { clip.currentTime = Math.max(0, (ms - V_START) / 1000); } catch { /* seeking is a nicety */ }
+              try { clip.currentTime = Math.max(0, (ms - V_PLAY) / 1000 * V_RATE); } catch { /* seeking is a nicety */ }
             }
             footageOn.current = true;
           }
         }
         drawWater(c, shapes, W, H, dpr, now, ms, pointer.current, footageOn.current ? clip : null);
-        // The sound of it follows the picture frame by frame: how much of the
-        // shot is on screen, and how hard the water in it is working.
+        // The water sounds like water because it is the water: the clip's own
+        // track, routed through the room and ridden by how much of it is on
+        // screen. Nothing is invented here.
         if (now - waterSoundAt > 70) {
           waterSoundAt = now;
-          const covered = Math.min(1, Math.max(0, (ms - V_START) / (V_GROW - V_START)));
-          const working = Math.min(1, Math.max(0, (ms - V_GROW) / 700)) * (ms > W_SURGE ? 1 : 0.62);
+          const level = Math.max(
+            Math.min(1, ms / V_RISE),
+            1 - Math.max(0, Math.min(1, (ms - (V_END - 1200)) / 1200)),
+          );
           if (!waterSound) { waterSound = true; }
-          soundRef.current?.waterStart();
-          soundRef.current?.waterAt(covered, working);
-        }
-        // the tank runs out before the shot does
-        if (waterSound && ms > V_END - 1500) {
-          waterSound = false;
-          soundRef.current?.waterStop();
+          soundRef.current?.mediaAt(level);
         }
       } else if (t >= T.devour[0]) {
         drawDevour(c, shapes, box, W, H, dpr, now, span(t, T.devour));
