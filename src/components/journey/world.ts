@@ -827,39 +827,63 @@ const sandton = (e: Emit, n: number, seed: number): void => {
 
 const filmStudio = (e: Emit, n: number, seed: number): void => {
   const cx = 356;
-  const cz = 17;
-  // the stage floor and two faint walls — a room, not a void
-  const fl = Math.round(n * 0.09);
+  const cz = 18;
+  // stage floor, ruled — and a doorway of light behind it
+  const fl = Math.round(n * 0.08);
   for (let k = 0; k < 7; k += 1) {
     seg(e, [cx - 7, 0, cz - 4.4 + k * 1.5], [cx + 7, 0, cz - 4.4 + k * 1.5], Math.round(fl / 7), seed + 50 + k * 7, 0.04);
     seg(e, [cx - 7 + k * 2.33, 0, cz - 4.4], [cx - 7 + k * 2.33, 0, cz + 4.6], Math.round(fl / 7), seed + 90 + k * 11, 0.04);
   }
-  wallX(e, cz, 5.4, cx + 7.4, 9.6, Math.round(n * 0.04), seed + 180);
-  wall(e, cx, 5.4, cz + 5.0, 14, Math.round(n * 0.03), seed + 140);
+  wallX(e, cz, 5.6, cx + 7.6, 9.6, Math.round(n * 0.03), seed + 180);
+  wall(e, cx, 5.6, cz + 5.4, 14, Math.round(n * 0.04), seed + 140);
+  rectXY(e, cx + 6.5, 2.0, cz - 3.6, 2.0, 4.0, Math.round(n * 0.02), seed + 160, 0.02);
 
-  // the crane: mast, arm, counterweight at the back, camera on the head
-  const mast: Vec3 = [cx - 4.6, 0, cz + 3.2];
-  seg(e, mast, [mast[0], 5.6, mast[2]], Math.round(n * 0.07), seed + 100, 0.02);
-  const head: Vec3 = [cx + 1.6, 6.6, cz - 0.6];
-  seg(e, [mast[0], 5.6, mast[2]], head, Math.round(n * 0.08), seed + 200, 0.02);
-  box(e, [mast[0] - 1.6, 4.4, mast[2]], 1.0, 1.6, 1.0, Math.round(n * 0.05), seed + 300, 0.01);
-  // the cinema camera, lens forward
-  box(e, head, 1.8, 1.1, 1.0, Math.round(n * 0.11), seed + 400, 0.008);
-  ellipse(e, [head[0] + 0.95, head[1], head[2]], 0.46, 0.46, Math.round(n * 0.055), seed + 500, 0.005, 'x');
-  ellipse(e, [head[0] - 0.55, head[1] + 0.62, head[2]], 0.32, 0.32, Math.round(n * 0.032), seed + 600, 0.006, 'x');
-  // a light on a stand, and its beam falling across the stage
-  seg(e, [cx + 5.4, 0, cz - 2.6], [cx + 5.4, 5.6, cz - 2.6], Math.round(n * 0.03), seed + 700, 0.01);
-  const beam = Math.round(n * 0.1);
-  for (let k = 0; k < beam; k += 1) {
-    const t = hash(seed + k, 81);
+  // the crane: mast, a long arm across the top of frame, counterweight, head
+  const mast: Vec3 = [cx - 4.6, 0, cz + 3.4];
+  seg(e, mast, [mast[0], 5.8, mast[2]], Math.round(n * 0.06), seed + 100, 0.02);
+  const head: Vec3 = [cx + 2.2, 6.9, cz + 0.6];
+  seg(e, [mast[0], 5.8, mast[2]], head, Math.round(n * 0.08), seed + 200, 0.02);
+  box(e, [mast[0] - 1.9, 4.5, mast[2]], 1.1, 1.7, 1.1, Math.round(n * 0.05), seed + 300, 0.01);
+  // the cinema camera on the head: body, matte box, lens ring, magazine
+  box(e, head, 1.9, 1.15, 1.05, Math.round(n * 0.12), seed + 400, 0.008);
+  ellipse(e, [head[0] + 1.05, head[1], head[2]], 0.5, 0.5, Math.round(n * 0.055), seed + 500, 0.005, 'x');
+  ellipse(e, [head[0] + 0.75, head[1], head[2]], 0.34, 0.34, Math.round(n * 0.03), seed + 520, 0.005, 'x');
+  ellipse(e, [head[0] - 0.6, head[1] + 0.66, head[2]], 0.34, 0.34, Math.round(n * 0.035), seed + 560, 0.006, 'x');
+
+  // the big soft light, and the wide cone of dust it throws
+  const lx = cx + 6.0;
+  const lz = cz - 3.6;
+  seg(e, [lx, 0, lz], [lx, 5.8, lz], Math.round(n * 0.025), seed + 700, 0.01);
+  const cone = Math.round(n * 0.1);
+  for (let k = 0; k < cone; k += 1) {
+    const t = Math.pow(hash(seed + k, 81), 0.75);
     const a = hash(seed + k, 82) * Math.PI * 2;
-    const r = t * 1.4;
-    e(cx + 5.4 + Math.cos(a) * r, 5.6 - t * 5.4, cz - 2.6 + Math.sin(a) * r * 0.6);
+    const r = t * 2.2;
+    e(lx + Math.cos(a) * r - t * 1.2, 5.8 - t * 5.6, lz + Math.sin(a) * r * 0.8 - t * 0.6);
   }
-  // the edit suite: two monitors with the waveform running through them
-  plate(e, cx + 1.2, cz + 4.2, 4.6, 1.6, 0.8, Math.round(n * 0.03), seed + 800, 0.01);
-  rectXY(e, cx + 0.2, 1.45, cz + 4.6, 1.8, 1.1, Math.round(n * 0.035), seed + 900, 0.006);
-  rectXY(e, cx + 2.8, 1.45, cz + 4.6, 1.8, 1.1, Math.round(n * 0.035), seed + 1000, 0.006);
+
+  // the edit suite: two monitors with timelines and a waveform, and the chair
+  const dx = cx - 0.6;
+  const dz = cz + 4.2;
+  plate(e, dx, dz, 5.0, 1.5, 0.76, Math.round(n * 0.035), seed + 800, 0.02);
+  for (const [ox, sd] of [[-1.3, 880], [1.3, 960]] as Array<[number, number]>) {
+    const mx = dx + ox;
+    rectXY(e, mx, 1.48, dz - 0.36, 1.9, 1.15, Math.round(n * 0.04), seed + sd, 0.008);
+    for (let k = 0; k < Math.round(n * 0.02); k += 1) {
+      e(mx - 0.85 + hash(seed + k + sd, 861) * 1.7, 1.06 + hash(seed + k + sd, 862) * 0.16, dz - 0.35);
+    }
+    for (let k = 0; k < Math.round(n * 0.02); k += 1) {
+      const t = k / Math.round(n * 0.02);
+      e(mx - 0.85 + t * 1.7, 1.5 + Math.sin(t * 40 + sd) * 0.12 + jit(seed + k, 863, 0.04), dz - 0.35);
+    }
+  }
+  seg(e, [dx - 0.5, 0.78, dz + 0.3], [dx + 0.5, 0.78, dz + 0.3], Math.round(n * 0.012), seed + 870, 0.02);
+  ellipse(e, [dx + 1.9, 0.79, dz + 0.15], 0.1, 0.1, Math.round(n * 0.006), seed + 875, 0.004, 'x');
+  box(e, [dx + 1.9, 0.78, dz + 0.7], 0.34, 0.22, 0.5, Math.round(n * 0.012), seed + 880, 0.006);
+  ellipse(e, [dx - 2.2, 0.9, dz - 0.1], 0.22, 0.26, Math.round(n * 0.012), seed + 890, 0.004, 'z');
+
+  // the operator, back to us, close to the lens
+  human(e, [dx + 0.4, 0, dz + 1.5], 1.72, Math.round(n * 0.05), seed + 900, 0.05);
 };
 
 const waveform = (e: Emit, cx: number, cy: number, cz: number, w: number, n: number, seed: number): void => {
@@ -1198,7 +1222,7 @@ export const CAM: Pose[] = [
   { pos: [127.9, 2.15, 5.0], tgt: [139.4, 1.95, 5.0] }, // 03 from the back of the classroom
   { pos: [190, 3.6, 11], tgt: [214, 2.4, 0] }, // 04 Bree rank, tracking north
   { pos: [243, 17, 26], tgt: [270, 10, 0] }, // 05 up into Sandton
-  { pos: [349.4, 1.5, 13.2], tgt: [356.6, 4.0, 17.2] }, // 06 crane into Fuel
+  { pos: [351.6, 1.2, 14.2], tgt: [357.4, 4.6, 20.4] }, // 06 crane into Fuel
   { pos: [384, 5.0, 16], tgt: [394, 1.8, 0] }, // 07 out onto the ridge
   { pos: [448, 26, 30], tgt: [472, 2.5, 0] }, // 08 isometric over the hubs
   { pos: [493.5, 2.6, 10], tgt: [500, 1.4, 6] }, // 09 the car, and its trails
@@ -1233,9 +1257,9 @@ const SHARE: Array<[string, number]> = [
   ['bree', 0.088],
   ['streetlights', 0.014],
   ['sandton', 0.064],
-  ['fuel', 0.06],
-  ['waveform', 0.018],
-  ['ridge', 0.05],
+  ['fuel', 0.105],
+  ['waveform', 0.012],
+  ['ridge', 0.055],
   ['hubs', 0.068],
   ['audi', 0.026],
   ['trails', 0.014],
@@ -1308,7 +1332,7 @@ export const buildWorld = (count: number): World => {
         filmStudio(emit, n, (seed += 1000));
         break;
       case 'waveform':
-        waveform(emit, 356, 1.5, 13.2, 12, n, (seed += 1000));
+        waveform(emit, 356, 1.5, 21.9, 3.4, n, (seed += 1000));
         break;
       case 'ridge':
         ridge(emit, n, (seed += 1000));
