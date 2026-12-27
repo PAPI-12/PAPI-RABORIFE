@@ -910,19 +910,8 @@ const sourceSize = (src: CanvasImageSource) => {
  */
 const HERO_W = 1920;
 const HERO_H = 1353;
-
-const heroPlate: { img: HTMLImageElement | null } = { img: null };
-
-const loadHeroPlate = (): void => {
-  if (heroPlate.img || typeof document === 'undefined') return;
-  const img = document.createElement('img');
-  img.decoding = 'async';
-  img.src = '/images/hero-landscape-1920.webp';
-  heroPlate.img = img;
-};
-
-const heroPlateReady = (): boolean =>
-  !!heroPlate.img && heroPlate.img.complete && heroPlate.img.naturalWidth > 0;
+/** The ground the section is painted in: the room the shot is played inside. */
+const GROUND = '#000000';
 
 /** The waterline, as a function of x: a slow swell with a fast chop on it. */
 const swellAt = (x: number, now: number) =>
@@ -936,52 +925,11 @@ const swellAt = (x: number, now: number) =>
  * It arrives from the floor up — a real surface climbing the frame, a lip of
  * light on it — and takes the mark with it. The shot is drawn whole, at the
  * scale at which his figure is exactly the size it is in the hero section's
- * photograph, and behind it stands the same frame out of focus, carrying the
- * edges of a window that is a different shape from the film. So the picture is
- * never cropped and never a smaller picture inside a bigger one, and when the
- * shot hands over to the still there is nothing to resize. Played in reverse,
- * its last frame is the hero's own frame.
+ * photograph. It is never cropped and never blown up to fill a window that is
+ * a different shape from it: it is feathered into the room instead, and the
+ * still it was cut from stays out of sight until the last frame. Played in
+ * reverse, that last frame is the hero's own frame.
  */
-/**
- * The shot, out of focus, filling the whole frame.
- *
- * A window that is not 16:9 leaves bands either side of the fitted shot, and
- * filling them with the still would put a frozen picture on screen for as long
- * as the water runs. So they are filled with the same frame, diffused: the
- * film is drawn into a thumbnail and thrown back up over the frame, which is a
- * blur without a filter and without a per-frame convolution.
- */
-const blurBuf: { cv: HTMLCanvasElement | null } = { cv: null };
-
-const drawBlurFill = (
-  c: CanvasRenderingContext2D, clip: CanvasImageSource,
-  W: number, H: number, spread: number,
-): boolean => {
-  if (typeof document === 'undefined') return false;
-  const { w, h } = sourceSize(clip);
-  if (!w || !h) return false;
-  if (!blurBuf.cv) {
-    const cv = document.createElement('canvas');
-    cv.width = 26;
-    cv.height = 15;
-    blurBuf.cv = cv;
-  }
-  const cv = blurBuf.cv;
-  const bc = cv.getContext('2d');
-  if (!bc) return false;
-  bc.setTransform(1, 0, 0, 1, 0, 0);
-  bc.clearRect(0, 0, cv.width, cv.height);
-  const bs = Math.max(cv.width / w, cv.height / h);
-  bc.drawImage(clip, (cv.width - w * bs) / 2, (cv.height - h * bs) / 2, w * bs, h * bs);
-  // 110 %, like the blurred plate a browser would make of it, so the bands
-  // never show the edge of the buffer itself.
-  const cs = Math.max(W / w, H / h) * 1.1 * spread;
-  const bw = w * cs;
-  const bh = h * cs;
-  c.drawImage(cv, (W - bw) / 2, (H - bh) / 2, bw, bh);
-  return true;
-};
-
 const drawFootage = (
   c: CanvasRenderingContext2D, clip: CanvasImageSource | null,
   W: number, H: number, now: number, ms: number,
@@ -995,15 +943,11 @@ const drawFootage = (
   // A breath of push while the water is in the room — and it is back to exactly
   // the still's scale by the time the shot hands over to it.
   const push = 1 - 0.02 * (1 - band(ms, V_RISE, V_HOLD));
-  // The shot is never cropped. It is fitted: the whole 16:9 frame is on screen
-  // in every window there is, and where the window is a different shape from
-  // the shot, the still it was cut from stands behind it — so the picture is
-  // always the room, never a window cut into it.
-  // The photograph sits at the hero section's own object-position (50% 46%,
-  // 42% on a phone), and the shot is drawn at exactly that scale, so the two
-  // are registered the way they are registered in the still: same size, same
-  // place. On a 16:9 window that is the whole frame; on a wider or squarer one
-  // the shot keeps its full height and the still carries the edges.
+  // The shot is never cropped. The photograph sits at the hero section's own
+  // object-position (50% 46%, 42% on a phone) and the shot is drawn at exactly
+  // that scale, so when the still takes over there is nothing to resize: same
+  // size, same place. On a 16:9 window that is the whole frame; on a wider or
+  // squarer one the shot keeps its full height and is feathered into the room.
   const posY = W >= 768 ? 0.46 : 0.42;
   const ps = Math.max(W / HERO_W, H / HERO_H);
   const ph0 = HERO_H * ps;
@@ -1011,8 +955,8 @@ const drawFootage = (
   // If the frame is only a hair from the shot's shape — a 16:9 window, where
   // the drift and the registration leave a sliver of a band — the shot is
   // grown by that hair and the frame is the shot, edge to edge. Any more than
-  // a hair and the shot keeps its own scale and the blurred frame carries the
-  // rest, because growing it is what makes a close-up.
+  // a hair and it keeps its own scale and the room carries the rest, because
+  // growing it is what makes a close-up.
   let sc = ps * V_MATCH * push;
   const fill = Math.max(W / w, (H + Math.abs(shift0)) / h);
   if (fill / sc <= 1.06) sc = fill;
@@ -1025,8 +969,6 @@ const drawFootage = (
 
   const bandTop = Math.max(0, dy);
   const bandBottom = Math.max(0, H - (dy + dh));
-  const bandLeft = Math.max(0, dx);
-  const bandRight = Math.max(0, W - (dx + dw));
 
   const alpha = 1 - band(ms, V_END - V_FADE, V_END);
   if (alpha <= 0.004) return rise;
@@ -1046,62 +988,33 @@ const drawFootage = (
     c.clip();
   }
 
-  // Behind the shot: the shot, diffused. The bands either side of a window
-  // that is not 16:9 are filled with a blurred, moving copy of the same frame
-  // rather than with the still, so during playback there is no frozen picture
-  // anywhere on screen and the join reads as a change of focus, not of time.
-  const blurred = rise > 0.995 && drawBlurFill(c, clip, W, H, 1);
-
-  // Only if the blur is impossible (no document, no buffer) does the still
-  // stand in — it is still the same room, at the same scale.
-  if (!blurred && rise > 0.995 && heroPlateReady()) {
-    const pw = HERO_W * ps;
-    c.drawImage(heroPlate.img as HTMLImageElement, (W - pw) / 2, (H - ph) * posY, pw, ph);
-  }
-
   // The shot itself: whole, centred, at the still's own scale.
   c.drawImage(clip, dx, dy, dw, dh);
 
-  // Its edges are masked — a soft band at the top and the foot always, and a
-  // wider one where the window leaves a margin — so there is a place where the
-  // film ends but no line where it ends.
-  if (rise > 0.995) {
+  // Feathered into the room at the top and the foot, the way the mask on the
+  // element does it: nothing at the frame's edge, solid by 14 %. The reach is
+  // capped, though — the head sits inside the top fifth of this shot, and what
+  // the feather has to lose is the end of the picture, not his forehead.
+  const gf = Math.min(H * 0.14, H * 0.06 + Math.max(bandTop, bandBottom));
+  if (gf > 1) {
     c.save();
     c.globalCompositeOperation = 'destination-out';
-    const soft = Math.max(28, Math.min(58, H * 0.055));
-    const fade = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number) => {
-      const g = c.createLinearGradient(x0, y0, x1, y1);
-      g.addColorStop(0, 'rgba(0,0,0,1)');
-      g.addColorStop(0.45, 'rgba(0,0,0,0.7)');
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = g;
-      c.fillRect(rx, ry, rw, rh);
-    };
-    // Only where the window leaves a real margin. A sliver of a band is
-    // already the same frame out of focus behind the shot and needs no blend —
-    // feathering a sliver is what puts a smudge along the edge of a frame that
-    // is otherwise the shot itself, edge to edge.
-    const vt = Math.min(soft, dh * 0.3);
-    if (bandTop > 16) {
-      const tp = Math.min(vt + bandTop, dh * 0.3);
-      fade(0, dy, 0, dy + tp, 0, dy, W, tp);
-    }
-    if (bandBottom > 16) {
-      const vb = Math.min(vt + bandBottom, dh * 0.3);
-      fade(0, dy + dh, 0, dy + dh - vb, 0, dy + dh - vb, W, vb);
-    }
-    const hs = Math.min(soft, dw * 0.28);
-    if (bandLeft > 16) fade(dx, 0, dx + hs, 0, dx, dy, hs, dh);
-    if (bandRight > 16) fade(dx + dw, 0, dx + dw - hs, 0, dx + dw - hs, dy, hs, dh);
-    // What the mask cut away is put back from behind — the same frame out of
-    // focus — so the feathered edge is a blend between two pictures and never
-    // a hole in one of them.
+    const top = c.createLinearGradient(0, 0, 0, gf);
+    top.addColorStop(0, 'rgba(0,0,0,1)');
+    top.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = top;
+    c.fillRect(0, 0, W, gf);
+    const foot = c.createLinearGradient(0, H, 0, H - gf);
+    foot.addColorStop(0, 'rgba(0,0,0,1)');
+    foot.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = foot;
+    c.fillRect(0, H - gf, W, gf);
+    // What the mask takes away is the room, not a hole in the page: the ground
+    // the section is painted in is laid back underneath, so the still behind
+    // the canvas cannot show through a feathered edge a frame early.
     c.globalCompositeOperation = 'destination-over';
-    if (blurred) drawBlurFill(c, clip, W, H, 1.02);
-    else if (heroPlateReady()) {
-      const pw2 = HERO_W * ps;
-      c.drawImage(heroPlate.img as HTMLImageElement, (W - pw2) / 2, (H - ph) * posY, pw2, ph);
-    }
+    c.fillStyle = GROUND;
+    c.fillRect(0, 0, W, H);
     c.restore();
   }
   c.restore();
@@ -2085,7 +1998,6 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
 
   useEffect(() => {
     // The photograph the shot is laid on, fetched while the dials are turning.
-    loadHeroPlate();
     const canvas = canvasRef.current;
     const c = canvas?.getContext('2d');
     // No canvas, no vault. Nobody is ever locked out of the site.
