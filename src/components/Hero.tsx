@@ -943,7 +943,7 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
     <section
       id="hero"
       ref={heroRef}
-      className="relative h-[100svh] min-h-[540px] flex items-center justify-center overflow-hidden bg-[#000000]"
+      className="relative h-[100dvh] min-h-[540px] flex items-center justify-center overflow-hidden bg-[#000000]"
     >
       <div className="absolute inset-0 z-0">
         {/* The original photograph — the one plate every visitor lands on,
