@@ -964,18 +964,36 @@ const drawFootage = (
   const fh = h * ps * V_MATCH;
   const cx = ox + V_FRAME_X * ps + fw / 2;
   const cy = oy + V_FRAME_Y * ps + fh / 2;
-  // If the window is only a hair from the shot's shape — 16:9 and 16:10 both
-  // are, because this is the shape the shot was framed for — the shot is grown
-  // by that hair and the window is the shot, edge to edge. Any more than a hair
-  // and it keeps the registered scale and the water carries the rest, because
-  // growing it is what makes a close-up.
+  // The shot is never grown: grown is cropped, and cropped is his size
+  // changing. Where the registered frame is only a hair too big for the window
+  // — 16:9 and 16:10 both are, because this is the shape the film was framed
+  // for — the hair is given back instead, so not one pixel of the film is cut
+  // off on the screens it was cut for. Where the whole frame would leave more
+  // than a sliver of the window over, the window wins, exactly as it does for
+  // the photograph underneath (and the shot there is still cut less than the
+  // photograph is), because giving the film back whole on a window that far
+  // from its shape would shrink him into the middle of the screen and box the
+  // picture in.
   let sc = ps * V_MATCH * push;
-  const fill = Math.max(W / w, H / h);
-  if (fill / sc <= 1.06) sc = fill;
+  const whole = Math.min(W / w, H / h);
+  if (sc > whole) {
+    // How much of the window the whole frame would leave over, against the
+    // window itself: a sliver is worth paying for no cut at all, a band is not
+    // — a band is a strip of stretched film across the top and the foot of the
+    // picture, and that is more of a bruise than two per cent off the sides.
+    const slack = Math.max(W - w * whole, H - h * whole) / Math.max(W, H);
+    if (slack <= 0.08) sc = whole;
+  }
   const dw = w * sc;
   const dh = h * sc;
-  const dx = cx - dw / 2;
-  const dy = cy - dh / 2;
+  let dx = cx - dw / 2;
+  let dy = cy - dh / 2;
+  // A frame that fits the window is put wholly inside it: the registration can
+  // leave a few pixels of it over an edge, and a few pixels of the film over an
+  // edge is the one thing that is not allowed. The nudge is what the registration
+  // is short of the window, and nothing more.
+  if (dw <= W + 0.5) dx = Math.max(0, Math.min(dx, Math.max(0, W - dw)));
+  if (dh <= H + 0.5) dy = Math.max(0, Math.min(dy, Math.max(0, H - dh)));
   const bandTop = Math.max(0, dy);
   const bandBottom = Math.max(0, H - (dy + dh));
 
