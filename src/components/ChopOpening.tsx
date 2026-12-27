@@ -2256,10 +2256,13 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
       />
 
       {/* The water. Filmed, preloaded during the vault, and drawn into the
-          canvas by hand — it is never shown as a video element. */}
+          canvas by hand — it is never shown as a video element.
+          `?v=2` because the film was replaced and its path was not: a browser
+          that has the last one cached would go on playing it for as long as the
+          cache holds, and nothing on screen would say why. */}
       <video
         ref={videoRef}
-        src="/videos/hero-water.mp4"
+        src="/videos/hero-water.mp4?v=2"
         className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
         muted
         playsInline
