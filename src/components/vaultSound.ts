@@ -8,23 +8,34 @@
  *
  * What the vault is actually made of decides what you hear:
  *
- *   1. The detent — one ball bearing falling into a notch. A narrow band of
- *      noise, three resonances deep (the ring is not one lump of metal), a
- *      few milliseconds long. Its pitch rises with the speed of the turn,
- *      which is what makes it read as *speed* instead of as a loop, and its
- *      level never moves with speed at all — a wheel turning fast is not
- *      louder, there are simply more of them.
+ *   1. The detent — one ball bearing crossing a notch. A hard transient, then
+ *      four *bands* of noise held by narrow filters: bands, not sines, because
+ *      a sine is a note and a vault has no notes in it. The bands are
+ *      inharmonic, they die at four different rates, and they sit where the
+ *      speed of the turn puts them — which is what makes the wheel read as
+ *      *speed* instead of as a loop. The level never moves with speed at all:
+ *      a wheel turning fast is not louder, there are simply more notches.
  *   2. The wheel — filtered noise tracking the pointer's velocity, the filter
  *      sweeping with speed so that acceleration changes the colour of the
  *      scrape and not only its loudness.
- *   3. Dry friction — a quiet crackle of grains, so a slow, deliberate turn
- *      still has grit under it.
+ *   3. Dry friction — grains, not a hiss: separate tiny contacts fired at a
+ *      *rate* that follows the hand (a hiss at a level sounds like a synth; a
+ *      rate of contacts sounds like two surfaces). Under them, the ball races:
+ *      one narrow band whose pitch climbs with the speed of the wheel, which
+ *      is the single strongest cue that there is a mass in there spinning.
  *   4. Weight — a low body that only really moves once the whole mechanism is
  *      moving. This is the difference between a click wheel and a bank vault.
  *
  * And the moments that are metal on metal rather than detents: a letter
  * dropping onto its notch, the shackle, the bolt, the open, the water, the
  * glass.
+ *
+ * There are no notes in here. Nothing in this file is tuned to a scale, no
+ * event is transposed to a different pitch because it is the third of four,
+ * and no two events are spaced to make a melody: a vault is not an instrument,
+ * and a locked door that plays a tune is a toy. It clicks, it clacks, it
+ * thumps, and it ticks — including a clock, which is the only sound in here
+ * that is allowed to be perfectly regular.
  *
  * Sound stays off until the visitor asks for it (`setEnabled`). The context
  * is created on that first gesture, and resumed on every later one, because
@@ -39,8 +50,6 @@
 type Shape = [number, number];
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
-
-const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
 /**
  * Shared white noise, re-seeded rather than re-created.
@@ -354,6 +363,15 @@ export type VaultSound = {
   setEnabled(on: boolean): void;
   /** The wheel turned past one notch. `vel` is how hard it is being turned, 0-1. */
   tick(vel?: number): void;
+  /**
+   * One tooth of the clock. Ticks and tocks alternate, because the two pallets
+   * of an escapement are not the same pallet — one catches the tooth on its
+   * face and the other on its back. Nothing else in here is allowed to be
+   * regular; this is, and that is the whole of what it means.
+   */
+  clock(): void;
+  /** The switch itself, thrown. Not a note, not a chime: a switch. */
+  click(): void;
   /** The whole mechanism's speed, 0-1 — called every frame. */
   setSpeed(vel: number): void;
   /** The whole wheel came to rest against a detent. */
@@ -379,9 +397,12 @@ export function createVaultSound(): VaultSound {
   let wheel: Voice | null = null;
   let grains: Voice | null = null;
   let body: Voice | null = null;
+  let bearing: Voice | null = null;
   let mediaEl: HTMLMediaElement | null = null;
   /** Notches gone by, so the drive cam's gate can be one of them. */
   let notches = 0;
+  /** Which pallet the clock's tooth is on: tick, then tock. */
+  let tock = false;
   let mediaGain: GainNode | null = null;
   let enabled = false;
   let disposed = false;
@@ -429,7 +450,7 @@ export function createVaultSound(): VaultSound {
     if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => {});
   };
 
-  /** Build the three continuous voices once the context exists. */
+  /** Build the continuous voices once the context exists. */
   const voices = () => {
     const ctx = ac;
     const out = master;
@@ -437,9 +458,31 @@ export function createVaultSound(): VaultSound {
     if (!wheel) wheel = noiseVoice(ctx, out, 4096, 'bandpass', 1100, 0.9);
     if (!grains) grains = noiseVoice(ctx, out, 2048, 'highpass', 3200, 0.4);
     if (!body) body = noiseVoice(ctx, out, 4096, 'lowpass', 170, 0.5);
+    if (!bearing) bearing = noiseVoice(ctx, out, 2048, 'bandpass', 2400, 11);
   };
 
-  /** Ride the continuous voices to the pointer's current speed. */
+  /**
+   * Ride the continuous voices to the pointer's current speed.
+   *
+   * This is the layer that makes a turn sound like a thing being turned
+   * rather than a row of clicks being played in order. Four of them, and none
+   * is a hiss:
+   *
+   *   body    — the door's mass, a lowpass at 170 Hz that only arrives once
+   *             the whole assembly is actually moving.
+   *   wheel   — the friction of the disc against its plate: a bandpass whose
+   *             centre climbs with speed, so acceleration changes the colour
+   *             of the scrape and not only its level.
+   *   bearing — the ball races. Narrow (Q 11) and high, so as the wheel comes
+   *             up you hear the *pitch* of the bearing climbing: this is the
+   *             one sound in the file that says a real mass is spinning.
+   *   grains  — dry friction under all of it: not a hiss but a rate (see
+   *             setSpeed), contact by contact.
+   *
+   * Fast attack, slow release. A real wheel does not stop when the hand does;
+   * it coasts, and the release is one of the strongest cues that there is a
+   * wheel in there at all.
+   */
   const setWheel = (vel: number) => {
     const ctx = ac;
     if (!ctx || !wheel) return;
@@ -447,10 +490,14 @@ export function createVaultSound(): VaultSound {
     const now = ctx.currentTime;
     // Audible, never loud enough to bury the detents: the tick is the thing
     // you are listening to, the scrape is the thing you are feeling.
-    wheel.gain.gain.setTargetAtTime(v * 0.085, now, 0.02);
-    wheel.filter.frequency.setTargetAtTime(700 + v * 3400, now, 0.03);
-    body?.gain.gain.setTargetAtTime(Math.pow(v, 1.4) * 0.16, now, 0.05);
-    grains?.gain.gain.setTargetAtTime(v * 0.02, now, 0.06);
+    wheel.gain.gain.setTargetAtTime(v * 0.1, now, 0.018);
+    wheel.filter.frequency.setTargetAtTime(600 + v * 3800, now, 0.03);
+    body?.gain.gain.setTargetAtTime(Math.pow(v, 1.4) * 0.18, now, 0.06);
+    grains?.gain.gain.setTargetAtTime(v * 0.022, now, 0.06);
+    if (bearing) {
+      bearing.gain.gain.setTargetAtTime(Math.pow(v, 1.6) * 0.05, now, 0.05);
+      bearing.filter.frequency.setTargetAtTime(1500 + v * 2300, now, 0.04);
+    }
   };
 
   /** Ready-to-use bindings, or null when there is no context. */
@@ -478,6 +525,22 @@ export function createVaultSound(): VaultSound {
       if (!enabled) return;
       if (!wheel) voices();
       setWheel(vel);
+      // Dry friction, one contact at a time. A hiss at a level sounds like a
+      // synth; a *rate* of separate tiny contacts sounds like two surfaces.
+      // Poisson, so the spacing is random rather than periodic, and scaled by
+      // the hand so a slow turn is a few grains and a flick is a rattle.
+      const ctx = ac;
+      const out = master;
+      if (ctx && out && vel > 0.05 && Math.random() < clamp(vel, 0, 1) * 0.5) {
+        clack(
+          ctx, out,
+          1800 + Math.random() * 5600,
+          4 + Math.random() * 4,
+          0.003 + Math.random() * 0.007,
+          0.012 + clamp(vel, 0, 1) * 0.035,
+          0, 512,
+        );
+      }
     },
 
     tick(vel = 0) {
@@ -486,40 +549,45 @@ export function createVaultSound(): VaultSound {
       resume();
       const { ctx, out } = l;
       const v = clamp(vel, 0, 1);
-      // A bank vault's wheel is a ball bearing falling into a notch cut in a
-      // steel disc, and it happens twice: the ball strikes the wall of the
-      // notch, and a few milliseconds later the spring takes it up. Everything
-      // after that is the metal answering, and the metal has a *pitch* — a
-      // band of noise through a filter is a knock, a decaying sine is the note
-      // the knock leaves in the disc. Real modes are not harmonic, they do not
-      // die together, and they fall slightly flat as the energy leaves them,
-      // so no two notches are quite the same notch.
+      // A bank vault's wheel is a ball bearing crossing a notch cut in a steel
+      // disc, and it happens twice: the ball strikes the wall of the notch,
+      // and a few milliseconds later the spring takes it up.
+      //
+      // What it is NOT is a note. Three decaying sines at 566 / 1032 / 1673 was
+      // the old version, and three sines with tidy decays is an instrument
+      // being played — the sound of a glockenspiel, which is why a mechanism
+      // built out of them sounds like a machine pretending. Steel is broadband:
+      // it answers in *bands*, each narrow enough to have a pitch and wide
+      // enough that the pitch is a smear, all of them inharmonic, none of them
+      // dying at the same rate, and all of them sitting under a transient that
+      // is over in eight milliseconds. So the modes below are noise through
+      // narrow filters, not oscillators, and there is not one tuned frequency
+      // in the whole event.
       const j = 0.982 + Math.random() * 0.036;
-      const late = 0.007 + Math.random() * 0.008;
+      const late = 0.006 + Math.random() * 0.009;
 
-      // The blow: the bearing meeting the wall of the notch, heard through
-      // four inches of door. Two bands of noise — the body of it, and the air
-      // off the edge — both over in about ten milliseconds.
-      slap(ctx, out, 1600 + v * 320, 0.9, [0.0006, 0.012], 0.07);
-      slap(ctx, out, 2300, 0.9, [0.0005, 0.011], 0.19);
-      slap(ctx, out, 3600, 0.7, [0.0005, 0.01], 0.17);
-      slap(ctx, out, 5600, 0.5, [0.0004, 0.008], 0.09);
-      // Then the disc answers, and the disc has a note. A band of noise is a
-      // knock and nothing more; what makes it steel is that the knock leaves
-      // a pitch behind, three of them, none harmonic and none dying at the
-      // same rate. (Anything narrower than a Q of about 20 in a filter is
-      // inaudible under a noise burst — the resonance has to be a tone.)
-      tone(ctx, out, (566 + v * 74) * j, [0.0014, 0.09], 0.068, 'sine', 0.982);
-      tone(ctx, out, (1032 + v * 140) * j, [0.0012, 0.062], 0.043, 'sine', 0.974);
-      tone(ctx, out, (1673 + v * 230) * j, [0.0009, 0.04], 0.038, 'sine', 0.966);
-      // And the door behind the dial, one low mode, slow: the part of the
-      // sound that is the room's weight rather than the notch's.
-      tone(ctx, out, (214 + v * 18) * j, [0.002, 0.11], 0.042, 'sine', 0.99);
+      // The blow, heard through four inches of door: three bands, the top one
+      // an edge rather than a body, all of them gone in under ten milliseconds.
+      slap(ctx, out, 1400 + v * 700, 1.0, [0.0004, 0.0085], 0.075);
+      slap(ctx, out, 3300 + v * 900, 0.85, [0.0004, 0.007], 0.15);
+      slap(ctx, out, 6400, 0.5, [0.0003, 0.0045], 0.055);
+
+      // The disc answering: four bands, spread far apart, dying at four
+      // different rates, brighter and tighter the faster the wheel is moving.
+      clack(ctx, out, (2210 + v * 380) * j, 21, 0.034, 0.055, 0, 1024);
+      clack(ctx, out, (3970 + v * 640) * j, 16, 0.024, 0.038, 0, 1024);
+      clack(ctx, out, (5680 + v * 900) * j, 13, 0.016, 0.022, 0, 1024);
+      // The low mode of the disc: short, quiet, and felt in the hand rather
+      // than heard as a pitch.
+      clack(ctx, out, 1120 * j, 24, 0.045, 0.026, 0, 1024);
+
+      // The door behind the dial, one thud: the room's weight, not the notch's.
+      tone(ctx, out, (188 + v * 16) * j, [0.0014, 0.055], 0.045, 'sine', 0.99);
       // The spring taking up, late and small. Take this away and the ticks
       // line up like a metronome; leave it in and they are a mechanism.
-      clack(ctx, out, (1640 + v * 260) * j, 7, 0.022, 0.026, late, 2048);
+      clack(ctx, out, (1480 + v * 320) * j, 7, 0.02, 0.028, late, 1024);
       // The mass, only once the wheel is genuinely moving.
-      if (v > 0.42) sub(ctx, out, 84 + v * 16, 46, [0.002, 0.08], (v - 0.42) * 0.16);
+      if (v > 0.42) sub(ctx, out, 84 + v * 16, 46, [0.002, 0.07], (v - 0.42) * 0.13);
       // Once a revolution the drive cam's gate goes by: one notch deeper than
       // the rest, under the hand and under the sound.
       notches += 1;
@@ -529,29 +597,71 @@ export function createVaultSound(): VaultSound {
       }
     },
 
+    clock() {
+      const l = live();
+      if (!l) return;
+      resume();
+      const { ctx, out } = l;
+      // An escapement, once a second, for as long as the vault is armed and
+      // nobody's hand is on it. The tooth drops off the pallet and the wheel
+      // is arrested a tooth later: one dry click with a little brass in it,
+      // and the two pallets are cut differently, so the tick and the tock are
+      // not the same event twice.
+      tock = !tock;
+      const j = 0.99 + Math.random() * 0.02;
+      detent(ctx, out, tock ? 0.68 : 0.61, [0.0014, 0.03], 0.1, 2048);
+      clack(ctx, out, (tock ? 3400 : 2870) * j, 9, 0.02, 0.05, 0.0016, 1024);
+      clack(ctx, out, (tock ? 1430 : 1160) * j, 6, 0.055, 0.032, 0.004, 1024);
+      if (tock) sub(ctx, out, 116, 72, [0.002, 0.06], 0.018);
+    },
+
+    click() {
+      const l = live();
+      if (!l) return;
+      resume();
+      const { ctx, out } = l;
+      // A switch, thrown: the contact closes and the case answers. It is the
+      // smallest sound in the file on purpose — it is the sound of the sound
+      // being allowed, not a fanfare for it.
+      detent(ctx, out, 0.55, [0.0016, 0.024], 0.16, 2048);
+      clack(ctx, out, 2650, 8, 0.045, 0.09, 0.0015, 1024);
+      clack(ctx, out, 780, 5, 0.03, 0.04, 0.003, 1024);
+    },
+
     land(i: number) {
       const l = live();
       if (!l) return;
       resume();
       const { ctx, out } = l;
-      // The heavier the letter, the lower and longer the stop. It is the whole
-      // wheel arriving, not one ball: a harder blow, resonances an octave down
-      // and ringing twice as long, and the mass underneath all of it.
-      const weight = [1.15, 1, 0.92, 0.86][clamp(i, 0, 3)];
-      const j = 0.984 + Math.random() * 0.03;
+      // The whole wheel arriving, not one ball: a harder blow, resonances an
+      // octave down and ringing three times as long, and the mass underneath
+      // all of it. Every letter stops at the same pitch — the pitch of the
+      // disc and the room, which do not know which letter is landing. `i`
+      // moves the level by a few per cent and nothing else, because the only
+      // thing that should differ between four identical stops is how hard the
+      // hand let go.
+      const weight = 1;
+      const played = 0.94 + clamp(i, 0, 3) * 0.02;
+      const j = 0.992 + Math.random() * 0.016;
       // The same event as a tick, with the whole wheel behind it: the blow is
       // harder, the modes are an octave down, and they ring for three times as
       // long, because this is not one bearing — it is the disc coming to rest.
-      slap(ctx, out, 980 / weight, 1.1, [0.001, 0.021], 0.14);
-      slap(ctx, out, 2600, 0.8, [0.0008, 0.014], 0.3);
-      slap(ctx, out, 5200, 0.5, [0.0006, 0.008], 0.16);
-      tone(ctx, out, (392 / weight) * j, [0.002, 0.21], 0.16, 'sine', 0.972);
-      tone(ctx, out, (646 / weight) * j, [0.0016, 0.15], 0.11, 'sine', 0.965);
-      tone(ctx, out, (1104 / weight) * j, [0.0012, 0.08], 0.075, 'sine', 0.956);
-      tone(ctx, out, (1830 / weight) * j, [0.001, 0.05], 0.035, 'sine', 0.95);
-      tone(ctx, out, (148 / weight) * j, [0.003, 0.3], 0.075, 'sine', 0.99);
-      thump(ctx, out, 320 / weight, [0.003, 0.17], 0.18);
-      sub(ctx, out, 80 / weight, 38, [0.003, 0.26], 0.11);
+      slap(ctx, out, 980 / weight, 1.1, [0.001, 0.022], 0.13 * played);
+      slap(ctx, out, 2600, 0.8, [0.0008, 0.014], 0.28 * played);
+      slap(ctx, out, 5200, 0.5, [0.0006, 0.008], 0.15 * played);
+      // The disc coming to rest, as bands rather than as notes: the same four
+      // resonances a tick has, an octave's worth of distance apart, wider and
+      // allowed to ring for five times as long because this is the whole wheel
+      // arriving. Identical on all four stops — a lump of steel does not know
+      // which letter just landed on it.
+      clack(ctx, out, 318 * j, 11, 0.19, 0.115 * played, 0, 2048);
+      clack(ctx, out, 737 * j, 16, 0.13, 0.075 * played, 0, 2048);
+      clack(ctx, out, 1291 * j, 14, 0.08, 0.045 * played, 0, 2048);
+      clack(ctx, out, 2109 * j, 11, 0.05, 0.028 * played, 0, 2048);
+      // One low mode under them, so the stop has a floor.
+      tone(ctx, out, 148 * j, [0.002, 0.22], 0.06 * played, 'sine', 0.99);
+      thump(ctx, out, 320 / weight, [0.003, 0.17], 0.17 * played);
+      sub(ctx, out, 80 / weight, 38, [0.003, 0.26], 0.1 * played);
     },
 
     bolt() {
@@ -564,10 +674,14 @@ export function createVaultSound(): VaultSound {
         detent(ctx, out, 0.35 + i * 0.12, [0.002, 0.02], 0.1, 1024, i * 0.022);
       }
       detent(ctx, out, 0.6, [0.003, 0.1], 0.32, 4096, 0.13);
-      tone(ctx, out, midi(38), [0.006, 0.3], 0.13, 'triangle', 0.55);
-      // Bolt: a metallic knock with a ring in it.
-      tone(ctx, out, 190, [0.002, 0.07], 0.12, 'square', 0.8);
-      tone(ctx, out, 760, [0.002, 0.34], 0.05, 'triangle', 1.24);
+      // Where a bass note used to sit, the bolt seats: a hard knock with the
+      // plate's ring in it, and no pitch that could be sung back.
+      clack(ctx, out, 470, 5.5, 0.28, 0.16, 0.128);
+      clack(ctx, out, 1180, 9, 0.16, 0.07, 0.134);
+      // Bolt: a metallic knock with a ring in it — the ring is a band of
+      // noise held by a filter, not a tone, because a tone here is a beep.
+      clack(ctx, out, 190, 5.5, 0.075, 0.13, 0.128, 2048);
+      clack(ctx, out, 760, 9, 0.3, 0.055, 0.128, 2048);
       // The whole plate settling into the frame.
       thump(ctx, out, 320, [0.006, 0.5], 0.3);
     },
@@ -578,10 +692,14 @@ export function createVaultSound(): VaultSound {
       resume();
       const { ctx, out } = l;
       const t0 = ctx.currentTime;
-      // Gears finding each other: a rising series, each one a little higher.
-      [1, 1.19, 1.41, 1.68, 2, 2.38, 2.83].forEach((r, i) => {
-        detent(ctx, out, 0.5 + i * 0.07, [0.003, 0.05], 0.24 - i * 0.02, 1024, i * 0.048);
-        tone(ctx, out, midi(50) * r * 0.5, [0.01, 0.1], 0.03, 'triangle', 1.01, i * 0.048);
+      // A bank of relays throwing in sequence, then the gears they let go.
+      // The old version climbed a scale — seven notes, each a little higher,
+      // which is a tune and not a mechanism. A mechanism is not in tune: it is
+      // seven identical steel contacts closing at uneven intervals, and the
+      // unevenness is the only thing carrying the sense of a sequence.
+      [0, 0.041, 0.093, 0.14, 0.205, 0.238, 0.31].forEach((at, i) => {
+        detent(ctx, out, 0.44 + (i % 3) * 0.09, [0.003, 0.045], 0.2 - i * 0.014, 1024, at);
+        clack(ctx, out, 210 + i * 37, 6, 0.05, 0.05 - i * 0.004, at + 0.004, 1024);
       });
 
       // The shackle lifts: a band sweeping upward under a short envelope.
@@ -624,19 +742,11 @@ export function createVaultSound(): VaultSound {
       open.start(t0);
       open.stop(t0 + 1.55);
 
-      // A slow, deep note under it — the vault's own pitch.
-      const drone = ctx.createOscillator();
-      drone.type = 'sine';
-      drone.frequency.setValueAtTime(midi(26), t0);
-      drone.frequency.linearRampToValueAtTime(midi(24), t0 + 1.4);
-      const dg = ctx.createGain();
-      dg.gain.setValueAtTime(0.0001, t0);
-      dg.gain.linearRampToValueAtTime(0.16, t0 + 0.08);
-      dg.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.5);
-      drone.connect(dg);
-      dg.connect(out);
-      drone.start(t0);
-      drone.stop(t0 + 1.55);
+      // Where a drone used to sit — a sine sweeping down to 32 Hz — the body
+      // of the door does the same job as a lowpass noise sweep that is already
+      // in the graph above. A vault's opening is air and mass, and neither of
+      // those is an oscillator: this event now creates none, which is the
+      // cleanest way to say that nothing in here is in a key.
 
       setWheel(0);
     },
@@ -723,9 +833,11 @@ export function createVaultSound(): VaultSound {
       wheel?.stop();
       grains?.stop();
       body?.stop();
+      bearing?.stop();
       wheel = null;
       grains = null;
       body = null;
+      bearing = null;
       noise.reset();
       // Let the last of the water ring out over the homepage before the
       // context goes — closing it would cut the finale dead.
