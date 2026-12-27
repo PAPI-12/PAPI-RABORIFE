@@ -452,8 +452,8 @@ const Journey = () => {
     const LEAN_BACK = 90;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 4000);
-    camera.position.set(0, 0, DIST);
+    const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 5000);
+    camera.position.set(0, 0, DOLLY_START);
     camera.lookAt(0, 0, 0);
 
     // the frame sits in this group, and only this group ever turns
@@ -481,6 +481,23 @@ const Journey = () => {
       uProgB: { value: 0 },
       uPointer: { value: new THREE.Vector3(2, 2, 0) },
       uTrail: { value: new THREE.Vector3(2, 2, 0) },
+    };
+
+    /* Every uniform a shader declares has to exist on the material's uniform
+     * object. Missing one used to throw inside the ticker, before the draw
+     * call, sixty times a second — which is a blank canvas with a clean DOM
+     * over it. So say so, loudly, at construction. */
+    const checkUniforms = (label: string, shaders: string[], uniforms: Record<string, unknown>) => {
+      const missing: string[] = [];
+      for (const src of shaders) {
+        for (const m of src.matchAll(/\buniform\s+\w+\s+([^;]+);/g)) {
+          for (const name of m[1].split(',')) {
+            const id = name.trim().match(/^([A-Za-z_]\w*)/);
+            if (id && !(id[1] in uniforms) && !missing.includes(id[1])) missing.push(id[1]);
+          }
+        }
+      }
+      if (missing.length) console.error(`[journey] ${label}: uniforms not provided — ${missing.join(', ')}`);
     };
 
     const material = new THREE.ShaderMaterial({
@@ -559,6 +576,8 @@ const Journey = () => {
     geo.setAttribute('aShadeB', shadeAttrB);
     geo.setAttribute('aRand', new THREE.BufferAttribute(rand, 1));
 
+    checkUniforms('stipple', [VERT, FRAG], shared);
+
     const cloud = new THREE.Points(geo, material);
     cloud.frustumCulled = false;
     frame.add(cloud);
@@ -580,6 +599,7 @@ const Journey = () => {
       uniforms: {
         uTime: shared.uTime,
         uPixel: shared.uPixel,
+        uStream: { value: 0 },
       },
       vertexShader: DUST_VERT,
       fragmentShader: DUST_FRAG,
@@ -588,6 +608,8 @@ const Journey = () => {
       depthTest: false,
       blending: THREE.AdditiveBlending,
     });
+    checkUniforms('dust', [DUST_VERT, DUST_FRAG], dustMat.uniforms as unknown as Record<string, unknown>);
+
     const dust = new THREE.Points(dustGeo, dustMat);
     dust.frustumCulled = false;
     scene.add(dust);
@@ -624,6 +646,8 @@ const Journey = () => {
       depthTest: false,
       blending: THREE.AdditiveBlending,
     });
+    checkUniforms('ribbons', [RIBBON_VERT, RIBBON_FRAG], ribUniforms);
+
     const ribbons = new THREE.Points(ribGeo, ribMat);
     ribbons.frustumCulled = false;
     ribbons.visible = false;
@@ -831,8 +855,22 @@ const Journey = () => {
         // hand-over. A chapter cannot be skimmed past without passing through.
         const HOLD = 0.7;
 
+        let failed = false;
+
         const draw = (time: number) => {
-          if (torn || dead) return;
+          if (torn || dead || failed) return;
+          try {
+            step(time);
+          } catch (err) {
+            // A throw in here happens before the draw call, so it would leave
+            // a blank canvas behind a perfectly good DOM. Say it once and
+            // stop, rather than throwing sixty times a second in the dark.
+            failed = true;
+            console.error('[journey] tick failed:', err);
+          }
+        };
+
+        const step = (time: number) => {
           shared.uTime.value = reduced ? 0 : time;
 
           if (!reduced) {
