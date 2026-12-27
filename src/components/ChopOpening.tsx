@@ -82,16 +82,12 @@ const RING_R = 146;
 const SEAM_SEAL = 13;
 
 /** The letter sits inside the engraved scale with room to breathe. */
-const DIAL_LETTER = 0.85;
+const DIAL_LETTER = 0.4;
 const BEZEL_OUT = 140;
 const BEZEL_IN = 124;
-const KNURL_IN = 126;
 const FACE_R = 122;
 const SCALE_SHORT = 115;
 const SCALE_LONG = 108;
-const NUM_R = 100;
-const SCREW_R = 146;
-const INDEX_OUT = 152;
 const PROGRESS_R = 150;
 const SWEEP_R = 118;
 const PITCH = 318;
@@ -186,166 +182,122 @@ const buildShapes = (): Shapes => ({
  * numerals whose value under the index is exactly the number the readout
  * below is showing.
  */
+/**
+ * One dial, as light rather than as machinery.
+ *
+ * The reference the opening answers to is soft: a lit point, a halo round it,
+ * one hairline circle, and a great deal of black. So a dial here is a bloom
+ * standing in the room, a ring drawn with a single hairline, a scale that turns
+ * with the letter — every mark the same weight, no bevels and no screws. The
+ * one thing actually lit is the index: a white point inside a thin halo at
+ * twelve o'clock, the circle-and-ring of the reference, where a fingertip
+ * would rest.
+ *
+ * The state is carried by light, not by ornament: a locked dial keeps its point
+ * lime and steady, the dial that is due breathes, the ones still waiting are
+ * dim.
+ */
 const drawDialFace = (
   c: CanvasRenderingContext2D, d: Dial, alpha: number, active: boolean, locked: boolean, now: number,
 ) => {
   if (alpha <= 0.01) return;
   const lime = css(CHOP_LIME);
   const bone = 'rgba(245,243,238,';
+  const glow = locked ? 0.62 : active ? 1 : 0.42;
+  const pulse = 0.5 + 0.5 * Math.sin(now / 430);
 
-  /* The face: a brushed plate that turns with the letter. */
+  /* The bloom: light in the air around the dial, not paint on it. */
   c.save();
   c.globalAlpha = alpha;
-  c.rotate(d.angle * RAD);
-  const brush = c.createRadialGradient(0, -46, 8, 0, 0, FACE_R);
-  brush.addColorStop(0, '#171715');
-  brush.addColorStop(0.55, '#0c0c0b');
-  brush.addColorStop(1, '#050505');
-  c.fillStyle = brush;
+  const bloom = c.createRadialGradient(0, 0, FACE_R * 0.08, 0, 0, BEZEL_OUT * 1.7);
+  bloom.addColorStop(0, `rgba(255,255,255,${0.13 * glow})`);
+  bloom.addColorStop(0.3, `rgba(255,255,255,${0.05 * glow})`);
+  bloom.addColorStop(0.66, 'rgba(255,255,255,0.014)');
+  bloom.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = bloom;
   c.beginPath();
-  c.arc(0, 0, FACE_R, 0, TAU);
+  c.arc(0, 0, BEZEL_OUT * 1.7, 0, TAU);
   c.fill();
-  if (locked) {
-    c.globalAlpha = alpha * 0.16;
-    c.fillStyle = lime;
-    c.beginPath();
-    c.arc(0, 0, FACE_R, 0, TAU);
-    c.fill();
-    c.globalAlpha = alpha;
-  }
-
-  // Engraved scale: a mark every five, a longer one every fifteen.
-  c.lineCap = 'butt';
-  for (let k = 0; k < 72; k += 1) {
-    const long = k % 3 === 0;
-    c.globalAlpha = alpha * (long ? 0.5 : 0.26);
-    c.strokeStyle = bone + (locked ? '0.55)' : '0.9)');
-    c.lineWidth = long ? 1.4 : 1;
-    const a = (k / 72) * TAU;
-    const s = Math.sin(a), co = Math.cos(a);
-    c.beginPath();
-    c.moveTo(s * FACE_R, -co * FACE_R);
-    c.lineTo(s * (long ? SCALE_LONG : SCALE_SHORT), -co * (long ? SCALE_LONG : SCALE_SHORT));
-    c.stroke();
-  }
-
-  // Numerals every forty-five, so the one under the index reads the dial.
-  c.globalAlpha = alpha;
-  c.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  let best = -1;
-  let bestD = 1e9;
-  for (let k = 0; k < 8; k += 1) {
-    // How far this numeral's world angle sits from the index at the top,
-    // folded into 0-180 whichever way the dial has been wound.
-    const a = (((((-90 + k * 45) + d.angle) + 90) % 360) + 360) % 360;
-    const dist = Math.min(a, 360 - a);
-    if (dist < bestD) { bestD = dist; best = k; }
-  }
-  for (let k = 0; k < 8; k += 1) {
-    const face = -90 + k * 45;
-    const reading = ((-90 - face) % 360 + 360) % 360;
-    const a = face * RAD;
-    const sx = Math.sin(a) * NUM_R;
-    const sy = -Math.cos(a) * NUM_R;
-    c.fillStyle = k === best && active
-      ? lime
-      : bone + (locked ? '0.6)' : '0.38)');
-    c.fillText(String(reading), sx, sy);
-  }
-
-  // The knurl: seventy-two teeth round the bezel, every sixth deeper.
-  for (let k = 0; k < 72; k += 1) {
-    const deep = k % 6 === 0;
-    c.globalAlpha = alpha * (deep ? 0.62 : 0.3);
-    c.strokeStyle = bone + '0.95)';
-    c.lineWidth = deep ? 1.6 : 1;
-    const a = (k / 72) * TAU;
-    const s = Math.sin(a), co = Math.cos(a);
-    c.beginPath();
-    c.moveTo(s * (deep ? KNURL_IN - 2 : KNURL_IN), -co * (deep ? KNURL_IN - 2 : KNURL_IN));
-    c.lineTo(s * (deep ? BEZEL_OUT - 1 : BEZEL_OUT - 4), -co * (deep ? BEZEL_OUT - 1 : BEZEL_OUT - 4));
-    c.stroke();
-  }
   c.restore();
 
-  /* The bezel: fixed, with a light raking across it. */
+  /* Two hairlines. The circle is the whole shape; there is nothing behind it. */
   c.save();
-  c.globalAlpha = alpha;
-  const rake = c.createLinearGradient(-BEZEL_OUT, -BEZEL_OUT, BEZEL_OUT, BEZEL_OUT);
-  rake.addColorStop(0, bone + '0.55)');
-  rake.addColorStop(0.45, bone + '0.16)');
-  rake.addColorStop(1, bone + '0.06)');
-  c.strokeStyle = rake;
-  c.lineWidth = 2;
+  c.globalAlpha = alpha * (0.34 + 0.4 * glow);
+  c.strokeStyle = locked ? lime : bone + '0.92)';
+  c.lineWidth = 1;
   c.beginPath();
   c.arc(0, 0, BEZEL_OUT, 0, TAU);
   c.stroke();
-  c.globalAlpha = alpha * 0.5;
-  c.strokeStyle = bone + '0.9)';
-  c.lineWidth = 1;
+  c.globalAlpha = alpha * (0.2 + 0.3 * glow);
   c.beginPath();
   c.arc(0, 0, BEZEL_IN, 0, TAU);
   c.stroke();
+  c.restore();
 
-  // Four slotted screws, holding the plate down.
-  for (let k = 0; k < 4; k += 1) {
-    const a = (45 + k * 90) * RAD;
-    const sx = Math.cos(a) * SCREW_R;
-    const sy = Math.sin(a) * SCREW_R;
-    c.globalAlpha = alpha;
-    c.fillStyle = '#111110';
+  /* The scale turns with the letter: hairlines, all of one weight. */
+  c.save();
+  c.globalAlpha = alpha;
+  c.rotate(d.angle * RAD);
+  c.lineCap = 'butt';
+  for (let k = 0; k < 36; k += 1) {
+    const long = k % 3 === 0;
+    c.globalAlpha = alpha * (long ? 0.4 : 0.16) * (locked ? 0.7 : 1);
+    c.strokeStyle = bone + '0.95)';
+    c.lineWidth = long ? 1.1 : 0.8;
+    const a = (k / 36) * TAU;
+    const s2 = Math.sin(a), co = Math.cos(a);
     c.beginPath();
-    c.arc(sx, sy, 4.6, 0, TAU);
-    c.fill();
-    c.globalAlpha = alpha * 0.75;
-    c.strokeStyle = bone + '0.9)';
-    c.lineWidth = 1;
-    c.beginPath();
-    c.arc(sx, sy, 4.6, 0, TAU);
-    c.stroke();
-    c.globalAlpha = alpha * 0.55;
-    c.beginPath();
-    c.moveTo(sx - 3.1, sy - 1.6);
-    c.lineTo(sx + 3.1, sy + 1.6);
+    c.moveTo(s2 * FACE_R, -co * FACE_R);
+    c.lineTo(s2 * (long ? SCALE_LONG : SCALE_SHORT), -co * (long ? SCALE_LONG : SCALE_SHORT));
     c.stroke();
   }
 
-  // The index: a machined pointer sitting over the scale.
+  c.restore();
+
+  /* The point. In the reference a fingertip rests on a lit dot inside a thin
+     ring — and the index of a dial is exactly that: the one place it is
+     touched. So the light lives on the ring at twelve o'clock: white and
+     steady when the letter is home, lime and breathing when it is due. */
+  const lit = locked ? lime : active ? 'rgba(255,255,255,0.97)' : 'rgba(255,255,255,0.5)';
+  const dotR = 4.6 + (active ? 1.4 : 0);
+  const haloR = dotR * 2.5;
+  c.save();
   c.globalAlpha = alpha;
-  c.fillStyle = locked ? lime : active ? bone + '0.95)' : bone + '0.45)';
+  c.translate(0, -BEZEL_OUT);
+  const pointFill = c.createRadialGradient(0, 0, dotR * 0.7, 0, 0, haloR);
+  pointFill.addColorStop(0, `rgba(255,255,255,${active ? 0.3 : 0.16})`);
+  pointFill.addColorStop(1, 'rgba(255,255,255,0.01)');
+  c.fillStyle = pointFill;
   c.beginPath();
-  c.moveTo(-7, -INDEX_OUT);
-  c.lineTo(7, -INDEX_OUT);
-  c.lineTo(0, -BEZEL_OUT + 3);
-  c.closePath();
+  c.arc(0, 0, haloR, 0, TAU);
   c.fill();
-  c.globalAlpha = alpha * (locked ? 0.9 : active ? 0.7 : 0.3);
-  c.strokeStyle = locked ? lime : bone + '0.9)';
+  c.strokeStyle = locked ? lime : bone + `${0.4 + 0.25 * glow})`;
   c.lineWidth = 1;
   c.beginPath();
-  c.moveTo(0, -BEZEL_OUT + 3);
-  c.lineTo(0, -BEZEL_IN + 2);
+  c.arc(0, 0, haloR, 0, TAU);
   c.stroke();
-
-  // The due dial breathes lime round its rim; a locked one holds it steady.
-  if (active) {
-    const pulse = mix(0.35, 1, Math.sin(now / 430) * 0.5 + 0.5);
-    c.globalAlpha = alpha * (locked ? 0.5 : 0.24 * pulse);
-    c.strokeStyle = lime;
-    c.lineWidth = 6;
-    c.beginPath();
-    c.arc(0, 0, KNURL_IN - 5, 0, TAU);
-    c.stroke();
-    c.globalAlpha = alpha * (locked ? 0.85 : 0.6 * pulse);
-    c.lineWidth = 1.4;
-    c.beginPath();
-    c.arc(0, 0, KNURL_IN - 5, 0, TAU);
-    c.stroke();
-  }
+  c.shadowColor = locked ? lime : 'rgba(255,255,255,0.95)';
+  c.shadowBlur = active ? 14 + 8 * pulse : 10;
+  c.fillStyle = lit;
+  c.beginPath();
+  c.arc(0, 0, dotR, 0, TAU);
+  c.fill();
   c.restore();
+
+  /* The due dial breathes a lime ring inside its own hairline; a locked one
+     holds that ring steady and quiet. */
+  if (active || locked) {
+    c.save();
+    c.globalAlpha = alpha * (locked ? 0.32 : 0.18 + 0.42 * pulse);
+    c.strokeStyle = lime;
+    c.lineWidth = 1;
+    c.beginPath();
+    c.arc(0, 0, BEZEL_OUT - 6, 0, TAU);
+    c.stroke();
+    c.restore();
+  }
 };
+
 /* ── The water ─────────────────────────────────────────────────────────── */
 
 /**
@@ -373,8 +325,10 @@ const V_RATE = 1.5;
 const V_LEN = 10000 / V_RATE;
 /** The shot has run out: the frame is the hero's own frame, and it holds. */
 const V_HOLD = V_PLAY + V_LEN;
-/** The tail: the shot pulling back to the hero's own scale and dissolving. */
-const V_GATE = 1200;
+/** No tail. The shot is not held and never stops: it plays to its last frame,
+ *  and the handover happens on the frame it ends on — so there is nothing to
+ *  wait out and nothing to jump from. */
+const V_GATE = 0;
 /** The scale at which the shot's figure is exactly the size of the figure in
  *  the hero section's photograph. Registered, not guessed: the eyes and nose of
  *  the clip's last frame were matched against the photograph's own over every
@@ -935,6 +889,41 @@ const sourceSize = (src: CanvasImageSource) => {
   return { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height };
 };
 
+/**
+ * The hero's own photograph, decoded once so the shot can be laid on it.
+ *
+ * The clip is sixteen by nine and the photograph is not — so on any screen
+ * whose shape sits between the two (a laptop's sixteen by ten, say) a shot
+ * drawn to fill the frame is *tighter* than the photograph it hands over to:
+ * its figure comes out eleven per cent bigger and it loses a tenth of the
+ * width. That is the "close-up" the brief keeps coming back to, and it is
+ * geometry, not taste.
+ *
+ * So the shot is no longer drawn to fill the frame. It is drawn at the
+ * photograph's own cover scale — the same man at the same size — and the
+ * photograph is laid underneath, registered to it pixel for pixel (the video
+ * was cut from this still, centre to centre, so the same scale with the same
+ * centre is the registration). Where the shot is the frame, you see the shot.
+ * Where it is not, you see the photograph continuing the same room, and the
+ * seam is feathered away. One picture, at one scale, from the first drop of
+ * water to the hero itself.
+ */
+const HERO_W = 1920;
+const HERO_H = 1353;
+
+const heroPlate: { img: HTMLImageElement | null } = { img: null };
+
+const loadHeroPlate = (): void => {
+  if (heroPlate.img || typeof document === 'undefined') return;
+  const img = document.createElement('img');
+  img.decoding = 'async';
+  img.src = '/images/hero-landscape-1920.webp';
+  heroPlate.img = img;
+};
+
+const heroPlateReady = (): boolean =>
+  !!heroPlate.img && heroPlate.img.complete && heroPlate.img.naturalWidth > 0;
+
 /** The waterline, as a function of x: a slow swell with a fast chop on it. */
 const swellAt = (x: number, now: number) =>
   Math.sin(x * 0.0042 + now * 0.0011) * 9 +
@@ -965,12 +954,19 @@ const drawFootage = (
   // A breath of push while the water is in the room — and it is back to exactly
   // the photograph's scale by the time the shot hands over to it.
   const push = 1 + 0.02 * band(ms, V_RISE, V_HOLD);
-  const cover = Math.max(W / w, H / h) * push;
-  const sc = cover * V_MATCH;
+  // The photograph's scale, not the shot's: the shot is a 16:9 cut of a 1.42
+  // still, so filling the frame with it means drawing it larger than the still
+  // and cropping its sides. Never again.
+  const sc = Math.max(W / HERO_W, H / HERO_H) * V_MATCH * push;
   const dw = w * sc;
   const dh = h * sc;
   const dx = (W - dw) / 2;
   const dy = (H - dh) / 2;
+  // What the shot does not reach: on a 16:10 screen, a little at the top and
+  // the bottom. The photograph carries those, and only once the tank is full —
+  // before that the room above the waterline is still black.
+  const bandTop = Math.max(0, dy);
+  const bandBottom = Math.max(0, H - (dy + dh));
   const alpha = 1 - band(ms, V_END - V_FADE, V_END);
   if (alpha <= 0.004) return rise;
 
@@ -989,8 +985,41 @@ const drawFootage = (
     c.clip();
   }
 
+  // The room the shot sits in, where the shot does not reach it. It is the
+  // same photograph at the same scale, so nothing moves and nothing changes
+  // size at the join — the picture simply continues.
+  if (rise > 0.995 && (bandTop > 1 || bandBottom > 1) && heroPlateReady()) {
+    const pw = HERO_W * sc;
+    const ph = HERO_H * sc;
+    c.globalAlpha = alpha;
+    c.drawImage(heroPlate.img as HTMLImageElement, (W - pw) / 2, (H - ph) / 2, pw, ph);
+  }
+
   // the shot itself
   c.drawImage(clip, dx, dy, dw, dh);
+
+  // ...and its edges feathered into the photograph that carries it, so there
+  // is a place where the water ends but no line where it ends.
+  if (rise > 0.995 && (bandTop > 1 || bandBottom > 1)) {
+    c.save();
+    c.globalCompositeOperation = 'destination-out';
+    const f = Math.min(90, Math.max(28, Math.min(bandTop || 90, bandBottom || 90) * 1.4));
+    if (bandTop > 1) {
+      const g = c.createLinearGradient(0, dy, 0, dy + f);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      c.fillRect(0, dy, W, f);
+    }
+    if (bandBottom > 1) {
+      const g = c.createLinearGradient(0, dy + dh, 0, dy + dh - f);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      c.fillRect(0, dy + dh - f, W, f);
+    }
+    c.restore();
+  }
   c.restore();
 
   // the lip of the water, where the room meets it
@@ -1067,10 +1096,14 @@ const drawWater = (
     if (rise < 1) {
       c.fillStyle = '#000';
       c.fillRect(0, 0, W, H);
-      const eaten = band(rise, 0.3, 0.95);
+      // The mark does not arrive at the centre and sit there: it swells as the
+      // water takes hold of it, and only then comes apart. The expansion is
+      // what makes it read as being swallowed rather than merely dissolving.
+      const swell = mix(1, 1.55, inOut(band(ms, 40, 660)));
+      const eaten = band(rise, 0.5, 0.98);
       drawC(
-        c, shapes, cx, cy, scale, Math.PI, css(CHOP_LIME), MOUTH_LOGO,
-        1 - band(rise, 0.82, 1),
+        c, shapes, cx, cy, scale * swell, Math.PI, css(CHOP_LIME), MOUTH_LOGO,
+        1 - band(rise, 0.86, 1),
       );
       // And it goes to pieces as the water takes it. The holes are the room
       // showing through the mark, so nothing has to be masked: black on black.
@@ -1699,82 +1732,11 @@ const drawVault = (
     // The dials recede into the word as it assembles.
     const face = chrome * (1 - Math.min(1, span(t, T.join) * 2.5));
 
-    // A dial is a turned steel drum, not a printed disc, and it is round: the
-    // depth comes from the metal, not from squashing the circle into an
-    // ellipse. So: a shadow where the drum meets the panel, a knurled rim whose
-    // every groove is lit from the top left and dark on the far side, a
-    // bevelled edge, a plate sunk into it — and then the grained face itself.
-    if (face > 0.01) {
-      c.globalAlpha = face;
-      // sat on the panel
-      c.save();
-      c.shadowColor = 'rgba(0,0,0,0.85)';
-      c.shadowBlur = 26;
-      c.shadowOffsetY = 10;
-      c.fillStyle = '#070707';
-      c.beginPath();
-      c.arc(0, 0, BEZEL_OUT + 7, 0, TAU);
-      c.fill();
-      c.restore();
-
-      // the knurled rim: grooves cut round the outside of the drum
-      const rimOut = BEZEL_OUT + 6;
-      const rimIn = BEZEL_OUT - 4;
-      for (let k = 0; k < 180; k += 1) {
-        const a = (k / 180) * TAU;
-        // light comes from the top left: a groove is bright on the side facing
-        // it and black on the side away, and that is the whole illusion
-        const lit = Math.cos(a + Math.PI * 0.75);
-        const g = (lit + 1) / 2;
-        c.strokeStyle = `rgba(${Math.round(150 + 90 * g)},${Math.round(148 + 88 * g)},${Math.round(140 + 84 * g)},${0.1 + 0.5 * g})`;
-        c.lineWidth = 1.6;
-        c.beginPath();
-        c.moveTo(Math.cos(a) * rimIn, Math.sin(a) * rimIn);
-        c.lineTo(Math.cos(a) * rimOut, Math.sin(a) * rimOut);
-        c.stroke();
-      }
-      // the bevel: the machined chamfer between the rim and the plate
-      const bevel = c.createLinearGradient(-BEZEL_OUT, -BEZEL_OUT, BEZEL_OUT, BEZEL_OUT);
-      bevel.addColorStop(0, 'rgba(255,255,255,0.5)');
-      bevel.addColorStop(0.35, 'rgba(255,255,255,0.06)');
-      bevel.addColorStop(0.62, 'rgba(0,0,0,0.45)');
-      bevel.addColorStop(1, 'rgba(255,255,255,0.14)');
-      c.strokeStyle = bevel;
-      c.lineWidth = 5;
-      c.beginPath();
-      c.arc(0, 0, BEZEL_IN + 1.5, 0, TAU);
-      c.stroke();
-      // the plate sunk into it, with the shadow the rim casts down into it
-      const sunk = c.createLinearGradient(0, -FACE_R, 0, FACE_R);
-      sunk.addColorStop(0, 'rgba(0,0,0,0.55)');
-      sunk.addColorStop(0.22, 'rgba(0,0,0,0)');
-      sunk.addColorStop(0.82, 'rgba(0,0,0,0)');
-      sunk.addColorStop(1, 'rgba(255,255,255,0.05)');
-      c.fillStyle = sunk;
-      c.beginPath();
-      c.arc(0, 0, FACE_R, 0, TAU);
-      c.fill();
-    }
-
-    if (face > 0.01) {
-      drawDialFace(c, d, face, active, locked, now);
-      // Glass over the plate, and the panel lamp hot on the rim.
-      const sheen = c.createLinearGradient(-FACE_R, -FACE_R, FACE_R * 0.5, FACE_R);
-      sheen.addColorStop(0, `rgba(255,255,255,${0.075 * face})`);
-      sheen.addColorStop(0.42, 'rgba(255,255,255,0.014)');
-      sheen.addColorStop(1, 'rgba(255,255,255,0)');
-      c.fillStyle = sheen;
-      c.beginPath();
-      c.arc(0, 0, FACE_R, 0, TAU);
-      c.fill();
-      const hot = c.createRadialGradient(-FACE_R * 0.45, -FACE_R * 0.6, 2, -FACE_R * 0.45, -FACE_R * 0.6, FACE_R * 0.8);
-      hot.addColorStop(0, `rgba(255,255,255,${0.08 * face})`);
-      hot.addColorStop(1, 'rgba(255,255,255,0)');
-      c.fillStyle = hot;
-      c.beginPath();
-      c.arc(0, 0, FACE_R + 2, 0, TAU);
-      c.fill();
-    }
+    // The dial is a circle of light standing in the dark, not a drum: the
+    // reference is soft, luminous and empty — a lit core, a halo, two
+    // hairlines, and as much black around it as the layout can afford. No
+    // metal, no screws, no machined edges. The depth is the glow.
+    if (face > 0.01) drawDialFace(c, d, face, active, locked, now);
 
     // How far the due dial still has to go, read round the plate.
     if (active && !locked && face > 0.01) {
@@ -2057,6 +2019,8 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
   };
 
   useEffect(() => {
+    // The photograph the shot is laid on, fetched while the dials are turning.
+    loadHeroPlate();
     const canvas = canvasRef.current;
     const c = canvas?.getContext('2d');
     // No canvas, no vault. Nobody is ever locked out of the site.
