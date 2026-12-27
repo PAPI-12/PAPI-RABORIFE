@@ -910,9 +910,6 @@ const sourceSize = (src: CanvasImageSource) => {
  */
 const HERO_W = 1920;
 const HERO_H = 1353;
-/** The ground the shot melts into: the pale wall it was filmed against. */
-const GROUND = '#e6e4de';
-
 /** The waterline, as a function of x: a slow swell with a fast chop on it. */
 const swellAt = (x: number, now: number) =>
   Math.sin(x * 0.0042 + now * 0.0011) * 9 +
@@ -926,9 +923,9 @@ const swellAt = (x: number, now: number) =>
  * light on it — and takes the mark with it. The shot is drawn whole, at the
  * scale at which his figure is exactly the size it is in the hero section's
  * photograph. It is never cropped and never blown up to fill a window that is
- * a different shape from it: it is feathered into the room instead, and the
- * still it was cut from stays out of sight until the last frame. Played in
- * reverse, that last frame is the hero's own frame.
+ * a different shape from it: the water itself is continued into whatever the
+ * window leaves over, so the section is the shot edge to edge without his size
+ * changing by a pixel. Played in reverse, its last frame is the hero's frame.
  */
 const drawFootage = (
   c: CanvasRenderingContext2D, clip: CanvasImageSource | null,
@@ -947,7 +944,7 @@ const drawFootage = (
   // object-position (50% 46%, 42% on a phone) and the shot is drawn at exactly
   // that scale, so when the still takes over there is nothing to resize: same
   // size, same place. On a 16:9 window that is the whole frame; on a wider or
-  // squarer one the shot keeps its full height and is feathered into the room.
+  // squarer one he keeps his size and the water runs on into the edges.
   const posY = W >= 768 ? 0.46 : 0.42;
   const ps = Math.max(W / HERO_W, H / HERO_H);
   const ph0 = HERO_H * ps;
@@ -955,7 +952,7 @@ const drawFootage = (
   // If the frame is only a hair from the shot's shape — a 16:9 window, where
   // the drift and the registration leave a sliver of a band — the shot is
   // grown by that hair and the frame is the shot, edge to edge. Any more than
-  // a hair and it keeps its own scale and the room carries the rest, because
+  // a hair and it keeps its own scale and the water carries the rest, because
   // growing it is what makes a close-up.
   let sc = ps * V_MATCH * push;
   const fill = Math.max(W / w, (H + Math.abs(shift0)) / h);
@@ -988,36 +985,24 @@ const drawFootage = (
     c.clip();
   }
 
-  // The shot itself: whole, centred, at the still's own scale.
+  // The shot itself: whole, centred, at the still's own scale — his size never
+  // changes, whatever shape the window is.
   c.drawImage(clip, dx, dy, dw, dh);
 
-  // Feathered into the room at the top and the foot, the way the mask on the
-  // element does it: transparent 0 → 12 %, solid to 88 %, transparent at 100 %.
-  // The reach is capped, though — the top of his head sits inside the first
-  // twentieth of this shot, and what the feather has to lose is the end of the
-  // picture, not his forehead.
-  const gf = Math.min(H * 0.12, H * 0.06 + Math.max(bandTop, bandBottom));
-  if (gf > 1) {
-    c.save();
-    c.globalCompositeOperation = 'destination-out';
-    const top = c.createLinearGradient(0, 0, 0, gf);
-    top.addColorStop(0, 'rgba(0,0,0,1)');
-    top.addColorStop(1, 'rgba(0,0,0,0)');
-    c.fillStyle = top;
-    c.fillRect(0, 0, W, gf);
-    const foot = c.createLinearGradient(0, H, 0, H - gf);
-    foot.addColorStop(0, 'rgba(0,0,0,1)');
-    foot.addColorStop(1, 'rgba(0,0,0,0)');
-    c.fillStyle = foot;
-    c.fillRect(0, H - gf, W, gf);
-    // What the mask takes away is the room, not a hole in the page: the ground
-    // the section is painted in is laid back underneath, so the still behind
-    // the canvas cannot show through a feathered edge a frame early.
-    c.globalCompositeOperation = 'destination-over';
-    c.fillStyle = GROUND;
-    c.fillRect(0, 0, W, H);
-    c.restore();
-  }
+  // And the water fills the section around it. Where the window is a different
+  // shape from the film, the bands are not black and not a plate: they are the
+  // film's own edge, continued — its last rows stretched up over the top, its
+  // first rows down under the foot, its side columns out to the walls. Water
+  // running down glass is already a vertical streak, so continuing it is
+  // invisible where a second picture would be a seam.
+  const sh = Math.max(2, Math.round(h * 0.008));
+  const sw = Math.max(2, Math.round(w * 0.004));
+  if (bandTop > 0.5) c.drawImage(clip, 0, 0, w, sh, 0, dy - bandTop, W, bandTop);
+  if (bandBottom > 0.5) c.drawImage(clip, 0, h - sh, w, sh, 0, dy + dh, W, bandBottom);
+  const bandLeft = Math.max(0, dx);
+  const bandRight = Math.max(0, W - (dx + dw));
+  if (bandLeft > 0.5) c.drawImage(clip, 0, 0, sw, h, dx - bandLeft, dy, bandLeft, dh);
+  if (bandRight > 0.5) c.drawImage(clip, w - sw, 0, sw, h, dx + dw, dy, bandRight, dh);
   c.restore();
   return rise;
 };

@@ -61,9 +61,9 @@ const paintCondensation = (f: CanvasRenderingContext2D, W: number, H: number) =>
 
   // The breath on the glass: a film of moisture, thicker where it pools.
   const veil = f.createLinearGradient(0, 0, 0, H);
-  veil.addColorStop(0, 'rgba(236,238,240,0.28)');
-  veil.addColorStop(0.45, 'rgba(236,238,240,0.16)');
-  veil.addColorStop(1, 'rgba(236,238,240,0.32)');
+  veil.addColorStop(0, 'rgba(236,238,240,0.12)');
+  veil.addColorStop(0.45, 'rgba(236,238,240,0.05)');
+  veil.addColorStop(1, 'rgba(236,238,240,0.14)');
   f.fillStyle = veil;
   f.fillRect(0, 0, W, H);
 
