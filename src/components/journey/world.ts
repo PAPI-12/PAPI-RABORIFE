@@ -678,6 +678,71 @@ const umuzi = (e: Emit, n: number, seed: number): void => {
 
 /* ── Act 03: the rank, the highway, the skyline ──────────────────────────── */
 
+/**
+ * Bree Street rank, morning rush: the shed, the taxis queued nose to tail
+ * under it, the crowd between them, and the city behind — the approved
+ * reference, built.
+ */
+const breeRank = (e: Emit, n: number, seed: number): void => {
+  const x0 = 184;
+  const x1 = 212;
+  // paving: a lattice of dots, with pools where the roof lights fall
+  const paving = Math.round(n * 0.12);
+  for (let k = 0; k < 7; k += 1) {
+    const z = -9 + k * 3;
+    seg(e, [x0, 0.02, z], [x1, 0.02, z], Math.round(paving / 7), seed + 100 + k * 13, 0.05);
+  }
+  for (let k = 0; k < 8; k += 1) {
+    const x = x0 + (k / 7) * (x1 - x0);
+    seg(e, [x, 0.02, -9], [x, 0.02, 9], Math.round(paving / 8), seed + 200 + k * 17, 0.05);
+  }
+  // the shed: columns, a shallow roof, fascia and purlins
+  const shed = Math.round(n * 0.18);
+  for (let k = 0; k < 7; k += 1) {
+    const x = x0 + 1.5 + k * 4.2;
+    seg(e, [x, 0, -3.4], [x, 4.2, -3.4], Math.round(shed * 0.02), seed + 300 + k * 31, 0.02);
+    seg(e, [x, 0, 3.4], [x, 4.2, 3.4], Math.round(shed * 0.02), seed + 350 + k * 31, 0.02);
+  }
+  for (let k = 0; k < 9; k += 1) {
+    const x = x0 + (k / 8) * (x1 - x0);
+    seg(e, [x, 4.3, -4.2], [x, 4.3, 4.2], Math.round(shed * 0.02), seed + 400 + k * 29, 0.02);
+  }
+  seg(e, [x0, 4.35, -4.2], [x1, 4.35, -4.2], Math.round(shed * 0.06), seed + 480, 0.02);
+  seg(e, [x0, 4.35, 4.2], [x1, 4.35, 4.2], Math.round(shed * 0.06), seed + 490, 0.02);
+  // roof plane, thinned with distance from the fascia
+  for (let k = 0; k < Math.round(shed * 0.3); k += 1) {
+    e(x0 + hash(seed + k, 501) * (x1 - x0), 4.4, -4.2 + hash(seed + k, 502) * 8.4);
+  }
+  // the queue: taxis nose to tail under the shed
+  const taxiN = Math.round(n * 0.3);
+  for (let k = 0; k < 4; k += 1) {
+    van(e, [x0 + 4 + k * 7.2, 0.02, k % 2 === 0 ? -1.6 : 1.6], k % 2 === 0 ? 0.02 : Math.PI * 0.99, 1.15, Math.round(taxiN / 4), seed + 600 + k * 71, 0.6);
+  }
+  // commuters, in a loose queue and a crowd
+  const crowd = Math.round(n * 0.18);
+  for (let k = 0; k < 12; k += 1) {
+    const px = x0 + 2 + hash(seed + k, 511) * (x1 - x0 - 4);
+    const pz = (hash(seed + k, 512) - 0.5) * 8;
+    human(e, [px, 0.02, pz], 1.55 + hash(seed + k, 513) * 0.2, Math.round(crowd / 12), seed + 700 + k * 41, jit(seed + k, 514, 0.2));
+  }
+  // rank signage: hand-painted boards on posts
+  for (let k = 0; k < 2; k += 1) {
+    const sx = x0 + 6 + k * 12;
+    seg(e, [sx, 0, -8.4], [sx, 2.2, -8.4], Math.round(n * 0.006), seed + 800 + k * 19, 0.02);
+    rectXY(e, sx, 2.9, -8.35, 2.6, 1.2, Math.round(n * 0.02), seed + 820 + k * 19, 0.02);
+  }
+  // the city behind: warehouse walls and a few towers
+  const back = Math.round(n * 0.2);
+  for (let k = 0; k < 5; k += 1) {
+    const bx = x0 + 2 + k * 6;
+    box(e, [bx, 0, -14], 5.6, 6 + (k % 3) * 3, 6, Math.round(back / 10), seed + 900 + k * 53, 0.03);
+    box(e, [bx, 0, 14], 5.6, 5 + (k % 2) * 4, 6, Math.round(back / 10), seed + 950 + k * 53, 0.03);
+  }
+  // cables across the rank
+  catenary(e, [x0, 7.2, -10], [x1, 7.0, -10], 0.6, Math.round(n * 0.02), seed + 990);
+  catenary(e, [x0, 7.4, 10], [x1, 7.1, 10], 0.6, Math.round(n * 0.02), seed + 995);
+};
+
 const highway = (e: Emit, n: number, seed: number): void => {
   const x0 = 196;
   const x1 = 252;
@@ -703,8 +768,20 @@ const highway = (e: Emit, n: number, seed: number): void => {
     const t = k / rail;
     e(x0 + t * (x1 - x0), 1.1 + Math.sin(t * 40) * 0.05, half + 0.35);
   }
-  // the taxi, mid-run
-  van(e, [214, 0.05, 0], 0, 1.15, Math.round(n * 0.4), seed + 8000, 0.15);
+  // gantries with sign boards, crossing the road
+  for (let g = 0; g < 3; g += 1) {
+    const gx = 202 + g * 16;
+    seg(e, [gx, 0, -half - 0.9], [gx, 6.4, -half - 0.9], Math.round(n * 0.012), seed + 8300 + g * 7, 0.02);
+    seg(e, [gx, 0, half + 0.9], [gx, 6.4, half + 0.9], Math.round(n * 0.012), seed + 8320 + g * 7, 0.02);
+    seg(e, [gx, 6.3, -half - 0.9], [gx, 6.3, half + 0.9], Math.round(n * 0.014), seed + 8340 + g * 7, 0.02);
+    rectXY(e, gx, 5.4, -1.6, 5.0, 1.5, Math.round(n * 0.02), seed + 8360 + g * 7, 0.02);
+  }
+  // the taxi, mid-run, with dust off its rear wheel
+  van(e, [214, 0.05, 0], 0, 1.15, Math.round(n * 0.3), seed + 8000, 0.15);
+  for (let k = 0; k < Math.round(n * 0.06); k += 1) {
+    const t = hash(seed + k, 831);
+    e(211 - t * 5, 0.1 + hash(seed + k, 832) * 1.2, (hash(seed + k, 833) - 0.5) * 3.4 * (1 - t));
+  }
 };
 
 const sandton = (e: Emit, n: number, seed: number): void => {
@@ -720,6 +797,17 @@ const sandton = (e: Emit, n: number, seed: number): void => {
   const per = n / towers.length;
   towers.forEach(([x, z, w, h], i) => {
     box(e, [x, 0, z], w, h, w * 0.9, Math.round(per * 0.62), seed + i * 181, 0.03);
+    // lit windows, in a grid up the face
+    for (let wr = 1; wr < Math.max(4, Math.round(h / 2.0)); wr += 1) {
+      for (let wc = 0; wc < 4; wc += 1) {
+        if (hash(i * 31 + wr * 7 + wc, 951) > 0.45) continue;
+        const wx = x - w / 2 + ((wc + 0.5) / 4) * w;
+        const wy = (wr / Math.max(4, Math.round(h / 2.0))) * h;
+        for (let q = 0; q < Math.max(2, Math.round(per * 0.02)); q += 1) {
+          e(wx + jit(seed + q + wc, 952, 0.2), wy + jit(seed + q + wr, 953, 0.22), z - w * 0.45);
+        }
+      }
+    }
     // floor lines up the facade
     const floors = Math.max(3, Math.round(h / 2.4));
     const lines = Math.round(per * 0.38);
@@ -1141,7 +1229,8 @@ const SHARE: Array<[string, number]> = [
   ['taxiFigures', 0.016],
   ['cbd', 0.13],
   ['umuzi', 0.1],
-  ['highway', 0.036],
+  ['highway', 0.052],
+  ['bree', 0.088],
   ['streetlights', 0.014],
   ['sandton', 0.064],
   ['fuel', 0.06],
@@ -1205,6 +1294,9 @@ export const buildWorld = (count: number): World => {
         break;
       case 'umuzi':
         umuzi(emit, n, (seed += 1000));
+        break;
+      case 'bree':
+        breeRank(emit, n, (seed += 1000));
         break;
       case 'highway':
         highway(emit, n, (seed += 1000));
