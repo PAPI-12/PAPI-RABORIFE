@@ -953,20 +953,22 @@ const drawFootage = (
   const rise = inOut(band(ms, 0, V_RISE));
   // A breath of push while the water is in the room — and it is back to exactly
   // the still's scale by the time the shot hands over to it.
-  const push = 1 + 0.02 * band(ms, V_RISE, V_HOLD);
+  const push = 1 - 0.02 * (1 - band(ms, V_RISE, V_HOLD));
   // The shot is never cropped. It is fitted: the whole 16:9 frame is on screen
   // in every window there is, and where the window is a different shape from
   // the shot, the still it was cut from stands behind it — so the picture is
   // always the room, never a window cut into it.
-  const sc = Math.min(W / w, H / h) * V_MATCH * push;
+  // The photograph sits at the hero section's own object-position (50% 46%,
+  // 42% on a phone), and the shot is drawn at exactly that scale, so the two
+  // are registered the way they are registered in the still: same size, same
+  // place. On a 16:9 window that is the whole frame; on a wider or squarer one
+  // the shot keeps its full height and the still carries the edges.
+  const posY = W >= 768 ? 0.46 : 0.42;
+  const ps = Math.max(W / HERO_W, H / HERO_H);
+  const sc = ps * V_MATCH * push;
   const dw = w * sc;
   const dh = h * sc;
   const dx = (W - dw) / 2;
-  // The photograph sits at the hero section's own object-position (50% 46%,
-  // 42% on a phone), and the shot rides with it, so the two are registered the
-  // way they are registered in the still: same scale, same place.
-  const posY = W >= 768 ? 0.46 : 0.42;
-  const ps = Math.max(W / HERO_W, H / HERO_H);
   const ph = HERO_H * ps;
   const shift = (H - ph) * (posY - 0.5);
   const dy = (H - dh) / 2 + shift;
