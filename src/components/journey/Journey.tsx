@@ -38,10 +38,12 @@ import * as THREE from 'three';
  * next without a jump. Between stories, every grain breathes on its own
  * phase — under a third of a pixel — so nothing is ever quite still.
  *
- * WHAT THE MOUSE DOES NOW. Two things, both quiet: the plane tilts by at most
- * three degrees toward the cursor, and grains under it sparkle and shift by a
- * few pixels. The cursor cannot advance a chapter, and it cannot push the
- * image away.
+ * WHAT THE MOUSE DOES NOW. Three things. The plane tilts by at most three
+ * degrees toward the cursor. Grains under it sparkle and shift by a few
+ * pixels. And the lens travels: with the pointer held high the camera leans
+ * forward into the dust, with it low the camera pulls back — a dolly along Z
+ * of sixty units in and a hundred and forty out, small enough that the
+ * plate always stays inside the viewport. None of it can advance a chapter.
  *
  * Progress is measured from the DOM every frame — how far the track's top has
  * travelled above the viewport top, over the track's scrollable height —
@@ -409,6 +411,12 @@ const Journey = () => {
     const FIT = 0.9; // the frame may occupy nine tenths of the viewport
     const FRAME_RATIO = 16 / 9;
     const MAX_TILT = (3 * Math.PI) / 180;
+    /* The lens travels. Up on the pointer and the camera leans into the frame;
+     * down and it pulls back. Both budgets are small enough that the plate
+     * never leaves the viewport: at full lean it fills 95% of the frame, and
+     * at full pull-back it sits at 79%. It is a dolly, never a chapter. */
+    const DOLLY_FWD = 60;
+    const DOLLY_BACK = 140;
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 4000);
@@ -774,6 +782,7 @@ const Journey = () => {
         let droppedRibbons = false;
         let mixCur = 0;
         let ribbonAmt = 0;
+        let camZ = DIST;
 
         // each chapter owns a stretch of track: mostly a rest, then a short
         // hand-over. A chapter cannot be skimmed past without passing through.
@@ -789,6 +798,7 @@ const Journey = () => {
           } else {
             ptr.x = 0;
             ptr.y = 0;
+            camZ = DIST;
           }
           shared.uHover.value += ((shared.uPointer.value.z > 0.5 ? 1 : 0) - shared.uHover.value) * 0.09;
 
@@ -819,6 +829,16 @@ const Journey = () => {
           mixCur += (target - mixCur) * (1 - Math.exp(-dt / 90));
           if (Math.abs(target - mixCur) < 0.002) mixCur = target;
           shared.uMix.value = mixCur;
+
+          /* ── the dolly ────────────────────────────────────────────────
+           * Up on the pointer: the lens moves forward, into the dust. Down:
+           * it pulls back. The camera only ever slides along Z — it never
+           * changes chapter, and the frame stays inside the viewport at both
+           * ends of the travel. */
+          const lean = ptr.y >= 0 ? -ptr.y * DOLLY_FWD : -ptr.y * DOLLY_BACK;
+          const camTarget = DIST + lean;
+          camZ += (camTarget - camZ) * (1 - Math.exp(-dt / 150));
+          camera.position.z = camZ;
 
           // the ribbons belong to act 05 and to nothing else
           const onRibbons = from === 4 || to === 4;
@@ -1033,7 +1053,7 @@ const Journey = () => {
 
           {/* the hint: the frame leans, it does not travel */}
           <p className="absolute bottom-3 left-1/2 z-20 hidden -translate-x-1/2 font-mono text-[8px] tracking-[0.3em] text-white/25 md:block">
-            SCROLL TO TRAVEL · MOVE TO TILT
+            MOVE UP TO LEAN IN · DOWN TO LEAN BACK
           </p>
 
           {/* mobile: the same route, flattened */}

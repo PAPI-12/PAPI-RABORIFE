@@ -34,7 +34,22 @@ const budgetsFor = (w, h) => {
   };
 };
 
+// the dolly's framing budget: the plate has to stay inside the viewport at
+// both ends of the lens travel, or leaning in would crop the picture
+const DOLLY_FWD = 60;
+const DOLLY_BACK = 140;
+const framing = (z) => FIT * (DIST / z);
+const closest = framing(DIST - DOLLY_FWD);
+const furthest = framing(DIST + DOLLY_BACK);
 let bad = 0;
+if (closest > 1) {
+  console.error(`the plate fills ${(closest * 100).toFixed(0)}% when leaning in — it would crop`);
+  bad += 1;
+}
+console.log(
+  `dolly ${DOLLY_FWD} in / ${DOLLY_BACK} out · plate fills ${(closest * 100).toFixed(0)}% leaning in, ` +
+  `${(furthest * 100).toFixed(0)}% pulled back`,
+);
 const sizes = [
   [1440, 900], [1280, 720], [1920, 1080], [2560, 1440], [390, 844], [768, 1024],
 ];
