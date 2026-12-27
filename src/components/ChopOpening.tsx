@@ -103,9 +103,10 @@ const DIAL_MARKS = 72;
 /** Where the micro-type runs round the plate. */
 const DIAL_TYPE_R = 128.5;
 /** The plate's own legend. Repeated whole, so the ring closes on a full stop
- *  rather than in the middle of a word. */
+ *  rather than in the middle of a word — and only twice, because the type is
+ *  set large enough to actually be read at a glance. */
 const DIAL_TYPE = 'CHOP · VAULT No 0158 · CRAFTING AWESOMENESS SINCE 2015 · ';
-const DIAL_TYPE_ROUNDS = 3;
+const DIAL_TYPE_ROUNDS = 2;
 /** How far the bowl of the P stands off its stem while the vault is locked. */
 const BOLT = 20;
 /** The C's own box in logo units — the scale of the devour hangs off it. */
@@ -191,36 +192,52 @@ const buildShapes = (): Shapes => ({
 /* ── The dial ───────────────────────────────────────────────────────────── */
 
 /**
- * THE CREATIVE HOUSE OF PAPI, set over the dials.
+ * THE CREATIVE HOUSE OF PAPI, over the dials — and the acronym inside it.
  *
- * Two registers: the first line solid, the second cut out of the plate — the
- * display face at 900, all of it tracking-tight, and the second line stroked
- * with no fill so the vault's headline is a piece of typography rather than a
- * label. Each glyph is its own span, tipped back on its top edge so it falls
- * in rather than fading in, and the block is re-mounted on every letter that
- * lands: that is what makes the cascade play again at each unlock, sixteen
- * milliseconds per glyph, left to right.
+ * The words ARE the letters: CREATIVE is the C, HOUSE is the H, OF is the O,
+ * PAPI is the P. So each word lights on its own the moment its letter lands —
+ * bone to lime, and (on the second line) cut-out to solid — and that one
+ * word's glyphs fall in again while the rest of the name sits still. "THE"
+ * belongs to none of them, so it stays bone for good, which is what makes the
+ * other four read as a combination being spelled out.
+ *
+ * The colour lives on the word, which is never re-mounted, so it *transitions*;
+ * the glyphs live inside it and are keyed on the word's state, so they replay
+ * the cascade. Nothing here animates as a whole name.
  */
-const VaultWord = ({ lock }: { lock: number }) => {
-  let n = 0;
-  return (
-    <h2 className="chop-house" data-lock={lock} aria-label="The creative house of Papi">
-      {(['THE CREATIVE', 'HOUSE OF PAPI'] as const).map((text, line) => (
-        <span key={line} className={line ? 'chop-house-line' : 'chop-house-solid'} aria-hidden>
-          {[...text].map((ch) => {
-            const i = n;
-            n += 1;
-            return (
-              <span key={i} className="chop-char" style={{ '--i': i } as React.CSSProperties}>
-                {ch === ' ' ? '\u00A0' : ch}
+const VAULT_WORDS = [
+  { text: 'THE', letter: -1 },
+  { text: 'CREATIVE', letter: 0 },
+  { text: 'HOUSE', letter: 1 },
+  { text: 'OF', letter: 2 },
+  { text: 'PAPI', letter: 3 },
+] as const;
+
+const VaultWord = ({ step }: { step: number }) => (
+  <h2 className="chop-house" data-step={step} aria-label="The creative house of Papi">
+    {([[0, 2], [2, 5]] as const).map(([from, to], line) => (
+      <span key={line} className={`chop-house-${line ? 'line' : 'solid'}`} aria-hidden>
+        {VAULT_WORDS.slice(from, to).map((word, j) => {
+          const live = word.letter >= 0 && step > word.letter;
+          return (
+            <React.Fragment key={word.text}>
+              {j > 0 && ' '}
+              <span className={`chop-word${live ? ' chop-word-live' : ''}`}>
+                <span key={live ? 'live' : 'wait'} className="chop-word-gain">
+                  {[...word.text].map((ch, i) => (
+                    <span key={i} className="chop-char" style={{ '--i': i } as React.CSSProperties}>
+                      {ch}
+                    </span>
+                  ))}
+                </span>
               </span>
-            );
-          })}
-        </span>
-      ))}
-    </h2>
-  );
-};
+            </React.Fragment>
+          );
+        })}
+      </span>
+    ))}
+  </h2>
+);
 
 /* ── The two painted layers ───────────────────────────────────────────────
  *
@@ -269,9 +286,9 @@ const paintBezel = (c: CanvasRenderingContext2D, a: number) => {
     const long = k % 10 === 0;
     const ang = (k / DIAL_FINE) * TAU;
     const sn = Math.sin(ang), co = Math.cos(ang);
-    c.globalAlpha = a * (long ? 0.46 : 0.17);
+    c.globalAlpha = a * (long ? 0.72 : 0.32);
     c.strokeStyle = boneAt(0.95);
-    c.lineWidth = long ? 1.1 : 0.7;
+    c.lineWidth = long ? 1.35 : 0.85;
     c.beginPath();
     c.moveTo(sn * BEZEL_OUT, -co * BEZEL_OUT);
     c.lineTo(sn * (long ? 133 : 137), -co * (long ? 133 : 137));
@@ -281,11 +298,11 @@ const paintBezel = (c: CanvasRenderingContext2D, a: number) => {
   // The legend, cut into the plate one glyph at a time, each on its own
   // tangent. Three whole rounds, so it closes on its own full stop.
   const ring = DIAL_TYPE.repeat(DIAL_TYPE_ROUNDS);
-  c.font = '600 6.6px ui-monospace, SFMono-Regular, Menlo, monospace';
+  c.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillStyle = boneAt(0.92);
-  c.globalAlpha = a * 0.4;
+  c.fillStyle = boneAt(0.95);
+  c.globalAlpha = a * 0.62;
   for (let i = 0; i < ring.length; i += 1) {
     const ang = (i / ring.length) * TAU - Math.PI / 2;
     c.save();
@@ -296,9 +313,9 @@ const paintBezel = (c: CanvasRenderingContext2D, a: number) => {
 
   // Four cardinal marks, outside the ring: the corners of the frame the dial
   // is measured in.
-  c.globalAlpha = a * 0.5;
+  c.globalAlpha = a * 0.75;
   c.strokeStyle = boneAt(0.95);
-  c.lineWidth = 1;
+  c.lineWidth = 1.2;
   for (let k = 0; k < 4; k += 1) {
     const ang = (k / 4) * TAU - Math.PI / 2;
     const sn = Math.sin(ang), co = Math.cos(ang);
@@ -318,9 +335,9 @@ const paintScale = (c: CanvasRenderingContext2D, a: number) => {
     const ang = (k / DIAL_MARKS) * TAU;
     const sn = Math.sin(ang), co = Math.cos(ang);
     const inner = sixth ? 106 : third ? 112 : 116;
-    c.globalAlpha = a * (sixth ? 0.44 : third ? 0.28 : 0.15);
+    c.globalAlpha = a * (sixth ? 0.66 : third ? 0.44 : 0.24);
     c.strokeStyle = boneAt(0.95);
-    c.lineWidth = sixth ? 1.2 : 0.8;
+    c.lineWidth = sixth ? 1.4 : 0.95;
     c.beginPath();
     c.moveTo(sn * FACE_R, -co * FACE_R);
     c.lineTo(sn * inner, -co * inner);
@@ -337,15 +354,15 @@ const paintScale = (c: CanvasRenderingContext2D, a: number) => {
     const ang = (k / 12) * TAU - Math.PI / 2;
     c.save();
     c.rotate(ang + Math.PI / 2);
-    c.globalAlpha = a * 0.48;
+    c.globalAlpha = a * 0.7;
     c.fillText(String(k * 30).padStart(3, '0'), 0, -102);
     c.restore();
   }
 
   // A hairline under the drum, so the scale has a floor to sit on.
-  c.globalAlpha = a * 0.22;
+  c.globalAlpha = a * 0.36;
   c.strokeStyle = boneAt(0.9);
-  c.lineWidth = 0.8;
+  c.lineWidth = 0.9;
   c.beginPath();
   c.arc(0, 0, 92, 0, TAU);
   c.stroke();
@@ -398,13 +415,13 @@ const drawDialFace = (
 
   /* Two hairlines. The circle is the whole shape; there is nothing behind it. */
   c.save();
-  c.globalAlpha = alpha * (0.34 + 0.4 * glow);
+  c.globalAlpha = alpha * (0.46 + 0.42 * glow);
   c.strokeStyle = locked ? lime : bone + '0.92)';
   c.lineWidth = 1;
   c.beginPath();
   c.arc(0, 0, BEZEL_OUT, 0, TAU);
   c.stroke();
-  c.globalAlpha = alpha * (0.2 + 0.3 * glow);
+  c.globalAlpha = alpha * (0.3 + 0.34 * glow);
   c.beginPath();
   c.arc(0, 0, BEZEL_IN, 0, TAU);
   c.stroke();
@@ -446,13 +463,13 @@ const drawDialFace = (
   c.rotate(d.angle * RAD);
   c.lineCap = 'round';
   c.strokeStyle = locked ? lime : bone + '0.85)';
-  c.globalAlpha = alpha * (locked ? 0.46 : 0.3);
-  c.lineWidth = 2.4;
+  c.globalAlpha = alpha * (locked ? 0.72 : 0.46);
+  c.lineWidth = 2.9;
   c.beginPath();
   c.arc(0, 0, 82, -0.58, 0.58);
   c.stroke();
-  c.globalAlpha = alpha * (locked ? 0.26 : 0.16);
-  c.lineWidth = 1;
+  c.globalAlpha = alpha * (locked ? 0.4 : 0.26);
+  c.lineWidth = 1.2;
   c.beginPath();
   c.arc(0, 0, 78, 1.45, 3.55);
   c.stroke();
@@ -2159,8 +2176,8 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         // this screen. The controls are measured rather than guessed at, so
         // the plate can never end up under them on a short laptop window.
         if (letterRef.current) {
-          const plate = W >= 768 ? 72 : 64;
-          const floor = layout.readout + 38;
+          const plate = W >= 768 ? 88 : 80;
+          const floor = layout.readout + 32;
           const controlsTop = controlsRef.current ? controlsRef.current.offsetTop : H - 60;
           const room = controlsTop - plate - floor;
           const bandTop = room > 0 ? floor + room / 2 : floor;
@@ -2271,6 +2288,11 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         if (controlsRef.current) controlsRef.current.style.opacity = fadeChrome;
         if (readoutRef.current) readoutRef.current.style.opacity = fadeChrome;
         if (letterRef.current) letterRef.current.style.opacity = fadeChrome;
+        // The house line goes with the wordmark it describes: the C devours
+        // the logo, and the name of the house goes with the logo. It is at
+        // zero long before the water takes the frame, so there is no frame at
+        // which those words are on top of the hero.
+        if (guideRef.current) guideRef.current.style.opacity = fadeChrome;
         // The film's own end, read off the film. `ended` is only reported once
         // the last frame has been presented, so this is the real length of the
         // shot and the dissolve is timed off it rather than off a constant.
@@ -2467,7 +2489,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
           words every time — and is keyed to the combination so that every
           letter that lands sets it off again. */}
       <div ref={guideRef} className="pointer-events-none absolute inset-x-6 top-0 text-center">
-        <VaultWord key={step} lock={step} />
+        <VaultWord step={step} />
         <div aria-live="polite">
           <div
             key={open ? 'open' : started ? LETTERS[step] : 'idle'}
@@ -2534,10 +2556,11 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         style={{ transformOrigin: 'top center' }}
       >
         <span
-          className="chop-letter flex h-16 w-16 items-center justify-center rounded-full md:h-[4.5rem] md:w-[4.5rem]"
+          key={step}
+          className="chop-letter chop-letter-live flex h-20 w-20 items-center justify-center rounded-full md:h-[5.5rem] md:w-[5.5rem]"
           style={{ backgroundColor: css(CHOP_LIME) }}
         >
-          <b className="font-display text-[2.1rem] leading-none text-[#000000] md:text-[2.4rem]">
+          <b className="font-display text-[2.5rem] leading-none text-[#000000] md:text-[2.9rem]">
             {LETTERS[Math.min(step, P)]}
           </b>
         </span>

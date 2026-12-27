@@ -663,15 +663,15 @@ html.lenis body {
    The house line over the vault's dials, in the display face at 900 and set
    in two registers: the first line solid bone, the second *cut out* of the
    plate — stroked, no fill — so the headline reads as something made rather
-   than something labelled. Tracking is pulled tight on the second line and
-   opened up on the first, which is what makes the two lines sit as one
-   lockup instead of as two headings.
+   than something labelled.
 
-   Every letter that lands re-mounts the block (keyed on the combination in
-   ChopOpening), which is what sets the cascade off again: each glyph is its
-   own span, tipped back on its top edge and falling into place 16 ms after
-   the one before it, and the stroke of the second line opens lime and
-   settles to bone. Nothing here is a fade. */
+   Then the words do the work. CREATIVE, HOUSE, OF and PAPI are the four
+   letters of the vault, so each one turns lime on its own the moment its
+   letter lands — and the cut-out words fill in as they do, which means the
+   name resolves itself while the combination is being worked. "THE" belongs
+   to none of the letters and stays bone. The colour sits on the word, which
+   is never re-mounted, so it transitions; the glyphs sit inside it, keyed on
+   the word's state, so they fall in again as a cascade of that word alone. */
 .chop-house {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   font-weight: 900;
@@ -680,7 +680,6 @@ html.lenis body {
   color: #f5f3ee;
   perspective: 800px;
   text-rendering: geometricPrecision;
-  animation: chop-house-hit 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .chop-house-solid {
   display: block;
@@ -691,11 +690,23 @@ html.lenis body {
   display: block;
   font-size: clamp(1.35rem, 4.3vw, 3.15rem);
   letter-spacing: -0.05em;
-  color: transparent;
-  -webkit-text-stroke: 1.2px #f5f3ee;
-  paint-order: stroke fill;
-  animation: chop-stroke 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+.chop-word {
+  display: inline-block;
+  transition:
+    color 460ms cubic-bezier(0.16, 1, 0.3, 1),
+    -webkit-text-stroke-color 460ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.chop-house-solid .chop-word { color: #f5f3ee; }
+.chop-house-line .chop-word {
+  color: transparent;
+  -webkit-text-stroke: 1.25px #f5f3ee;
+  paint-order: stroke fill;
+}
+/* Unlocked: solid lime, fill and stroke together. Declared after the line
+   rules and with the same specificity, so it wins where it applies. */
+.chop-house .chop-word-live { color: #c1e621; -webkit-text-stroke-color: #c1e621; }
+.chop-word-gain { display: inline-block; }
 .chop-char {
   display: inline-block;
   transform-origin: 50% 0%;
@@ -708,14 +719,29 @@ html.lenis body {
   58%  { transform: translate3d(0, 0.07em, 0) rotateX(7deg); opacity: 1; }
   100% { transform: none; opacity: 1; }
 }
-@keyframes chop-house-hit {
-  0%   { filter: brightness(2.4); }
-  100% { filter: brightness(1); }
+
+/* The letter plate in the band under the combination. It is re-mounted on
+   every letter that lands, which is what makes this play: the plate drops
+   onto its mark and a lime ring runs off it, and the glyph flips over like a
+   split-flap tile — the same gesture the hero's own wordmark makes. */
+.chop-letter-live {
+  animation: chop-plate-hit 760ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-@keyframes chop-stroke {
-  0%   { -webkit-text-stroke-color: #c1e621; }
-  100% { -webkit-text-stroke-color: #f5f3ee; }
+.chop-letter-live b {
+  animation: chop-plate-glyph 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+@keyframes chop-plate-hit {
+  0%   { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(193, 230, 33, 0.55); }
+  38%  { transform: scale(1.14); box-shadow: 0 0 0 16px rgba(193, 230, 33, 0); }
+  64%  { transform: scale(0.965); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(193, 230, 33, 0); }
+}
+@keyframes chop-plate-glyph {
+  0%   { transform: translateY(-0.55em) rotateX(-90deg); opacity: 0; }
+  60%  { transform: translateY(0.05em) rotateX(8deg); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+
 /* The combination, as a bank of number wheels under the dials: a machined
    rail, a letter, a drum that reads like a safe's wheel, and a bar showing
    how close that letter is to standing upright. */
@@ -904,7 +930,8 @@ html.lenis body {
   .hero-fade,
   .chop-house,
   .chop-char,
-  .chop-house-line { animation: none !important; opacity: 1 !important; transform: none !important; filter: none !important; }
+  .chop-letter-live,
+  .chop-letter-live b { animation: none !important; opacity: 1 !important; transform: none !important; filter: none !important; }
 }
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
