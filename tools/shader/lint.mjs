@@ -43,8 +43,16 @@ blocks.forEach((raw, i) => {
       if (id) declared.add(id[1]);
     }
   }
-  // function declarations
-  for (const m of code.matchAll(/\b\w+\s+([A-Za-z_]\w*)\s*\([^;{]*\)\s*\{/g)) declared.add(m[1]);
+  // function declarations, and the parameters they are called with
+  for (const m of code.matchAll(/\b\w+\s+([A-Za-z_]\w*)\s*\(([^;{]*)\)\s*\{/g)) {
+    declared.add(m[1]);
+    for (const param of m[2].split(',')) {
+      // "out float gain" declares gain, just as "float x" declares x
+      const ids = [...param.matchAll(/([A-Za-z_]\w*)/g)].map((q) => q[1]);
+      const last = ids[ids.length - 1];
+      if (last) declared.add(last);
+    }
+  }
   // loop counters and any other inline declaration
   for (const m of code.matchAll(/\b(?:float|int|bool|vec2|vec3|vec4)\s+([A-Za-z_]\w*)\s*=/g)) declared.add(m[1]);
   // local declarations: type name = ... or type name;

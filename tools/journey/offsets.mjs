@@ -26,6 +26,7 @@ const budgetsFor = (w, h) => {
   return {
     planePx,
     cellPx: planePx / GH,
+    breathPx: 0.30 * localPerPx * planePx,
     shimmerPx: 0.45 * localPerPx * planePx,
     scatterPx: 6 * localPerPx * planePx,
     pushPx: 5 * localPerPx * planePx,
@@ -40,11 +41,11 @@ const sizes = [
 for (const [w, h] of sizes) {
   const b = budgetsFor(w, h);
   const ok =
-    b.shimmerPx <= 1.5 && b.scatterPx <= 8 && b.pushPx <= 8 && b.jitterCells < 0.35;
+    b.breathPx <= 1 && b.shimmerPx <= 1.5 && b.scatterPx <= 8 && b.pushPx <= 8 && b.jitterCells < 0.35;
   if (!ok) bad += 1;
   console.log(
     `${String(w).padStart(4)}×${String(h).padEnd(4)} plane ${b.planePx.toFixed(0).padStart(4)}px ` +
-    `cell ${b.cellPx.toFixed(2)}px · shimmer ${b.shimmerPx.toFixed(2)}px · ` +
+    `cell ${b.cellPx.toFixed(2)}px · breath ${b.breathPx.toFixed(2)}px · shimmer ${b.shimmerPx.toFixed(2)}px · ` +
     `scatter ${b.scatterPx.toFixed(2)}px · push ${b.pushPx.toFixed(2)}px · ` +
     `jitter ${b.jitterCells.toFixed(2)} cell ${ok ? 'ok' : 'TOO BIG'}`,
   );

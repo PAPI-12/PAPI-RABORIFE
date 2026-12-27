@@ -27,6 +27,17 @@ import * as THREE from 'three';
  * from the measured scroll every frame, the copy and the picture can never
  * disagree, and a chapter can never be skipped.
  *
+ * AND WHAT IT TELLS. Inside each chapter the exposure is not a print — the
+ * scroll drives that chapter's own story, from 0 to 1 of its window: the
+ * HiAce idles, shuts its door and pulls off with its lights up; the studio
+ * comes up from dim to full behind a sweeping flash; the taxi runs at the
+ * skyline with the road's light trails streaming backward; the camera dollies
+ * and its beam swings; luminous ribbons roll over the Audi's rim; and one
+ * long wave crosses the dune. Each act is written so that 0 is the untouched
+ * exposure, which is what lets a hand-over leave one pose and land in the
+ * next without a jump. Between stories, every grain breathes on its own
+ * phase — under a third of a pixel — so nothing is ever quite still.
+ *
  * WHAT THE MOUSE DOES NOW. Two things, both quiet: the plane tilts by at most
  * three degrees toward the cursor, and grains under it sparkle and shift by a
  * few pixels. The cursor cannot advance a chapter, and it cannot push the
@@ -121,9 +132,86 @@ const VERT = /* glsl */ `
   uniform float uShimmer;    // world units per pixel, for the micro drift
   uniform float uScatter;    // how far grains wander during a hand-over
   uniform float uPush;       // how far the cursor nudges a grain
+  uniform float uBreath;     // the idle drift, in plane units
+  uniform float uActA;       // the chapter being told
+  uniform float uProgA;      // its progress, 0 → 1 across its window
+  uniform float uActB;       // the chapter arriving
+  uniform float uProgB;      // always its own opening pose
   uniform vec3 uPointer;     // x, y in clip space, z = whether it is inside
 
   varying float vAlpha;
+
+  float ease(float x) { return x * x * (3.0 - 2.0 * x); }
+
+  /* ── the story, per chapter ──────────────────────────────────────────
+   * Grain positions run 0 … 1 across the whole frame, so every number
+   * below is a fraction of the picture, not a pixel. prog runs 0 → 1
+   * across its chapter's own scroll window. A hand-over blends out of the
+   * outgoing act's pose at prog = 1 and into the arriving act's pose at
+   * prog = 0, and the chapter that takes over then starts at that same
+   * prog = 0 — so the two sides of every boundary agree exactly and the
+   * picture never jumps. Returns displacement; writes the brightness
+   * multiplier through gain. */
+  vec2 story(float act, float prog, vec2 p, float shade, float rnd, float t, out float gain) {
+    vec2 d = vec2(0.0);
+    gain = 1.0;
+
+    // which grains are subject and which are room
+    float subject = smoothstep(0.06, 0.30, shade);
+
+    if (act < 0.5) {
+      /* 01 · DOBSONVILLE — the HiAce idles at the corner, the door slides
+       * shut behind a highlight travelling up its flank, and the van pulls
+       * away to the right with its headlights coming up. */
+      d.x += prog * 0.055 * subject;
+      // engine idle: a tremble that settles as the van gets going
+      float idle = (1.0 - prog) * subject;
+      d += vec2(sin(t * 24.0 + rnd * 31.0), cos(t * 21.0 + rnd * 17.0)) * 0.0006 * idle;
+      // the door: a vertical band of light crossing the flank
+      float sweepX = mix(-0.34, 0.16, ease(prog));
+      float door = exp(-pow((p.x - sweepX) * 28.0, 2.0)) * smoothstep(-0.38, -0.06, p.y);
+      gain += door * 1.25;
+      // headlights, rising as the van moves off
+      float head = smoothstep(0.10, 0.34, p.x)
+                 * smoothstep(-0.30, -0.02, p.y)
+                 * smoothstep(0.26, 0.04, p.y);
+      gain += head * prog * 1.1;
+    } else if (act < 1.5) {
+      /* 02 · MABONENG — a warm flash crosses the tripod and the monitor,
+       * and the whole studio lifts from dim to full exposure. */
+      float flashX = mix(-0.85, 0.85, ease(prog)); // starts and ends off-frame
+      float flash = exp(-pow((p.x - flashX) * 2.6, 2.0)) * exp(-pow((p.y - 0.12) * 1.6, 2.0));
+      gain = mix(0.62, 1.0, ease(prog)) + flash * 1.35;
+    } else if (act < 2.5) {
+      /* 03 · BREE RANK — the taxi runs at the skyline and the road throws
+       * its light trails backward, past the towers. */
+      d.x += prog * 0.030 * subject;
+      float road = smoothstep(-0.02, -0.30, p.y);
+      d.x -= road * prog * 0.11 * (0.35 + rnd * 0.65);
+      gain += road * prog * 0.9;
+    } else if (act < 3.5) {
+      /* 04 · FUEL CONTENT — the camera dollies along its track and the beam
+       * swings with it. */
+      d.x += sin(prog * 3.14159) * 0.042 * subject;
+      float upper = smoothstep(0.02, 0.30, p.y);
+      d.x += upper * prog * 0.05 * subject;
+      gain += smoothstep(0.18, 0.55, shade) * prog * 0.5;
+    } else if (act < 4.5) {
+      /* 05 · THE HUBS — a luminous ribbon sweeps up the frame and lights the
+       * Audi's rim as it passes over it. */
+      float ribbonY = mix(-0.45, 0.45, ease(prog));
+      float ribbon = exp(-pow((p.y - ribbonY - 0.06 * sin(p.x * 7.0 + t * 0.5)) * 4.2, 2.0));
+      gain += ribbon * 1.6;
+      d.y += ribbon * 0.006;
+    } else {
+      /* 06 · THE HORIZON — one serene wave rolling along the dune. */
+      float horizon = exp(-pow((p.y + 0.05) * 3.2, 2.0));
+      float wave = sin(p.x * 5.0 - t * 0.7 + prog * 2.0);
+      d.y += wave * 0.005 * horizon;
+      gain += (0.5 + 0.5 * wave) * horizon * 0.55 * prog;
+    }
+    return d;
+  }
 
   void main() {
     vec3 p = position;
@@ -135,14 +223,27 @@ const VERT = /* glsl */ `
     p.x += (j1 - 0.5) * 0.001;
     p.y += (j2 - 0.5) * 0.001;
 
-    // the photograph, in two exposures, dissolving into one another
-    float shade = mix(aShadeA, aShadeB, uMix);
+    // the two exposures, each with its own story, dissolving into one another
+    float gA = 1.0;
+    float gB = 1.0;
+    vec2 dA = story(uActA, uProgA, p.xy, aShadeA, aRand, uTime, gA);
+    vec2 dB = story(uActB, uProgB, p.xy, aShadeB, aRand, uTime, gB);
+    p.xy += mix(dA, dB, uMix);
+
+    float gain = mix(gA, gB, uMix);
+    float shade = clamp(mix(aShadeA * gA, aShadeB * gB, uMix), 0.0, 1.0);
 
     // a shallow relief: bright grains stand a little nearer the lens, which
     // is what lets the whole frame turn when the plane tilts
     p.z = shade * uRelief;
 
-    // a shimmer of well under a pixel: the dust breathes, the picture holds
+    /* The idle: every grain breathes and shimmers on its own phase, so a
+     * scene is never quite still while you are reading it. The budgets are
+     * a fraction of a pixel — the silhouettes stay razor-sharp. */
+    float phase = aRand * 6.2831853;
+    p.xy += vec2(sin(uTime * 0.85 + phase), cos(uTime * 0.70 + phase * 1.7)) * uBreath;
+
+    // a micro shimmer, a pixel or less
     p.x += sin(uTime * 0.8 + aRand * 62.8) * uShimmer;
     p.y += cos(uTime * 0.7 + aRand * 47.3) * uShimmer;
 
@@ -170,13 +271,17 @@ const VERT = /* glsl */ `
 
     gl_Position = clip;
 
-    // one grain is one sample cell, so the stipple stays pinned to the image
-    float size = uSize * (0.5 + shade * 0.9) * (1.0 + infl * 0.8);
+    // one grain is one sample cell, so the stipple stays pinned to the image;
+    // grains carrying a story highlight grow a little so the light reads
+    float size = uSize * (0.5 + shade * 0.9) * (1.0 + infl * 0.8)
+               * (1.0 + 0.22 * max(0.0, gain - 1.0));
     gl_PointSize = clamp(size, 1.0, 3.4) * uPixel;
 
     // additive light: two exposures crossing must not double to white
     float dip = 1.0 - 0.30 * (4.0 * uMix * (1.0 - uMix));
-    vAlpha = smoothstep(0.05, 0.45, shade) * (0.42 + shade * 0.7) * dip * (1.0 + infl * 1.6);
+    // and the idle shimmer, ±8% of the grain's light, on its own phase
+    float flicker = 0.92 + 0.08 * sin(uTime * 1.3 + phase * 2.0);
+    vAlpha = smoothstep(0.05, 0.45, shade) * (0.42 + shade * 0.7) * dip * flicker * (1.0 + infl * 1.6);
   }
 `;
 
@@ -189,6 +294,46 @@ const FRAG = /* glsl */ `
     float core = smoothstep(0.25, 0.02, r);
     if (vAlpha * core < 0.002) discard;
     gl_FragColor = vec4(vec3(0.96, 0.975, 1.0), core * vAlpha);
+  }
+`;
+
+const RIBBON_VERT = /* glsl */ `
+  attribute float aLane;     // 0, 1, 2 — three ribbons, each on its own phase
+  attribute float aSeed;
+
+  uniform float uTime;
+  uniform float uPixel;
+  uniform float uProg;       // act 05's own progress
+  uniform float uRibbon;     // how much of act 05 is on screen
+
+  varying float vAlpha;
+
+  void main() {
+    float x = position.x;
+    // the ribbons roll up the frame as the chapter is scrolled, so the wave
+    // arrives over the Audi's rim instead of sitting on it
+    float y = mix(-0.58, 0.58, uProg) + (aLane - 1.0) * 0.17;
+    y += 0.055 * sin(x * 6.2 + uTime * 0.55 + aLane * 2.1 + aSeed * 0.8);
+    y += 0.020 * sin(x * 13.0 - uTime * 0.90 + aSeed * 5.0);
+
+    vec4 mv = modelViewMatrix * vec4(x, y, position.z, 1.0);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = clamp(1.0 + aSeed * 1.5, 1.0, 2.4) * uPixel;
+
+    // fade at the sides of the frame, and let the crest carry the light
+    float edge = smoothstep(0.0, 0.14, 0.5 - abs(x));
+    float crest = 0.30 + 0.70 * pow(0.5 + 0.5 * sin(x * 9.0 + uTime * 0.7 + aSeed * 2.0), 2.0);
+    vAlpha = uRibbon * edge * crest * (0.16 + 0.40 * aSeed);
+  }
+`;
+
+const RIBBON_FRAG = /* glsl */ `
+  varying float vAlpha;
+  void main() {
+    vec2 q = gl_PointCoord - vec2(0.5);
+    float r = dot(q, q);
+    if (r > 0.25) discard;
+    gl_FragColor = vec4(vec3(0.99, 0.99, 0.94), smoothstep(0.25, 0.0, r) * vAlpha);
   }
 `;
 
@@ -285,6 +430,11 @@ const Journey = () => {
       uShimmer: { value: 0.3 },
       uScatter: { value: 4 },
       uPush: { value: 4 },
+      uBreath: { value: 0.0005 },
+      uActA: { value: 0 },
+      uProgA: { value: 0 },
+      uActB: { value: 0 },
+      uProgB: { value: 0 },
       uPointer: { value: new THREE.Vector3(2, 2, 0) },
     };
 
@@ -396,6 +546,43 @@ const Journey = () => {
     const dust = new THREE.Points(dustGeo, dustMat);
     dust.frustumCulled = false;
     scene.add(dust);
+
+    /* ── the ribbons, for act 05 only: three sine lanes of luminous dust that
+     * roll up the frame and catch the Audi's rim as they cross it ──────── */
+    const RIBBON = 2200;
+    const ribPos = new Float32Array(RIBBON * 3);
+    const ribLane = new Float32Array(RIBBON);
+    const ribSeed = new Float32Array(RIBBON);
+    for (let i = 0; i < RIBBON; i += 1) {
+      ribPos[i * 3] = Math.random() - 0.5;
+      ribPos[i * 3 + 1] = 0;
+      ribPos[i * 3 + 2] = 30; // a breath in front of the stipple
+      ribLane[i] = Math.floor(Math.random() * 3);
+      ribSeed[i] = Math.random();
+    }
+    const ribGeo = new THREE.BufferGeometry();
+    ribGeo.setAttribute('position', new THREE.BufferAttribute(ribPos, 3));
+    ribGeo.setAttribute('aLane', new THREE.BufferAttribute(ribLane, 1));
+    ribGeo.setAttribute('aSeed', new THREE.BufferAttribute(ribSeed, 1));
+    const ribUniforms = {
+      uTime: shared.uTime,
+      uPixel: shared.uPixel,
+      uProg: { value: 0 },
+      uRibbon: { value: 0 },
+    };
+    const ribMat = new THREE.ShaderMaterial({
+      uniforms: ribUniforms,
+      vertexShader: RIBBON_VERT,
+      fragmentShader: RIBBON_FRAG,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const ribbons = new THREE.Points(ribGeo, ribMat);
+    ribbons.frustumCulled = false;
+    ribbons.visible = false;
+    frame.add(ribbons);
 
     /* ── sampling: brightness into the exposures ──────────────────────── */
     const pixels: ImageData[] = [];
@@ -549,6 +736,7 @@ const Journey = () => {
        * wrong is what turned the picture into television static: a "sub-pixel"
        * shimmer of 0.45 world units was 0.45 of the frame. */
       const localPerPx = 1 / Math.max(1, planePx);
+      shared.uBreath.value = 0.30 * localPerPx;
       shared.uShimmer.value = 0.45 * localPerPx;
       shared.uScatter.value = 6 * localPerPx;
       shared.uPush.value = 5 * localPerPx;
@@ -583,7 +771,9 @@ const Journey = () => {
         if (torn) return;
         const gsap = mod.gsap ?? mod.default;
         let droppedDust = false;
+        let droppedRibbons = false;
         let mixCur = 0;
+        let ribbonAmt = 0;
 
         // each chapter owns a stretch of track: mostly a rest, then a short
         // hand-over. A chapter cannot be skimmed past without passing through.
@@ -614,6 +804,14 @@ const Journey = () => {
           const to = handingOver ? from + 1 : from;
           const target = handingOver ? (within - HOLD) / (1 - HOLD) : 0;
 
+          // each chapter tells its own story: prog runs 0 → 1 across that
+          // chapter's window, and the chapter arriving is always shown in its
+          // opening pose, so the hand-over has somewhere continuous to land
+          shared.uActA.value = from;
+          shared.uProgA.value = within;
+          shared.uActB.value = to;
+          shared.uProgB.value = 0;
+
           if (to !== pairTo || from !== pairFrom) {
             uploadPair(from, to);
             mixCur = target;
@@ -621,6 +819,13 @@ const Journey = () => {
           mixCur += (target - mixCur) * (1 - Math.exp(-dt / 90));
           if (Math.abs(target - mixCur) < 0.002) mixCur = target;
           shared.uMix.value = mixCur;
+
+          // the ribbons belong to act 05 and to nothing else
+          const onRibbons = from === 4 || to === 4;
+          ribbonAmt += ((onRibbons ? 1 : 0) - ribbonAmt) * (1 - Math.exp(-dt / 220));
+          ribbons.visible = ribbonAmt > 0.01;
+          ribUniforms.uRibbon.value = ribbonAmt;
+          ribUniforms.uProg.value = from === 4 ? within : 0;
 
           // the tilt: three degrees at most, and the camera does not move
           frame.rotation.y = ptr.x * MAX_TILT;
@@ -637,6 +842,10 @@ const Journey = () => {
                 droppedDust = true;
                 scene.remove(dust);
                 console.warn('[journey] dust layer dropped:', err);
+              } else if (!droppedRibbons) {
+                droppedRibbons = true;
+                frame.remove(ribbons);
+                console.warn('[journey] ribbon layer dropped:', err);
               } else {
                 dead = true;
                 return;
@@ -689,6 +898,8 @@ const Journey = () => {
       material.dispose();
       dustGeo.dispose();
       dustMat.dispose();
+      ribGeo.dispose();
+      ribMat.dispose();
       renderer.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -784,7 +995,10 @@ const Journey = () => {
 
           {/* ── the route tracker: the edge of the sticky viewport ── */}
           <div className="absolute right-4 top-1/2 z-20 hidden -translate-y-1/2 md:right-6 md:block">
-            <div className="flex items-stretch gap-3">
+            {/* a dark halo, so the route labels still read when bright grains
+                are passing behind them */}
+            <div className="pointer-events-none absolute -inset-x-10 -inset-y-8 bg-[radial-gradient(58%_54%_at_72%_50%,rgba(5,5,5,0.94)_0%,rgba(5,5,5,0.72)_52%,rgba(5,5,5,0)_100%)] blur-[2px]" />
+            <div className="relative flex items-stretch gap-3">
               <div className="relative w-[2px] bg-white/15">
                 <div
                   ref={railRef}
