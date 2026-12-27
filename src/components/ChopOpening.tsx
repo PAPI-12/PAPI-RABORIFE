@@ -560,6 +560,7 @@ const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPo
   const cy = H / 2;
   const scale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
   const R = BODY_R * scale;
+  const melt = band(ms, 90, W_LIQUID - 60);
   const live = now - ptr.seen < 140;
   const pdx = ptr.x - cx;
   const pdy = ptr.y - cy;
@@ -570,7 +571,7 @@ const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPo
   if (ms < W_SURGE) {
     // Water has almost no restoring force of its own: it holds a shape only
     // as long as it is being pushed into one.
-    const damp = Math.pow(0.03, dt);
+    const damp = Math.pow(0.012, dt);
     for (let i = 0; i < RIM_N; i += 1) {
       const l = ((i - 1) + RIM_N) % RIM_N;
       const r = (i + 1) % RIM_N;
@@ -578,13 +579,26 @@ const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPo
         const k = i * 2 + axis;
         const rest = m.rest[k];
         const here = m.rim[k];
-        // The neighbour chain: what holds the body together as a body.
-        const couple = ((m.rim[l * 2 + axis] + m.rim[r * 2 + axis]) * 0.5 - here) * 26;
-        let acc = (rest - here) * 14 + couple;
-        if (axis === 1) acc += 1500;                   // gravity: it melts
+        // Surface tension. It is the strongest thing in a liquid and it is
+        // what makes a melting body round instead of tearing into a shard:
+        // neighbours hold each other far harder than the shape holds itself.
+        const couple = ((m.rim[l * 2 + axis] + m.rim[r * 2 + axis]) * 0.5 - here)
+          * 44;
+        // What it is trying to be: the C, rounding off into a drop. A mark
+        // that melts into water stops being a mark on the way — the mouth
+        // closes because the shape it is aiming at closes.
+        const dl = Math.hypot(rest - cx, m.rest[k + 1 - axis] - cy) || 1;
+        const gx = cx + ((rest - cx) / dl) * R * 0.92;
+        const gy = cy + ((m.rest[k + 1 - axis] - cy) / dl) * R * 0.92;
+        const aim = axis === 0 ? mix(rest, gx, melt * 0.92) : mix(m.rest[k + 1 - axis], gy, melt * 0.92);
+        let acc = (aim - here) * mix(34, 11, melt) + couple;
+        if (axis === 1) {
+          // Gravity grows, and the lower it hangs the harder it pulls.
+          acc += mix(500, 1500, melt);
+        }
         // A surface wave travelling round the body, vertex by vertex — the
         // difference between water and a mask with a wobble on it.
-        acc += Math.sin(now / 300 + i * 0.62) * 300;
+        acc += Math.sin(now / 300 + i * 0.62) * mix(260, 520, melt);
         if (touch) {
           const dx = here - ptr.x;
           const dy = m.rim[k + 1 - axis] - ptr.y;
@@ -734,16 +748,15 @@ const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPo
   for (let i = 0; i < DRIPS; i += 1) {
     const o = i * 4;
     if (m.d[o] <= 0) continue;
+    // A run gathers speed as it goes, and it is done when it is off the frame.
     m.d[o + 1] += m.d[o + 2] * dt;
-    const col = Math.min(COLS - 1, Math.max(0, Math.floor((m.d[o] / W) * COLS)));
-    // A run is a drip on the glass: it slows, it wobbles, and it goes when it
-    // reaches the water it belongs to.
-    if (m.d[o + 1] > Math.min(H + 30, m.h[col] + 120) || m.d[o + 1] > H + 30) m.d[o] = 0;
+    m.d[o + 2] += 40 * dt;
+    if (m.d[o + 1] > H + 40) m.d[o] = 0;
   }
   if (ms > W_LIQUID && ms < W_DRAIN) {
     m.spawn -= dt;
     if (m.spawn <= 0) {
-      m.spawn = 0.05 + m.rnd() * 0.1;
+      m.spawn = 0.018 + m.rnd() * 0.05;
       const o = m.dnext * 4;
       m.dnext = (m.dnext + 1) % DRIPS;
       const x = 24 + m.rnd() * (W - 48);
@@ -910,11 +923,16 @@ const drawWater = (
   const scale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
   const R = BODY_R * scale;
 
-  // The plate. Black is the depth the water refracts — until the hero is
-  // handed over underneath, at which point it stops being drawn at all.
-  if (ms < W_SURGE) {
-    c.fillStyle = '#000000';
-    c.fillRect(0, 0, W, H);
+  // The plate. Black is the depth the water refracts. It does not go out on a
+  // frame — it lifts: the hero is handed over just underneath the water while
+  // the plate is still opaque, and then the black drains out of the shot at the
+  // speed of the sheet, which is what makes it a develop and not a cut.
+  if (ms < W_SURGE + 460) {
+    const lift = 1 - band(ms, W_SURGE - 200, W_SURGE + 460);
+    if (lift > 0.002) {
+      c.fillStyle = `rgba(0,0,0,${lift})`;
+      c.fillRect(0, 0, W, H);
+    }
   }
 
   /* ── the C, liquefying in place ─────────────────────────────────────── */
@@ -946,8 +964,8 @@ const drawWater = (
       // The body of it. Water has almost no colour of its own — what it has is
       // what it does to the light — so this is a cold tint and nothing more.
       const body = c.createLinearGradient(0, cy - R * 1.1, 0, cy + R * 1.1);
-      body.addColorStop(0, `rgba(255,255,255,${0.56 * wet})`);
-      body.addColorStop(0.36, `rgba(238,237,232,${0.4 * wet})`);
+      body.addColorStop(0, `rgba(255,255,255,${0.62 * wet})`);
+      body.addColorStop(0.36, `rgba(238,237,232,${0.46 * wet})`);
       body.addColorStop(0.78, `rgba(132,132,126,${0.26 * wet})`);
       body.addColorStop(1, `rgba(28,28,26,${0.3 * wet})`);
       c.fillStyle = body;
@@ -1022,14 +1040,38 @@ const drawWater = (
 
       // Its edge. A liquid silhouette is two lines: light caught on the
       // outside of the meniscus, and the dark it bends just inside that.
+      // What it is running off: strands pulling away from the underside, each
+      // with the drop it is about to become still hanging on the end of it.
+      if (wet > 0.2) {
+        for (let i = 0; i < RIM_N; i += 9) {
+          if (m.rim[i * 2 + 1] < cy + R * 0.3) continue;
+          const dx = m.rim[i * 2] + Math.sin(now / 300 + i) * 3;
+          const dy = m.rim[i * 2 + 1];
+          const len = 10 + ((i * 7) % 17) + wet * 12;
+          c.strokeStyle = `rgba(232,231,226,${0.34 * wet})`;
+          c.lineWidth = 1.4;
+          c.beginPath();
+          c.moveTo(dx, dy - 4);
+          c.lineTo(dx + Math.sin(now / 260 + i) * 2, dy + len);
+          c.stroke();
+          bead(c, dx, dy + len, 2.4 + ((i * 3) % 4), 0.7 * wet);
+        }
+      }
+
       spline(c, m.rim, RIM_N, true);
       c.lineJoin = 'round';
       c.lineWidth = 4.5;
       c.strokeStyle = `rgba(0,0,0,${0.16 * wet})`;
       c.stroke();
+      // The rim light: a soft bloom under a hard line, which is what a wet edge
+      // does when it is the only lit thing in the frame.
       spline(c, m.rim, RIM_N, true);
-      c.lineWidth = 1.9;
-      c.strokeStyle = `rgba(255,255,255,${0.78 * wet})`;
+      c.lineWidth = 7;
+      c.strokeStyle = `rgba(255,255,255,${0.12 * wet})`;
+      c.stroke();
+      spline(c, m.rim, RIM_N, true);
+      c.lineWidth = 2.2;
+      c.strokeStyle = `rgba(255,255,255,${0.85 * wet})`;
       c.stroke();
     }
   }
@@ -1068,7 +1110,7 @@ const drawWater = (
     // the only thing in the frame, so it has to carry its own light; over the
     // photograph it is an edge, a distortion and a net of caustics — not mist.
     const under = band(ms, W_SURGE - 150, W_SURGE + 560);
-    const sheet = mix(0.74, 0.34, under);
+    const sheet = mix(0.42, 0.3, under);
     // Deep water is dark water. On the plate the sheet has to stay lit or the
     // frame goes black; over the photograph it takes the light away instead.
     const floor = Math.round(mix(150, 14, under));
@@ -1084,19 +1126,32 @@ const drawWater = (
 
     // Glints lying on the surface: hard ends, no fade. Water mirrors the sky in
     // shapes, and a shape stops somewhere.
-    for (let i = 0; i < 8; i += 1) {
+    for (let i = 0; i < 14; i += 1) {
       const t = ((now / (2400 + i * 620) + i * 0.371) % 1);
       const gx = t * (W + 360) - 180;
       const col = Math.min(COLS - 1, Math.max(0, Math.floor((gx / W) * COLS)));
       const gy = m.h[col] + 3 + (i % 3) * 3;
       if (gy < top || gy > H) continue;
       const len = 54 + (i % 5) * 46;
-      c.strokeStyle = `rgba(255,255,255,${0.3 * (1 - under * 0.3)})`;
+      c.strokeStyle = `rgba(255,255,255,${0.5 * (1 - under * 0.3)})`;
       c.lineWidth = 1.4 + (i % 2) * 0.6;
       c.beginPath();
       c.moveTo(gx - len / 2, gy);
       c.lineTo(gx + len / 2, gy);
       c.stroke();
+    }
+
+    // A litre of water in the frame catches the light in swells, not in one
+    // even ramp: broad bands of it, drifting.
+    for (let i = 0; i < 4; i += 1) {
+      const bw = (H - top) * 0.26;
+      const by = top + ((i * 0.31 + now / 5200) % 1) * (H - top + bw) - bw;
+      const g2 = c.createLinearGradient(0, by, 0, by + bw);
+      g2.addColorStop(0, 'rgba(255,255,255,0)');
+      g2.addColorStop(0.5, `rgba(255,255,255,${0.07 * (1 - under * 0.4)})`);
+      g2.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g2;
+      c.fillRect(-12, by, W + 24, bw);
     }
 
     // The band of dark right under the surface. Water bends the light coming
@@ -1179,9 +1234,9 @@ const drawWater = (
     }
 
     // Caustics: the bright net that lives under the surface.
-    for (let i = 0; i < 7; i += 1) {
-      const y0 = top + (H - top) * ((i + 0.7) / 8);
-      c.strokeStyle = `rgba(255,255,255,${0.13 + 0.06 * Math.sin(now / 480 + i)})`;
+    for (let i = 0; i < 11; i += 1) {
+      const y0 = top + (H - top) * ((i + 0.7) / 12);
+      c.strokeStyle = `rgba(255,255,255,${0.3 + 0.12 * Math.sin(now / 480 + i)})`;
       c.lineWidth = 2 - (i % 3) * 0.5;
       c.beginPath();
       for (let px = -12; px <= W + 12; px += W / 26) {
@@ -1907,7 +1962,7 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         // The handoff is the frame the sheet closes over the viewport: the
         // hero's rain pane is already decoded underneath, and the water that
         // has just filled the screen starts draining off it on the next frame.
-        if (!revealed && t >= T.water[0] + W_SURGE) {
+        if (!revealed && t >= T.water[0] + W_SURGE - 200) {
           revealed = true;
           revealRef.current();
         }
