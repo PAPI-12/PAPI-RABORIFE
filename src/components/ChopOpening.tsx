@@ -361,7 +361,7 @@ const W_DRAIN = 3600;
  * of painting water over a photograph.
  */
 /** The hole in the doors starts opening here, in water-phase milliseconds. */
-const V_START = 260;
+const V_START = 300;
 /** ...and the shot owns the whole frame by here. */
 const V_GROW = 1180;
 /** The clip is played a little ahead of real time: 10 s of water, 8 s on screen. */
@@ -946,7 +946,9 @@ const drawFootage = (
   const dx = (W - dw) / 2;
   const dy = (H - dh) / 2;
   if (alpha > 0.004) {
-    const rad = mix(R * 0.72, Math.hypot(W, H) * 0.62, k);
+    // far enough out that the last corner of the frame is covered before the
+    // lens stops being a lens
+    const rad = mix(R * 0.72, Math.hypot(W, H) * 0.78, k);
     c.save();
     c.globalAlpha = alpha;
     c.imageSmoothingEnabled = true;
@@ -1040,8 +1042,8 @@ const drawWater = (
       const apart = split * R * 1.02;
       const swing = split * 0.66;
       // and it lets go of them: the shot widens and the handles go into it
-      const hang = (1 - band(ms, W_LIQUID + 80, W_LIQUID + 380)) * (1 - cover) ** 2;
-      for (let i = 0; i < 2; i += 1) {
+      const hang = (1 - band(ms, W_LIQUID - 40, W_LIQUID + 240)) * (1 - cover) ** 1.4;
+      for (let i = 0; i < 2 && hang > 0.02; i += 1) {
         const dir = i === 0 ? 1 : -1;
         // The two halves are the handles: they leave the centre together and
         // swing out, and the dark they were covering comes up between them.
@@ -1050,22 +1052,23 @@ const drawWater = (
         c.rotate(rot + dir * swing);
         c.globalAlpha = hang;
         c.scale(scale, scale);
-        if (cover > 0) {
-          // Once the shot is behind them the halves are between the camera and
-          // the light: they stop being lime and become the shadow of the door.
-          c.fillStyle = `rgba(0,0,0,${0.88 * hang})`;
+        const g = c.createLinearGradient(-101, -101, 101, 101);
+        g.addColorStop(0, i === 0 ? '#e9f7b6' : css(CHOP_LIME));
+        g.addColorStop(0.5, css(CHOP_LIME));
+        g.addColorStop(1, i === 0 ? '#8fb015' : '#6c8a10');
+        c.fillStyle = g;
+        c.fill(shapes.parts[0][i]);
+        // the machined edge the split leaves behind
+        c.lineWidth = 2.4 / scale;
+        c.strokeStyle = 'rgba(255,255,255,0.5)';
+        c.stroke(shapes.parts[0][i]);
+        // As the shot comes through, the halves are between the camera and the
+        // light: the lime goes to the shadow of a door, and then to nothing.
+        const shadow = Math.min(1, cover * 2.6);
+        if (shadow > 0.004) {
+          c.globalAlpha = hang * shadow;
+          c.fillStyle = '#000';
           c.fill(shapes.parts[0][i]);
-        } else {
-          const g = c.createLinearGradient(-101, -101, 101, 101);
-          g.addColorStop(0, i === 0 ? '#e9f7b6' : css(CHOP_LIME));
-          g.addColorStop(0.5, css(CHOP_LIME));
-          g.addColorStop(1, i === 0 ? '#8fb015' : '#6c8a10');
-          c.fillStyle = g;
-          c.fill(shapes.parts[0][i]);
-          // the machined edge the split leaves behind
-          c.lineWidth = 2.4 / scale;
-          c.strokeStyle = 'rgba(255,255,255,0.5)';
-          c.stroke(shapes.parts[0][i]);
         }
         c.restore();
       }
