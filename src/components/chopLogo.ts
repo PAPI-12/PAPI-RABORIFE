@@ -21,7 +21,7 @@ export const CHOP = [
       'M5.5 3.5H83V99.5H5.5Z',
     ],
   },
-  { // O — a full disc, halved by CHOP_SEAM until the vault opens.
+  { // O — a full disc. No cut, no seam: the wordmark is whole.
     x: 93, y: 0,
     parts: ['M-97 0A97 97 0 1 1 97 0A97 97 0 1 1 -97 0Z'],
   },
@@ -34,8 +34,6 @@ export const CHOP = [
   },
 ] as const;
 
-/** The cut that halves the O while it is cream, level with C's and H's. */
-export const CHOP_SEAM = { h: 8 } as const;
 export const CHOP_O_RADIUS = 97;
 
 export const CHOP_BONE = [235, 235, 226] as const;

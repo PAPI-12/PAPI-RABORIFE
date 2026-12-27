@@ -34,100 +34,6 @@ const coverOf = (img: HTMLImageElement, boxW: number, boxH: number): Cover | nul
   return { ox: (boxW - dw) * (posX / 100), oy: (boxH - dh) * (posY / 100), dw, dh, scale };
 };
 
-/**
- * THE GLASS.
- *
- * Condensation, painted — never a second photograph of him. It is what the
- * cursor squeegees away: a veil of beads and a few slow runs, all of it
- * semi-transparent, so the portrait underneath is always the picture and the
- * wipe is a clearing of the glass rather than a swap of one image for another.
- *
- * Deterministic: the same seed paints the same beads at any size, so a resize,
- * a restore from a minimised window or a remount puts back exactly the glass
- * that was there, under exactly the wipe that had been made in it.
- */
-const seedRandom = (seed: number) => {
-  let s = seed >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-};
-
-const paintCondensation = (f: CanvasRenderingContext2D, W: number, H: number) => {
-  const r = seedRandom(0x9e3779b9);
-  const minDim = Math.min(W, H);
-  const unit = Math.max(0.78, minDim / 760);
-
-  // The breath on the glass: a film of moisture, thicker where it pools.
-  const veil = f.createLinearGradient(0, 0, 0, H);
-  veil.addColorStop(0, 'rgba(236,238,240,0.12)');
-  veil.addColorStop(0.45, 'rgba(236,238,240,0.05)');
-  veil.addColorStop(1, 'rgba(236,238,240,0.14)');
-  f.fillStyle = veil;
-  f.fillRect(0, 0, W, H);
-
-  // Runs: the drops that got too heavy and went down the glass.
-  const runs = Math.max(4, Math.round(W / 190));
-  f.lineCap = 'round';
-  for (let i = 0; i < runs; i += 1) {
-    const x = r() * W;
-    const y0 = H * (0.28 + r() * 0.55);
-    const len = H * (0.08 + r() * 0.3);
-    const width = (1 + r() * 3.4) * unit;
-    const g = f.createLinearGradient(x, y0, x, y0 + len);
-    g.addColorStop(0, 'rgba(250,251,252,0.34)');
-    g.addColorStop(0.45, 'rgba(250,251,252,0.16)');
-    g.addColorStop(1, 'rgba(250,251,252,0)');
-    f.strokeStyle = g;
-    f.lineWidth = width;
-    f.beginPath();
-    f.moveTo(x, y0);
-    f.bezierCurveTo(x + (r() - 0.5) * 16, y0 + len * 0.4, x + (r() - 0.5) * 16, y0 + len * 0.72, x, y0 + len);
-    f.stroke();
-  }
-
-  // Beads: the body of the condensation, settled low as the film pools. A
-  // bead is not a white dot — it is clear water: a bright rim where the light
-  // bends at its edge, a shadowed centre that carries the glass behind it, and
-  // one specular point where the room is in it.
-  const count = Math.max(600, Math.min(2200, Math.round((W * H) / 780)));
-  for (let i = 0; i < count; i += 1) {
-    const x = r() * W;
-    const y = Math.pow(r(), 1.3) * H;
-    const rad = (1 + Math.pow(r(), 2.2) * 6.6) * unit;
-    const a = 0.3 + r() * 0.55;
-
-    // the fog thickening where the water gathers
-    const halo = f.createRadialGradient(x, y, rad * 0.5, x, y, rad * 2.2);
-    halo.addColorStop(0, `rgba(242,245,247,${(a * 0.16).toFixed(3)})`);
-    halo.addColorStop(1, 'rgba(242,245,247,0)');
-    f.fillStyle = halo;
-    f.beginPath();
-    f.arc(x, y, rad * 2.2, 0, Math.PI * 2);
-    f.fill();
-
-    // the water: dark centre, bright edge, the light of the room in the rim
-    const body = f.createRadialGradient(x, y, 0, x, y, rad);
-    body.addColorStop(0, `rgba(74,86,96,${(a * 0.16).toFixed(3)})`);
-    body.addColorStop(0.62, `rgba(120,134,144,${(a * 0.1).toFixed(3)})`);
-    body.addColorStop(0.86, `rgba(255,255,255,${(a * 0.5).toFixed(3)})`);
-    body.addColorStop(1, 'rgba(255,255,255,0)');
-    f.fillStyle = body;
-    f.beginPath();
-    f.arc(x, y, rad, 0, Math.PI * 2);
-    f.fill();
-
-    // the specular point
-    if (rad > 1.9) {
-      f.fillStyle = `rgba(255,255,255,${(a * 0.85).toFixed(3)})`;
-      f.beginPath();
-      f.arc(x - rad * 0.3, y - rad * 0.34, Math.max(0.4, rad * 0.2), 0, Math.PI * 2);
-      f.fill();
-    }
-  }
-};
-
 /** The stud, in normalised photograph coordinates: the centre of his lobe.
     Measured against the shipped 1920×1353 plate — re-measured when the
     hi-res plate replaced the original, which shifted the ear ~10 px left
@@ -193,6 +99,7 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
   const earringRef = useRef<HTMLDivElement>(null);
   const eraserRef = useRef<HTMLCanvasElement>(null);
   const photoRef = useRef<HTMLImageElement>(null);
+  const paneImgRef = useRef<HTMLImageElement>(null);
   /**
    * The memory of the rain pane, for as long as this page is open. Lives
    * outside the canvas effect so it survives everything that rebuilds the
@@ -277,12 +184,14 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
     let timer = 0;
     /**
-     * Once this visit has a real desktop pane, it KEEPS it. A window dragged
-     * narrow, a pointer/hover media query flickering (hybrid laptops,
-     * docking, remote desktops) or a minimise must never take the rain away
-     * — the rules decide when it goes, not the environment. Phones and
-     * tablets never qualify in the first place; an explicit reduced-motion
-     * preference is the only thing that switches it off again.
+     * Once this visit has the pane, it KEEPS it. A window dragged narrow, a
+     * media query flickering (hybrid laptops, docking, remote desktops) or a
+     * minimise must never take the rain away — the rules decide when it goes,
+     * not the environment. Desktop AND tablet qualify: a tablet has no hover
+     * and no fine pointer, but it has a thumb, and the wipe follows a thumb
+     * as happily as a cursor. Phones are too narrow to wipe on; an explicit
+     * reduced-motion preference is the only thing that switches it off
+     * again.
      */
     let established = false;
     const evaluate = () => {
@@ -290,7 +199,7 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
       // is not a phone, and must never tear the pane down: decide again once
       // the window is genuinely back.
       if (document.hidden || window.innerWidth < 1) return;
-      if (fine.matches && hover.matches && window.innerWidth >= 768) established = true;
+      if (window.innerWidth >= 768) established = true;
       setInteractive(established && !reduce.matches);
     };
     const settle = () => {
@@ -566,13 +475,21 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
     };
 
     /**
-     * Paint the glass over the photograph. Nothing of him is drawn here — the
-     * plate under the canvas is the only copy of the portrait on the page, and
-     * the wipe clears the water off it rather than uncovering a second one.
+     * Lay the rain pane onto the canvas at the exact rectangle `object-fit:
+     * cover` has given the photograph underneath — the pane was built on the
+     * same plate, so one geometry places both. Returns true when the pane is
+     * actually showing rain — false while either plate is still decoding, in
+     * which case the pane stays empty and is repainted on the image's load.
      */
     const drawPane = (f: CanvasRenderingContext2D) => {
-      if (boxW < 8 || boxH < 8) return false;
-      paintCondensation(f, boxW, boxH);
+      const photo = photoRef.current;
+      const pane = paneImgRef.current;
+      if (!photo || !pane || !pane.complete || !pane.naturalWidth) return false;
+      const geo = coverOf(photo, boxW, boxH);
+      if (!geo) return false;
+      f.imageSmoothingEnabled = true;
+      f.imageSmoothingQuality = 'high';
+      f.drawImage(pane, geo.ox, geo.oy, geo.dw, geo.dh);
       return true;
     };
 
@@ -708,9 +625,9 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
       })
       .catch(() => {});
 
-    // The glass is painted when the photograph has decoded, so it is never
-    // drawn over an empty box and then repainted under the visitor's cursor.
-    const plates = [photoRef.current].filter(
+    // The pane is painted when the rain plate has decoded; the photograph's
+    // decode matters too, because its cover geometry is what places the pane.
+    const plates = [paneImgRef.current, photoRef.current].filter(
       (el): el is HTMLImageElement => !!el && !el.complete,
     );
     const onImgLoad = () => paintPane();
@@ -1058,16 +975,33 @@ const Hero: React.FC<{ sealed?: boolean }> = ({ sealed = false }) => {
           style={{ opacity: 0 }}
           aria-hidden
         />
-        {/* The glass is a DESKTOP effect, and only a desktop effect: a pane of
-            condensation painted straight onto the canvas, so the cursor ring
-            and the flying letters can squeegee it away and clear the portrait
-            underneath. There is no rain photograph anywhere — one plate of him
-            on the page, one copy, no seam to slip. Touch, coarse-pointer and
-            reduced-motion visitors land on the clean photograph: there is
-            nothing to wipe with, so condensation they cannot clear is not an
-            effect, it is a smudge. */}
+        {/* The rain pane is a DESKTOP effect, and only a desktop effect: the
+            original photograph seen through a rained-on window, drawn onto a
+            canvas so the cursor ring and the flying letters can squeegee it
+            away and reveal the sharp portrait underneath. The plate itself is
+            a hidden <img> so the browser decodes it (and the preload in
+            index.html is honoured); the canvas is the only thing on screen.
+            Touch, coarse-pointer and reduced-motion visitors land on the
+            clean photograph — there is nothing to wipe with, so an erasable
+            pane is not an effect, it is a photograph they can never uncover. */}
         {interactive && (
-          <canvas ref={eraserRef} className="hero-rain absolute inset-0 w-full h-full pointer-events-none z-[3]" aria-hidden />
+          <>
+            <img
+              ref={paneImgRef}
+              src="/images/hero-rain-pane-1920.webp"
+              srcSet="/images/hero-rain-pane-1280.webp 1280w, /images/hero-rain-pane-1920.webp 1920w, /images/hero-rain-pane-2560.webp 2559w"
+              sizes="max(100vw, 142svh, 767px)"
+              alt=""
+              aria-hidden
+              className="hero-pane-plate absolute inset-0 h-full w-full object-cover opacity-0 pointer-events-none"
+              width="1920"
+              height="1353"
+              loading="eager"
+              decoding="async"
+              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+            />
+            <canvas ref={eraserRef} className="hero-rain absolute inset-0 w-full h-full pointer-events-none z-[3]" aria-hidden />
+          </>
         )}
       </div>
 

@@ -53,28 +53,30 @@ const click = (window, el) =>
   const { window } = await boot('/');
   const hero = window.document.getElementById('hero');
   const photos = [...hero.querySelectorAll('img.hero-photo')];
-  const imgs = [...hero.querySelectorAll('img')];
-  // One plate of him and only one. The glass over it is painted condensation,
-  // so there is no second picture on the page to slip against the photograph.
+  const panes = [...hero.querySelectorAll('img.hero-pane-plate')];
+  // One photograph, never two crops. The rain pane is a plate built on that
+  // photograph and is decoded, not shown — the canvas draws it.
   check('hero shows exactly one photograph', photos.length === 1, `found ${photos.length}`);
-  check('hero holds exactly one <img> in total', imgs.length === 1, `found ${imgs.length}`);
   check('the photograph is the original portrait',
     /hero-landscape-\d+\.webp/.test(photos[0]?.getAttribute('src') || ''), photos[0]?.getAttribute('src') || 'none');
   check('the photograph is not a re-rendered scene',
     !/rain|clear/.test(photos[0]?.getAttribute('src') || ''));
-  check('no hidden pane plate drifts under the glass', imgs.every(i => !/hero-pane-plate/.test(i.className)));
+  check('desktop mounts the rain pane plate, hidden', panes.length === 1 && /\bopacity-0\b/.test(panes[0].className),
+    `${panes.length} pane plates`);
   check('hero has no <picture> art-direction switch',
     hero.querySelectorAll('picture').length === 0 && hero.querySelectorAll('source').length === 0);
   // The section is the viewport, edge to edge, on the pale ground the shot was
-  // filmed against — no max-width, no aspect box, no black behind the picture.
+  // filmed against — no max-width, no aspect box.
   const box = hero.className;
   check('hero spans the whole viewport', /\bw-screen\b/.test(box) && /\bh-screen\b/.test(box), box);
   check('hero clips its own overflow and is positioned', /\boverflow-hidden\b/.test(box) && /\brelative\b/.test(box), box);
-  check('hero sits on the pale ground, not on black', /bg-\[#e6e4de\]/.test(box) && !/bg-\[#000000\]/.test(box), box);
+  check('hero sits on the pale ground', /bg-\[#e6e4de\]/.test(box), box);
   check('no max-width or aspect box squeezes the hero', !/max-w-|aspect-/.test(box), box);
-  check('the photograph is cover-fitted to the same box', /\bobject-cover\b/.test(photos[0]?.className || ''),
-    photos[0]?.className || 'none');
-  for (const img of photos) {
+  const ratio = (img) => Number(img.getAttribute('width')) / Number(img.getAttribute('height'));
+  check('the pane shares the photograph\'s plate geometry',
+    panes.length === 1 && Math.abs(ratio(panes[0]) - ratio(photos[0])) < 0.002,
+    [...photos, ...panes].map(i => `${i.getAttribute('width')}x${i.getAttribute('height')}`).join(' | '));
+  for (const img of [...photos, ...panes]) {
     const families = new Set([...(img.getAttribute('srcset') || '').matchAll(/\/images\/([a-z-]+?)-\d+\.webp/g)].map((m) => m[1]));
     check(`every srcset width of ${families.values().next().value || '?'} is the same photograph`, families.size === 1,
       [...families].join(', ') || 'none');
@@ -255,14 +257,8 @@ const click = (window, el) =>
   // built on the original photograph, drawn once.
   check('no computed glass field is painted',
     !/createImageData|octaves|blooms|putImageData/.test(hero));
-  // The glass is CONDENSATION, painted — not a second photograph of him. One
-  // plate of the portrait on the page, one copy: nothing on the canvas can
-  // slip against the photograph underneath it, because nothing on the canvas
-  // is a picture of him at all.
-  check('the glass is painted, never a second plate of the portrait',
-    /paintCondensation\(/.test(hero) && !/hero-rain-pane/.test(hero) && !/drawImage\(pane/.test(hero));
-  check('the rain-pane plate is gone from the hero and from the document head',
-    !fs.readFileSync(new URL('../../index.html', import.meta.url), 'utf8').includes('hero-rain-pane'));
+  check('the pane is drawn from the rain-pane plate',
+    /drawImage\(pane/.test(hero) && /hero-rain-pane-\d+\.webp/.test(hero));
   check('the base photograph is the original, and the re-rendered scenes are gone',
     /hero-landscape-\d+\.webp/.test(hero) && !/hero-rain-window|hero-clear/.test(hero));
   check('the re-rendered plates are no longer shipped',
@@ -272,8 +268,8 @@ const click = (window, el) =>
     /destination-out/.test(wipe) && !/putImageData/.test(wipe));
   check('the droplets and the blur are baked in, not a runtime filter',
     !/filter:\s*(blur|backdrop)/i.test(hero) && !/backdrop-filter/.test(hero) && /\.hero-photo\s*\{[^}]*filter:\s*none/.test(css));
-  check('there is no hidden plate element left to drift',
-    !/\.hero-pane-plate/.test(css) && !/hero-pane-plate/.test(hero));
+  check('the pane plate is never visible itself',
+    /\.hero-pane-plate\s*\{[^}]*visibility:\s*hidden/.test(css));
 }
 
 /* The hero's wipe lifecycle is exercised by hero.mjs. */

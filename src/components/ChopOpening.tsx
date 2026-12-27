@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useScrollLock } from '../hooks/useScrollLock';
-import { CHOP, CHOP_BONE, CHOP_LIME, CHOP_O_RADIUS, CHOP_SEAM, CHOP_TAGLINE } from './chopLogo';
+import { CHOP, CHOP_BONE, CHOP_LIME, CHOP_O_RADIUS, CHOP_TAGLINE } from './chopLogo';
 import { createVaultSound, type VaultSound } from './vaultSound';
 
 /**
@@ -13,14 +13,13 @@ import { createVaultSound, type VaultSound } from './vaultSound';
  * into the next. Each notch clicks past under the hand; each letter that
  * lands clicks home.
  *
- * When P lands the letters close up into the wordmark and the cut in the O
- * heals. Then the C wakes, and the other three shrink back as it opens its
- * mouth: it runs the length of the word eating them, H then O then P, carries
- * on past the end, changes direction and arcs back into the dead centre of
- * the screen — charging from bone to lime as it goes, swelling as it travels.
- * The water inside it bursts through the screen, the splash hangs, then draws
- * back onto the pane and the homepage is behind it: the rain, wet, waiting to
- * be wiped.
+ * When P lands the letters close up into the wordmark — solid, sealed, no
+ * cuts through any of them. Then the C wakes, and the other three stand their
+ * ground as it opens its mouth: it runs the length of the word eating them, H
+ * then O then P, charging from bone to lime as it goes, and carries straight
+ * on out through the right wall. It never comes back to the middle. The room
+ * it leaves behind is empty, the water comes up into it, and the homepage is
+ * behind that: the rain, wet, waiting to be wiped.
  *
  * Or they press Skip. The choice is offered from the first frame.
  *
@@ -1055,38 +1054,12 @@ const drawWater = (
   // reverse — the hero it lands on.
   if (clip) {
     const rise = inOut(band(ms, 0, V_RISE));
-    // While the tank is filling there is still a room, and the mark is still
-    // standing in it — the water comes up over it and takes it.
+    // While the tank is filling there is only the room: the mark has already
+    // left through the right wall, and nothing is waiting in the middle of the
+    // screen for the water to take.
     if (rise < 1) {
       c.fillStyle = '#000';
       c.fillRect(0, 0, W, H);
-      // The mark does not arrive at the centre and sit there: it swells as the
-      // water takes hold of it, and only then comes apart. The expansion is
-      // what makes it read as being swallowed rather than merely dissolving.
-      const swell = mix(1, 1.55, inOut(band(ms, 40, 660)));
-      const eaten = band(rise, 0.5, 0.98);
-      drawC(
-        c, shapes, cx, cy, scale * swell, Math.PI, css(CHOP_LIME), MOUTH_LOGO,
-        1 - band(rise, 0.86, 1),
-      );
-      // And it goes to pieces as the water takes it. The holes are the room
-      // showing through the mark, so nothing has to be masked: black on black.
-      if (eaten > 0) {
-        const rr = R * 1.08;
-        c.fillStyle = '#000';
-        for (let i = 0; i < 320; i += 1) {
-          const a = ((i * 2.399963) % TAU);
-          const rad = Math.sqrt((i % 97) / 97) * rr;
-          const px = cx + Math.cos(a + i * 0.37) * rad;
-          const py = cy + Math.sin(a * 1.13 + i * 0.21) * rad * 1.05;
-          const grow = Math.min(1, Math.max(0, eaten * 1.6 - ((i % 97) / 97) * 0.75));
-          if (grow <= 0) continue;
-          const size = R * 0.075 * grow * (0.5 + ((i * 37) % 11) / 11);
-          c.beginPath();
-          c.arc(px, py + grow * R * 0.12, size, 0, TAU);
-          c.fill();
-        }
-      }
     }
     // and the tank coming up over it until there is nothing but the shot
     drawFootage(c, clip, W, H, now, ms);
@@ -1491,7 +1464,16 @@ const drawC = (
   c.clip('evenodd');
 
   c.fillStyle = fill;
-  shapes.parts[0].forEach((p) => c.fill(p));
+  // Two halves, sealed into one body: the C is a disc with a mouth, not a disc
+  // with a slot through the middle of it.
+  shapes.parts[0].forEach((p) => {
+    c.fill(p);
+    c.lineWidth = SEAM_SEAL;
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.strokeStyle = fill;
+    c.stroke(p);
+  });
   c.restore();
 };
 
@@ -1501,9 +1483,9 @@ const drawC = (
  *
  * The run is ONE straight corridor across the word, walked at a constant pace
  * — the way a Pac-Man walks a corridor. It does not crawl from letter to
- * letter, it does not bank into the turn, and it never changes size on the
- * move: it reaches the end of the corridor, flips on the spot, and comes back
- * along the same line to the middle of the screen.
+ * letter, it does not bank, it never changes size on the move, and it does not
+ * turn round: it eats the word on its way past and carries straight on out
+ * through the right wall of the page.
  *
  * The letters go down where the mouth actually arrives (`eats` is derived
  * from the same geometry that moves the C), so the bite and the letter can
@@ -1550,25 +1532,23 @@ const drawDevour = (
   c.fillRect(0, 0, W, H);
 
   const base = L.logo;
-  const homeX = W / 2;
   const homeY = H / 2;
   const run = runOf(L, W);
 
-  // One corridor, walked out and walked back — a straight line, at one pace,
-  // at one size.
+  // One corridor, walked out and OFF THE PAGE. The mark does not turn back
+  // towards the middle of the screen: it eats the word on its way past and
+  // keeps going, so the last thing the room sees of it is its back leaving
+  // through the right wall. Straight line, one pace, one size.
+  const exitX = W + 101 * base * 2;
   const x = u <= RUN_END
     ? mix(run.startX, run.turnX, u / RUN_END)
-    : mix(run.turnX, homeX, band(u, RUN_END, 1));
+    : mix(run.turnX, exitX, inOut(band(u, RUN_END, 1)));
   const y = homeY;
-  // The whole mark is symmetric under a half turn, so facing the other way is
-  // simply a rotation of the mouth: the body never flips or distorts.
-  const dir = u <= RUN_END ? 0 : Math.PI;
+  // It never turns: the mouth stays on the leading edge all the way out.
+  const dir = 0;
 
-  // The swell is the only change of scale in the devour, and it happens
-  // standing still in the middle once the eating is done.
-  const grow = inOut(band(u, 0.88, 1));
-  const endScale = Math.min((H * 0.66) / C_UNIT_H, (W * 0.8) / C_UNIT_W);
-  const scale = mix(base, endScale, grow);
+  // One size, from the first frame to the frame it leaves on.
+  const scale = base;
 
   // The jaw works all the way along the corridor, is flung open as the mouth
   // arrives at a letter, and SNAPS SHUT on it — the chomp is the bite. Then it
@@ -1626,22 +1606,20 @@ const drawDevour = (
     c.globalAlpha = 1 - swallow;
     // The O has already turned lime; the rest are still bone.
     c.fillStyle = css(i === O ? rgb(CHOP_BONE, CHOP_LIME, 1) : CHOP_BONE);
-    shapes.parts[i].forEach((p) => c.fill(p));
+    shapes.parts[i].forEach((p) => {
+      c.fill(p);
+      // Sealed, like the wordmark they were standing in: four solid letters,
+      // never four letters with slots cut through them.
+      c.lineWidth = SEAM_SEAL;
+      c.lineJoin = 'round';
+      c.lineCap = 'round';
+      c.strokeStyle = c.fillStyle;
+      c.stroke(p);
+    });
     c.restore();
   });
 
-  // Light spilling off it once it is at size — behind, not over, the mark.
-  if (grow > 0.5) {
-    const breath = ((grow - 0.5) / 0.5) * (1 - band(u, 0.95, 1));
-    const gr = c.createRadialGradient(x, y, scale * 30, x, y, scale * 210);
-    gr.addColorStop(0, `rgba(193,230,33,${0.28 * breath})`);
-    gr.addColorStop(1, 'rgba(193,230,33,0)');
-    c.globalAlpha = 1;
-    c.fillStyle = gr;
-    c.fillRect(0, 0, W, H);
-  }
-
-  const aura = 1 + 0.05 * (1 - grow * 0.45) + 0.012 * Math.sin(now / 140);
+  const aura = 1 + 0.012 * Math.sin(now / 140);
   drawC(c, shapes, x, y, scale * aura, dir, css(body), mouth + 5, 0.16);
   drawC(c, shapes, x, y, scale, dir, css(body), mouth, 1);
   c.globalAlpha = 1;
@@ -1667,9 +1645,6 @@ const drawVault = (
   const joinX = inOut(span(t, [T.join[0], mix(T.join[0], T.join[1], 0.7)]));
   const joinY = inOut(span(t, [mix(T.join[0], T.join[1], 0.4), T.join[1]]));
   const lime = inOut(span(t, T.lime));
-  // The blades. Nothing is cut until the word is whole and standing: then the
-  // logo is chopped, and the cuts it has always had open up in it.
-  const chop = inOut(span(t, T.chop));
 
   const base = mix(L.dial, L.logo, join);
   const at = (i: number): [number, number] => [
@@ -1765,7 +1740,11 @@ const drawVault = (
     c.globalAlpha = enter * mix(1, mix(0.28, 1, d.lit), Math.min(1, span(t, T.join) * 2.5));
     const body = i === O ? CHOP_BONE.map((b, k) => mix(b, CHOP_LIME[k], lime)) : CHOP_BONE;
     c.fillStyle = css(body);
-    const seal = 1 - chop;
+    // The mark is ONE piece. The blades used to take this outline away and
+    // leave the cuts showing; the cuts are not part of the wordmark, so the
+    // seal stays on and the letters read solid from the first frame to the
+    // last.
+    const seal = 1;
     shapes.parts[i].forEach((path, k) => {
       c.save();
       if (i === P && k === 1) c.translate(BOLT * (1 - inOut(span(t, T.bolt))), 0);
@@ -1782,13 +1761,6 @@ const drawVault = (
       }
       c.restore();
     });
-    // The cut across the O. It heals as the O turns lime.
-    if (i === O && lime < 1 && chop > 0.001) {
-      const h = CHOP_SEAM.h * (1 - lime) * chop;
-      c.globalAlpha = 1;
-      c.fillStyle = '#000000';
-      c.fillRect(-100, -h / 2, 200, h);
-    }
     c.restore();
     c.restore();
   });

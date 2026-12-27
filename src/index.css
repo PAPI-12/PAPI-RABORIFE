@@ -280,6 +280,12 @@ html.lenis body {
     object-position: 50% 46%;
   }
 }
+/* The rain pane's plate. It exists only to be decoded — the canvas draws it,
+   so it must never be visible or take a hit. */
+.hero-pane-plate {
+  visibility: hidden;
+}
+
 /* ── The CULTURE LED CREATIVE ring ────────────────────────────────────
    The ring IS the label: CULTURE LED CREATIVE loops around the size of the O
    in AWESOMENESS. There is no lime rim and no second circle — the site's
