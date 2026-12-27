@@ -2084,14 +2084,14 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
         </div>
       </div>
 
-      {/* Under the dials: the combination as a bank of number wheels. */}
+      {/* Under the dials: four letters. Only the one being turned carries an
+          instrument — a degree drum and a bar — so there is one thing to read. */}
       <div
         ref={readoutRef}
         aria-hidden
         className="chop-combo pointer-events-none absolute inset-x-0 top-0 flex justify-center"
       >
         <div className="chop-combo-rail">
-          <span className="chop-combo-label">Combination</span>
           <div className="chop-combo-cells">
             {LETTERS.map((letter, i) => (
               <React.Fragment key={letter}>
