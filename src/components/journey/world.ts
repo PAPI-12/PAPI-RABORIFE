@@ -181,6 +181,115 @@ const human = (e: Emit, base: Vec3, s: number, n: number, seed: number, lean = 0
   seg(e, [x + s * 0.19, y + s * 0.72, z], [x + s * 0.3, y + s * 0.52, z + s * 0.12], limb, seed + 411, s * 0.012);
 };
 
+/** A cable between two poles, sagging the way a cable does. */
+const catenary = (e: Emit, a: Vec3, b: Vec3, sag: number, n: number, seed: number): void => {
+  for (let k = 0; k < n; k += 1) {
+    const t = k / Math.max(1, n - 1);
+    e(
+      a[0] + (b[0] - a[0]) * t + jit(seed + k, 301, 0.03),
+      a[1] + (b[1] - a[1]) * t - Math.sin(Math.PI * t) * sag + jit(seed + k, 302, 0.03),
+      a[2] + (b[2] - a[2]) * t + jit(seed + k, 303, 0.03),
+    );
+  }
+};
+
+/** A tree: a stem of grain and a canopy of it. */
+const tree = (e: Emit, c: Vec3, h: number, r: number, n: number, seed: number): void => {
+  const trunk = Math.max(3, Math.round(n * 0.14));
+  for (let k = 0; k < trunk; k += 1) {
+    e(c[0] + jit(seed + k, 311, 0.05), c[1] + (k / trunk) * h * 0.52, c[2] + jit(seed + k, 312, 0.05));
+  }
+  const canopy = Math.max(4, n - trunk);
+  for (let k = 0; k < canopy; k += 1) {
+    const a = hash(seed + k, 313) * Math.PI * 2;
+    const b = Math.acos(hash(seed + k, 314) * 2 - 1);
+    const rr = Math.cbrt(hash(seed + k, 315)) * r;
+    e(
+      c[0] + Math.sin(b) * Math.cos(a) * rr,
+      c[1] + h * 0.52 + Math.cos(b) * rr * 0.85,
+      c[2] + Math.sin(b) * Math.sin(a) * rr,
+    );
+  }
+};
+
+/** A jojo tank on a stand: the thing every second yard in Soweto has. */
+const tank = (e: Emit, c: Vec3, r: number, h: number, n: number, seed: number): void => {
+  const side = Math.round(n * 0.66);
+  for (let k = 0; k < side; k += 1) {
+    const a = (k / side) * Math.PI * 2;
+    const y = c[1] + hash(seed + k, 321) * h;
+    e(c[0] + Math.cos(a) * r, y, c[2] + Math.sin(a) * r);
+  }
+  const top = Math.max(3, n - side);
+  for (let k = 0; k < top; k += 1) {
+    const a = hash(seed + k, 322) * Math.PI * 2;
+    const rr = Math.sqrt(hash(seed + k, 323)) * r;
+    e(c[0] + Math.cos(a) * rr, c[1] + h, c[2] + Math.sin(a) * rr);
+  }
+  for (let l = 0; l < 4; l += 1) {
+    const a = (l / 4) * Math.PI * 2 + 0.4;
+    seg(e, [c[0] + Math.cos(a) * r * 0.8, c[1] - h * 0.5, c[2] + Math.sin(a) * r * 0.8], [c[0] + Math.cos(a) * r * 0.8, c[1], c[2] + Math.sin(a) * r * 0.8], 2, seed + 330 + l, 0.01);
+  }
+};
+
+/** One house, to the standard of the approved reference: walls, a pitched
+ *  roof, a yard wall — the detail that turns a plan into a neighbourhood. */
+const house = (e: Emit, cx: number, cz: number, w: number, d: number, h: number, n: number, seed: number): void => {
+  const wall = Math.round(n * 0.42);
+  const roof = Math.round(n * 0.38);
+  const yard = Math.max(3, n - wall - roof);
+  // walls: floor line, eave line, four corners
+  const per = Math.max(3, Math.round(wall / 12));
+  const corners: Vec3[] = [
+    [cx - w / 2, 0, cz - d / 2],
+    [cx + w / 2, 0, cz - d / 2],
+    [cx + w / 2, 0, cz + d / 2],
+    [cx - w / 2, 0, cz + d / 2],
+    [cx - w / 2, 0, cz - d / 2],
+  ];
+  for (let k = 0; k < 4; k += 1) {
+    seg(e, corners[k], corners[k + 1], per, seed + 340 + k * 7, 0.02);
+    seg(e, [corners[k][0], h, corners[k][2]], [corners[k + 1][0], h, corners[k + 1][2]], per, seed + 380 + k * 7, 0.02);
+    seg(e, corners[k], [corners[k][0], h, corners[k][2]], Math.max(2, Math.round(per * 0.6)), seed + 420 + k * 7, 0.02);
+  }
+  // pitched roof: a ridge along the long axis and four slopes to the eaves
+  const along = w >= d;
+  const rise = Math.min(w, d) * 0.3;
+  const rp: Vec3[] = along
+    ? [[cx - w / 2, h + rise, cz], [cx + w / 2, h + rise, cz]]
+    : [[cx, h + rise, cz - d / 2], [cx, h + rise, cz + d / 2]];
+  seg(e, rp[0], rp[1], Math.round(roof * 0.3), seed + 500, 0.02);
+  const ribs = 5;
+  for (let k = 0; k < ribs; k += 1) {
+    const t = k / (ribs - 1);
+    const eaveA: Vec3 = along ? [rp[0][0] + (rp[1][0] - rp[0][0]) * t, h, cz - d / 2] : [cx - w / 2, h, rp[0][2] + (rp[1][2] - rp[0][2]) * t];
+    const eaveB: Vec3 = along ? [eaveA[0], h, cz + d / 2] : [cx + w / 2, h, eaveA[2]];
+    const ridge: Vec3 = along ? [eaveA[0], h + rise, cz] : [cx, h + rise, eaveA[2]];
+    seg(e, eaveA, ridge, Math.max(2, Math.round((roof * 0.7) / ribs / 2)), seed + 520 + k * 11, 0.02);
+    seg(e, eaveB, ridge, Math.max(2, Math.round((roof * 0.7) / ribs / 2)), seed + 560 + k * 11, 0.02);
+  }
+  // the roof plane itself, scattered — this is what makes a house read as a
+  // solid from the air rather than as a wire box
+  const fill = Math.round(n * 0.12);
+  for (let k = 0; k < fill; k += 1) {
+    const across = hash(seed + k, 701) * 2 - 1; // -1 .. 1 down the slope
+    const along01 = hash(seed + k, 702) * 2 - 1;
+    const y = h + rise * (1 - Math.abs(across));
+    if (along) e(cx + along01 * (w / 2), y, cz + across * (d / 2));
+    else e(cx + across * (w / 2), y, cz + along01 * (d / 2));
+  }
+  // the yard wall, broken by a gate
+  const yw = w * 0.62;
+  const yd = d * 0.62;
+  for (const [ax, az, bx, bz] of [
+    [cx - yw, cz - yd, cx + yw, cz - yd],
+    [cx + yw, cz - yd, cx + yw, cz + yd],
+    [cx - yw, cz + yd, cx - yw, cz - yd],
+  ] as Array<[number, number, number, number]>) {
+    seg(e, [ax, 0.6, az], [bx, 0.6, bz], Math.max(2, Math.round(yard / 3)), seed + 600 + ax * 3, 0.02);
+  }
+};
+
 /** A street grid over a rectangle — the thing that makes an aerial read as a map. */
 const mapGrid = (e: Emit, n: number, x0: number, z0: number, w: number, d: number, step: number, seed: number): void => {
   const cols = Math.round(w / step);
@@ -199,39 +308,74 @@ const mapGrid = (e: Emit, n: number, x0: number, z0: number, w: number, d: numbe
 /* ── Act 01: Dobsonville, before the sun ─────────────────────────────────── */
 
 const township = (e: Emit, n: number, seed: number): void => {
-  // Seven by seven blocks of small houses, seen from above: footprints and
-  // roof caps, with the gaps between them left empty so the grid reads.
-  mapGrid(e, Math.round(n * 0.3), -21, -21, 48, 48, 6.2, seed + 11);
-  const rows = 7;
-  const cols = 7;
-  const per = (n * 0.7) / (rows * cols);
+  const rows = 8;
+  const cols = 8;
+  const step = 6.4;
+  const streets = Math.round(n * 0.14);
+  const infra = Math.round(n * 0.1);
+  const houses = n - streets - infra;
+
+  // tarred and dirt: the grid the eye follows into the frame
+  const per = Math.max(2, Math.round(streets / 18));
+  for (let c = 0; c <= cols; c += 1) {
+    const x = -4 + (c - cols / 2) * step;
+    seg(e, [x, 0.02, -28], [x, 0.02, 28], per, seed + c * 13, 0.05);
+  }
+  for (let r = 0; r <= rows; r += 1) {
+    const z = -28 + r * 7;
+    seg(e, [-30, 0.02, z], [30, 0.02, z], per, seed + 500 + r * 17, 0.05);
+  }
+
+  // the houses
+  const perHouse = houses / (rows * cols);
   for (let r = 0; r < rows; r += 1) {
     for (let c = 0; c < cols; c += 1) {
       const i = r * cols + c;
-      const cx = -18 + c * 6.2 + jit(i, 21, 0.5);
-      const cz = -18 + r * 6.2 + jit(i, 22, 0.5);
-      const w = 2.6 + hash(i, 23) * 1.4;
-      const d = 2.2 + hash(i, 24) * 1.6;
-      const share = Math.max(4, Math.round(per));
-      plate(e, cx, cz, w, d, 0, Math.round(share * 0.55), seed + i * 37, 0.05);
-      // the roof, sparse — the aerial view is mostly gaps
-      const cap = Math.round(share * 0.4);
-      for (let k = 0; k < cap; k += 1) {
-        e(cx + (hash(i * 31 + k, 25) - 0.5) * w, 0.7 + hash(i * 31 + k, 26) * 1.5, cz + (hash(i * 31 + k, 27) - 0.5) * d);
-      }
-      // a yard wall and a tree in the gap beside the house — the texture that
-      // makes an aerial a neighbourhood and not a diagram
-      const yard = Math.round(share * 0.15);
-      for (let k = 0; k < yard; k += 1) {
-        const a = hash(i * 41 + k, 28) * Math.PI * 2;
-        const r = 1.6 + hash(i * 41 + k, 29) * 1.1;
-        e(cx + Math.cos(a) * r, 0.15 + hash(i * 41 + k, 30) * 1.1, cz + Math.sin(a) * r * 0.9);
-      }
+      const cx = -4 + (c - cols / 2 + 0.5) * step + jit(i, 21, 0.35);
+      const cz = -28 + (r + 0.5) * 7 + jit(i, 22, 0.35);
+      const w = 3.4 + hash(i, 23) * 0.9;
+      const d = 3.0 + hash(i, 24) * 0.8;
+      const h = 2.2 + hash(i, 25) * 0.5;
+      house(e, cx, cz, w, d, h, Math.round(perHouse), seed + i * 53);
     }
   }
+
+  // service: poles, cables, streetlights, tanks, trees — and two taxis waiting
+  const poles: Array<[number, number]> = [];
+  for (let k = 0; k < 5; k += 1) {
+    const x = -22 + k * 11;
+    const z = 24;
+    const hgt = 6.4;
+    seg(e, [x, 0, z], [x, hgt, z], Math.round(infra * 0.02), seed + 700 + k * 31, 0.01);
+    seg(e, [x - 0.9, hgt - 0.4, z], [x + 0.9, hgt - 0.4, z], Math.round(infra * 0.008), seed + 750 + k * 31, 0.01);
+    poles.push([x, z]);
+  }
+  for (let k = 0; k < poles.length - 1; k += 1) {
+    const a: Vec3 = [poles[k][0], 6.1, poles[k][1]];
+    const b: Vec3 = [poles[k + 1][0], 6.1, poles[k + 1][1]];
+    catenary(e, a, b, 0.9, Math.round(infra * 0.05), seed + 800 + k * 37);
+    catenary(e, [a[0], a[1] - 0.9, a[2] + 0.3], [b[0], b[1] - 0.9, b[2] + 0.3], 0.9, Math.round(infra * 0.05), seed + 850 + k * 37);
+  }
+  // one streetlight with its pool, and the tanks and trees in the yards
+  const lampX = -4;
+  const lampZ = 3;
+  seg(e, [lampX, 0, lampZ], [lampX, 7.2, lampZ], Math.round(infra * 0.02), seed + 900, 0.01);
+  for (let k = 0; k < Math.round(infra * 0.12); k += 1) {
+    const a = hash(seed + k, 901) * Math.PI * 2;
+    const rr = Math.pow(hash(seed + k, 902), 0.55) * 5.4;
+    e(lampX + Math.cos(a) * rr, 0.03, lampZ + Math.sin(a) * rr * 0.7);
+  }
+  for (let k = 0; k < 14; k += 1) {
+    const cx = -26 + hash(seed + k, 911) * 56;
+    const cz = -26 + hash(seed + k, 912) * 50;
+    if (k % 3 === 0) tank(e, [cx, 1.1, cz], 0.55, 1.5, Math.round(infra * 0.05), seed + 920 + k * 13);
+    else tree(e, [cx, 0, cz], 2.6 + hash(seed + k, 913) * 1.4, 1.1, Math.round(infra * 0.045), seed + 950 + k * 13);
+  }
+  van(e, [14, 0.02, 21], 0.4, 1.1, Math.round(infra * 0.22), seed + 980, 0.25);
+  van(e, [-14, 0.02, 2], -1.2, 1.05, Math.round(infra * 0.18), seed + 990, 0.1);
 };
 
-/* ── the taxi: a Toyota HiAce, and the door that slides ──────────────────── */
+/* ── the taxi: a Toyota HiAce, and the door that slides ──────────────────── *//* ── the taxi: a Toyota HiAce, and the door that slides ──────────────────── */
 
 const taxiProfile: Vec3[] = [
   [0, 0.55, 0],
@@ -297,6 +441,67 @@ const van = (e: Emit, c: Vec3, rot: number, s: number, n: number, seed: number, 
     seed + 901,
     0.008,
   );
+};
+
+/**
+ * Dawn, street level: the road the taxi is stopped on, the wall and the
+ * houses behind it, the pole and its cables, the tank and the tree — and the
+ * two beams of light that make the moment legible in a field of dots.
+ */
+const dawnSet = (e: Emit, n: number, seed: number): void => {
+  const road = Math.round(n * 0.16);
+  for (const z of [-4.6, 4.8]) {
+    seg(e, [-8, 0.02, z], [36, 0.02, z], Math.round(road / 2), seed + 11, 0.05);
+  }
+  // centre dashes, and the grit of the surface near the lens
+  const dash = Math.round(n * 0.1);
+  for (let k = 0; k < 12; k += 1) {
+    const x = -6 + k * 3.4;
+    seg(e, [x, 0.02, 0.2], [x + 1.5, 0.02, 0.2], Math.round(dash / 12), seed + 40 + k * 7, 0.03);
+  }
+  for (let k = 0; k < Math.round(n * 0.06); k += 1) {
+    e(-6 + hash(seed + k, 61) * 40, 0.02, -4.4 + hash(seed + k, 62) * 9);
+  }
+
+  // across the road: a long yard wall, two houses, a tank, a tree
+  const wallN = Math.round(n * 0.16);
+  seg(e, [6, 0.85, 5.6], [38, 0.85, 5.6], Math.round(wallN * 0.7), seed + 100, 0.04);
+  seg(e, [6, 0.1, 5.6], [38, 0.1, 5.6], Math.round(wallN * 0.3), seed + 130, 0.04);
+  house(e, 25, 8.4, 5.0, 4.2, 2.6, Math.round(n * 0.1), seed + 200);
+  house(e, 32.5, 9.0, 4.4, 3.8, 2.4, Math.round(n * 0.08), seed + 300);
+  tank(e, [20.5, 1.4, 7.4], 0.75, 1.9, Math.round(n * 0.04), seed + 400);
+  tree(e, [37.5, 0, 7.6], 4.6, 1.9, Math.round(n * 0.05), seed + 420);
+
+  // the pole, and the cables leaving it in three directions
+  seg(e, [16.5, 0, 5.2], [16.5, 9.4, 5.2], Math.round(n * 0.02), seed + 500, 0.02);
+  seg(e, [15.8, 8.9, 5.2], [17.2, 8.9, 5.2], Math.round(n * 0.01), seed + 520, 0.02);
+  catenary(e, [16.5, 9.1, 5.2], [48, 8.2, 6.4], 0.7, Math.round(n * 0.035), seed + 540);
+  catenary(e, [16.5, 8.8, 5.0], [-24, 8.0, 4.4], 0.9, Math.round(n * 0.035), seed + 560);
+  catenary(e, [16.5, 8.6, 5.4], [16.5, 7.6, -30], 0.8, Math.round(n * 0.03), seed + 580);
+
+  // headlights: two beams of lit air, and the pool they throw
+  const beam = Math.round(n * 0.11);
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < beam / 2; k += 1) {
+      const t = Math.pow(hash(seed + k + (side > 0 ? 5000 : 0), 601), 0.8);
+      const spread = 0.25 + t * 1.9;
+      e(
+        13.4 + t * 7.5,
+        0.95 - t * 0.8 + jit(seed + k, 602, 0.12),
+        side * 0.5 + jit(seed + k, 603, spread),
+      );
+    }
+  }
+  const pool = Math.round(n * 0.09);
+  for (let k = 0; k < pool; k += 1) {
+    const a = hash(seed + k, 611) * Math.PI * 2;
+    const rr = Math.pow(hash(seed + k, 612), 0.5) * 3.4;
+    e(17.5 + Math.cos(a) * rr * 1.5, 0.03, Math.sin(a) * rr * 0.55);
+  }
+  // dust turning in the beams
+  for (let k = 0; k < Math.round(n * 0.05); k += 1) {
+    e(12 + hash(seed + k, 621) * 8, 0.2 + hash(seed + k, 622) * 1.8, -2 + hash(seed + k, 623) * 5);
+  }
 };
 
 /* ── Act 02: the CBD map, into Maboneng, into the studio ─────────────────── */
@@ -857,8 +1062,8 @@ export type Pose = { pos: Vec3; tgt: Vec3 };
  * three separate beats: the sphere, the orbit round it, and the horizon.
  */
 export const CAM: Pose[] = [
-  { pos: [-14, 46, 40], tgt: [4, 0, 0] }, // 00 aerial over Dobsonville
-  { pos: [4.6, 2.1, 8.4], tgt: [10, 1.35, 0] }, // 01 street level, the taxi
+  { pos: [-19, 24, 41], tgt: [11, 0, -5] }, // 00 raking aerial over Dobsonville
+  { pos: [4.6, 2.05, 8.0], tgt: [12.2, 1.3, 1.2] }, // 01 street level, the taxi
   { pos: [78, 24, 22], tgt: [110, 6, 0] }, // 02 across the CBD to Maboneng
   { pos: [127.8, 2.25, 5.0], tgt: [137, 1.85, 5.0] }, // 03 dolly into Umuzi
   { pos: [190, 3.6, 11], tgt: [214, 2.4, 0] }, // 04 Bree rank, tracking north
@@ -887,16 +1092,16 @@ export const ACT_SPAN: Array<[number, number]> = [
 
 /** Share of the cloud each structure gets. Sums to ~1; normalised below. */
 const SHARE: Array<[string, number]> = [
-  ['terrain', 0.13],
-  ['farRidges', 0.055],
-  ['township', 0.075],
-  ['taxi', 0.026],
-  ['taxiFigures', 0.013],
-  ['cbd', 0.08],
+  ['terrain', 0.1],
+  ['farRidges', 0.045],
+  ['township', 0.225],
+  ['taxi', 0.092],
+  ['taxiFigures', 0.016],
+  ['cbd', 0.074],
   ['umuzi', 0.072],
   ['highway', 0.036],
   ['streetlights', 0.014],
-  ['sandton', 0.07],
+  ['sandton', 0.064],
   ['fuel', 0.06],
   ['waveform', 0.018],
   ['ridge', 0.05],
@@ -907,7 +1112,7 @@ const SHARE: Array<[string, number]> = [
   ['wireframes', 0.04],
   ['corridor', 0.02],
   ['horizon', 0.05],
-  ['dust', 0.1],
+  ['dust', 0.07],
 ];
 
 export type World = {
@@ -946,7 +1151,8 @@ export const buildWorld = (count: number): World => {
         township(emit, n, (seed += 1000));
         break;
       case 'taxi':
-        van(emit, [10, 0, 0], 0.06, 1.35, n, (seed += 1000), 0.85);
+        van(emit, [10, 0, 0], 0.06, 1.35, Math.round(n * 0.5), (seed += 1000), 0.85);
+        dawnSet(emit, Math.round(n * 0.5), seed + 4000);
         break;
       case 'taxiFigures':
         human(emit, [5.4, 0, 3.4], 1.72, Math.round(n * 0.55), (seed += 1000), 0.1);
