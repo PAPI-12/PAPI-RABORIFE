@@ -5,39 +5,38 @@ import * as THREE from 'three';
  * MY JOURNEY — the dossier, in stipple.
  *
  * Six keyframes, six chapters. Each frame is sampled into a 320 × 180 grid of
- * grains (57,600 of them), and every grain takes its size, its opacity and its
- * depth from the brightness of the pixel it stands for. Nothing is modelled:
- * there is no box, no wireframe, no stick figure anywhere in this file. What
- * is on screen is the photograph itself, cut into dust.
+ * grains (57,600 of them), and every grain takes its size, its opacity from
+ * the brightness of the pixel it stands for, and a shallow 25 units of depth
+ * as well — enough relief that a tilt of the head reveals it, not enough to
+ * bend the picture.
  *
- * Scrolling does not move a camera through a world — it morphs one frame into
- * the next. Two weight uniforms carry the cross-dissolve, and while a morph is
- * in flight every grain is scattered outward by its own random offset, so the
- * picture comes apart and re-forms rather than simply fading. That scatter is
- * what makes it read as particles changing their mind instead of a slideshow.
+ * THE LENS DOES NOT MOVE.
  *
- * The mouse does two things: it pushes grains aside wherever it passes, and
- * because brighter grains sit nearer the lens, moving the cursor slides the
- * near ones further than the far ones — parallax out of a flat image.
+ * An earlier build flew the camera down a Z-axis tunnel of six stations; the
+ * scroll drove it, the cursor could lean it forward, and in the end the
+ * picture was always somewhere down the tunnel rather than on the page. So
+ * the tunnel is gone. All six frames live on one plane at z = 0, a fixed
+ * camera stands square in front of it, and the plane is scaled so the whole
+ * image sits inside the viewport. Nothing else can move the lens.
  *
- * HOW THE SCROLL WORKS, and why it is measured rather than delegated.
+ * WHAT SCROLL DOES NOW. Scroll picks a chapter, one at a time, and holds it:
+ * each chapter owns a stretch of the track, most of it a rest, the last
+ * fraction a hand-over. The hand-over cross-dissolves two exposures on the
+ * same plane while the grains drift through each other, so the change reads
+ * as dust settling into a different picture. Because the chapter is read
+ * from the measured scroll every frame, the copy and the picture can never
+ * disagree, and a chapter can never be skipped.
  *
- * The first version handed progress to a ScrollTrigger scrub. ScrollTrigger
- * caches the start and end of its trigger when it is created, so anything that
- * changed the page height afterwards — a hero image landing, a webfont
- * reflowing the copy, the sticky stage resizing on a mobile URL bar — left it
- * scrubbing against stale geometry. The visible symptom was the one reported:
- * the section played once and then let you scroll straight past it, skipping
- * chapters, and it never came back.
+ * WHAT THE MOUSE DOES NOW. Two things, both quiet: the plane tilts by at most
+ * three degrees toward the cursor, and grains under it sparkle and shift by a
+ * few pixels. The cursor cannot advance a chapter, and it cannot push the
+ * image away.
  *
- * So progress is measured, every frame, from the DOM: how far the track's top
- * has travelled above the viewport top, over the track's scrollable height.
- * Nothing is cached, nothing needs refreshing, resizing re-measures for free,
- * and scrolling back up runs the journey backwards because it is the same
- * measurement. The smoothing that a scrub used to give is done here as an
- * exponential ease on the measured value — time-based, so it behaves
- * identically at 30fps and 144fps, and it can never overshoot into a different
- * chapter.
+ * Progress is measured from the DOM every frame — how far the track's top has
+ * travelled above the viewport top, over the track's scrollable height —
+ * never cached from a ScrollTrigger snapshot, because a cached start/end goes
+ * stale the moment the page height changes and that is what used to make the
+ * journey play once and then skip.
  *
  * If WebGL never arrives, or the context is lost, the stage is still a lit
  * black room with the dossier copy on it — never a hole in the page.
@@ -63,7 +62,7 @@ export const ACTS: Act[] = [
     n: '02',
     years: '2015',
     title: 'Maboneng Precinct & Umuzi Academy',
-    place: 'Joburg CBD → Maboneng',
+    place: 'Umuzi Academy, Maboneng',
     body: 'Umuzi Academy, 2015: graphic design, photography and videography. Two desks, a DSLR on three legs, a pair of softboxes and a brief that was always due on Friday.',
   },
   {
@@ -83,7 +82,7 @@ export const ACTS: Act[] = [
   {
     n: '05',
     years: '2019 — 2021',
-    title: 'The Niche Guys & Monkey & Donkey',
+    title: 'M&C Saatchi, The Niche Guys & Monkey & Donkey',
     place: 'M&C Saatchi Abel → the hubs',
     body: "M&C Saatchi Abel — Standard Bank and Nando's, big ideas and typography systems. The Niche Guys — print, social, ATL/BTL. Monkey & Donkey, AI agency: “A Curated Lifestyle Inspired by Audi.”",
   },
@@ -108,97 +107,76 @@ const COUNT = GW * GH;
 const FRAMES = [1, 2, 3, 4, 5, 6].map((i) => `/journey/act${i}`);
 
 const VERT = /* glsl */ `
-  attribute float aShade;
+  attribute float aShadeA;   // the exposure we are leaving
+  attribute float aShadeB;   // the exposure we are arriving at
+  attribute float aRand;     // one stable random number per grain
 
   uniform float uTime;
-  uniform float uSize;
-  uniform float uPixel;
+  uniform float uMix;        // 0 = A, 1 = B
+  uniform float uSize;       // one grain, in CSS pixels
+  uniform float uPixel;      // device pixel ratio
   uniform float uHover;
   uniform float uAspect;
-  uniform float uFogDensity;
-  uniform vec3 uPointer;   // x, y in clip space, z = whether it is inside
-  uniform vec3 uDrift;
+  uniform float uRelief;     // how far a white pixel stands out of the plane
+  uniform float uShimmer;    // world units per pixel, for the micro drift
+  uniform float uScatter;    // how far grains wander during a hand-over
+  uniform float uPush;       // how far the cursor nudges a grain
+  uniform vec3 uPointer;     // x, y in clip space, z = whether it is inside
 
   varying float vAlpha;
-
-  // a cheap 3D value noise, for the curl that keeps the dust alive
-  float hash3(vec3 p) {
-    return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-  }
-  float noise3(vec3 p) {
-    vec3 i = floor(p);
-    vec3 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    float n000 = hash3(i);
-    float n100 = hash3(i + vec3(1.0, 0.0, 0.0));
-    float n010 = hash3(i + vec3(0.0, 1.0, 0.0));
-    float n110 = hash3(i + vec3(1.0, 1.0, 0.0));
-    float n001 = hash3(i + vec3(0.0, 0.0, 1.0));
-    float n101 = hash3(i + vec3(1.0, 0.0, 1.0));
-    float n011 = hash3(i + vec3(0.0, 1.0, 1.0));
-    float n111 = hash3(i + vec3(1.0, 1.0, 1.0));
-    return mix(
-      mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
-      mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
-      f.z
-    );
-  }
 
   void main() {
     vec3 p = position;
 
     // a stipple should not sit on a lattice: every grain is nudged off its
     // cell by a fraction of a cell, so the field reads as dust, not as grid
-    float j1 = hash3(vec3(floor(position.xy * 320.0), 1.0));
-    float j2 = hash3(vec3(floor(position.xy * 320.0), 2.0));
+    float j1 = fract(sin(aRand * 127.1) * 43758.5453);
+    float j2 = fract(sin(aRand * 311.7) * 24634.6345);
     p.x += (j1 - 0.5) * 0.0016;
     p.y += (j2 - 0.5) * 0.0016;
 
-    /* The cloud is sculpted, not printed: every grain already stands out of
-     * the plane by its own brightness, and now the whole sculpture breathes
-     * on a curl field — grains rise and fall like dust in a light beam. */
-    float n = noise3(p * 0.006 + vec3(uTime * 0.05, 0.0, uTime * 0.04));
-    p += vec3(
-      (n - 0.5) * 26.0,
-      (noise3(p * 0.005 + vec3(0.0, uTime * 0.06, 9.2)) - 0.5) * 22.0,
-      (noise3(p * 0.007 + vec3(4.7, 2.1, uTime * 0.05)) - 0.5) * 18.0
-    );
-    // and a slow current through the whole field
-    p += uDrift * aShade;
+    // the photograph, in two exposures, dissolving into one another
+    float shade = mix(aShadeA, aShadeB, uMix);
+
+    // a shallow relief: bright grains stand a little nearer the lens, which
+    // is what lets the whole frame turn when the plane tilts
+    p.z = shade * uRelief;
+
+    // a shimmer of well under a pixel: the dust breathes, the picture holds
+    p.x += sin(uTime * 0.8 + aRand * 62.8) * uShimmer;
+    p.y += cos(uTime * 0.7 + aRand * 47.3) * uShimmer;
+
+    // mid hand-over the grains drift through each other, so the swap reads as
+    // dust changing its mind rather than two photographs stacked
+    float cross = sin(uMix * 3.14159265);
+    p.xy += vec2(cos(aRand * 91.3), sin(aRand * 57.1)) * cross * uScatter;
 
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    float depth = max(1.0, -mv.z);
-
-    /* ── the cursor: a swirl, not a shove ────────────────────────────────
-     * Grains near the pointer are carried around it and lifted toward the
-     * lens, on their own phase, so the cloud twists where it is touched. */
     vec4 clip = projectionMatrix * mv;
+
+    /* ── the cursor: a small, quiet disturbance ─────────────────────────
+     * Grains under the pointer shift by a few pixels and brighten; nothing
+     * outside a short radius knows the cursor is there. */
     vec2 ndc = clip.xy / max(0.0001, clip.w);
     vec2 d = (ndc - uPointer.xy) * vec2(uAspect, 1.0);
     float dist = length(d);
-    float infl = (1.0 - smoothstep(0.0, 0.42, dist)) * uPointer.z * uHover;
+    float infl = (1.0 - smoothstep(0.0, 0.16, dist)) * uPointer.z * uHover;
+
     if (infl > 0.001) {
       vec2 dir = dist > 0.0001 ? d / dist : vec2(0.0);
-      vec2 tang = vec2(-dir.y, dir.x);
-      float phase = 0.7 + 0.6 * sin(aShade * 31.0 + uTime);
-      mv.xy += (tang * 1.15 + dir * 0.55) * infl * phase * 26.0;
-      mv.z += infl * 40.0;
+      mv.xy += dir * infl * uPush;
       clip = projectionMatrix * mv;
     }
 
     gl_Position = clip;
 
-    // perspective-true grain size: one grain is a fixed slice of the plane,
-    // so it grows as you travel toward it
-    float size = uSize * uPixel * pow(420.0 / depth, 0.85) * (0.5 + aShade * 1.2) * (1.0 + infl * 1.4);
-    gl_PointSize = clamp(size, 1.0 * uPixel, 5.0 * uPixel);
+    // one grain is one sample cell, so the stipple stays pinned to the image
+    float size = uSize * (0.5 + shade * 0.9) * (1.0 + infl * 0.8);
+    gl_PointSize = clamp(size, 1.0, 3.4) * uPixel;
 
-    // exponential square fog, the same curve as THREE.FogExp2
-    float fog = 1.0 - exp(-uFogDensity * uFogDensity * depth * depth);
-    // grains that have come right up to the lens thin out, so travelling
-    // through a sculpture is a pass-through and not a white-out
-    float near = smoothstep(70.0, 260.0, depth);
-    vAlpha = smoothstep(0.05, 0.45, aShade) * (0.42 + aShade * 0.7) * (1.0 - fog) * near * (1.0 + infl * 1.5);
+    // additive light: two exposures crossing must not double to white
+    float dip = 1.0 - 0.30 * (4.0 * uMix * (1.0 - uMix));
+    vAlpha = smoothstep(0.05, 0.45, shade) * (0.42 + shade * 0.7) * dip * (1.0 + infl * 1.6);
   }
 `;
 
@@ -218,21 +196,16 @@ const DUST_VERT = /* glsl */ `
   attribute float aSeed;
   uniform float uTime;
   uniform float uPixel;
-  uniform float uFogDensity;
   varying float vAlpha;
   void main() {
     vec3 p = position;
-
-    // a lazy drift of its own, on top of the rush the camera gives it
-    p.y += sin(uTime * 0.4 + aSeed * 40.0) * 18.0;
-    p.x += cos(uTime * 0.33 + aSeed * 27.0) * 16.0;
-    p.z += mod(uTime * 120.0 * (0.4 + aSeed), 4200.0);
+    // ambient dust: it hangs in the dark behind the frame and barely moves
+    p.y += sin(uTime * 0.15 + aSeed * 43.0) * 14.0;
+    p.x += cos(uTime * 0.11 + aSeed * 29.0) * 11.0;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    float depth = max(1.0, -mv.z);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = clamp((1.2 + aSeed * 2.0) * uPixel * (420.0 / depth), 1.0 * uPixel, 4.0 * uPixel);
-    float fog = 1.0 - exp(-uFogDensity * uFogDensity * depth * depth);
-    vAlpha = (0.12 + aSeed * 0.3) * (1.0 - fog);
+    gl_PointSize = clamp(1.1 + aSeed * 1.3, 1.0, 2.4) * uPixel;
+    vAlpha = 0.05 + aSeed * 0.13;
   }
 `;
 
@@ -252,7 +225,7 @@ const Journey = () => {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
-  const flyToRef = useRef<((index: number) => void) | null>(null);
+  const goToRef = useRef<((index: number) => void) | null>(null);
   const [act, setAct] = useState(0);
 
   useEffect(() => {
@@ -280,35 +253,39 @@ const Journey = () => {
       return;
     }
 
-    /* ── one world, six landmarks along it ──────────────────────────────
-     * The six frames are not swapped in front of the lens. They are six
-     * places standing on the same Z-axis, six hundred units apart, and the
-     * camera flies forward through them. What you see between two chapters
-     * is the air between two chapters, and the fog is what tells you it is
-     * far away. The copy is never told what to say: it reads the camera's
-     * own Z and names whichever landmark is nearest.
-     */
-    const STEP = 600;
-    const STAND = 420;
-    const FOG = 0.00085;
-    const FOV = 55;
+    /* ── one plane, one fixed lens ──────────────────────────────────────
+     * The six frames are not stations down a tunnel, they are six exposures
+     * of a single plane standing at z = 0. The camera never moves, so the
+     * picture is always square on the page and the chapter you are reading is
+     * always the chapter you can see. Nothing can be lost on the way. */
+    const FOV = 42;
+    const DIST = 1000;
+    const RELIEF = 25;
+    const FIT = 0.9; // the frame may occupy nine tenths of the viewport
+    const FRAME_RATIO = 16 / 9;
+    const MAX_TILT = (3 * Math.PI) / 180;
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x050505, FOG);
-
-    const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 10000);
-    camera.position.set(0, 0, STAND);
+    const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 4000);
+    camera.position.set(0, 0, DIST);
     camera.lookAt(0, 0, 0);
+
+    // the frame sits in this group, and only this group ever turns
+    const frame = new THREE.Group();
+    scene.add(frame);
 
     const shared = {
       uTime: { value: 0 },
-      uSize: { value: 2.6 },
+      uMix: { value: 0 },
+      uSize: { value: 2 },
       uPixel: { value: Math.min(window.devicePixelRatio || 1, 2) },
       uHover: { value: 0 },
       uAspect: { value: 1 },
-      uFogDensity: { value: FOG },
+      uRelief: { value: RELIEF },
+      uShimmer: { value: 0.3 },
+      uScatter: { value: 4 },
+      uPush: { value: 4 },
       uPointer: { value: new THREE.Vector3(2, 2, 0) },
-      uDrift: { value: new THREE.Vector3(0, 0, 0) },
     };
 
     const material = new THREE.ShaderMaterial({
@@ -321,7 +298,7 @@ const Journey = () => {
       blending: THREE.AdditiveBlending,
     });
 
-    /* ── the six sculptures ───────────────────────────────────────────── */
+    /* ── the grid, once — and the six exposures it will hold ──────────── */
     const grid = new Float32Array(COUNT * 2);
     for (let y = 0; y < GH; y += 1) {
       for (let x = 0; x < GW; x += 1) {
@@ -331,43 +308,30 @@ const Journey = () => {
       }
     }
 
-    type Landmark = {
-      cloud: THREE.Points;
-      shades: Float32Array;
-      shadeAttr: THREE.BufferAttribute;
-      posAttr: THREE.BufferAttribute;
-    };
-    const landmarks: Landmark[] = [];
+    const shades: Float32Array[] = FRAMES.map(() => new Float32Array(COUNT));
 
-    for (let k = 0; k < FRAMES.length; k += 1) {
-      const position = new Float32Array(COUNT * 3);
-      for (let i = 0; i < COUNT; i += 1) {
-        position[i * 3] = grid[i * 2];
-        position[i * 3 + 1] = grid[i * 2 + 1];
-        position[i * 3 + 2] = 0;
-      }
-      const shades = new Float32Array(COUNT);
-      /* the stand-in, for the second before a frame arrives: a thin seam of
-       * lit road with dust hanging over it, faded out at the edges of the
-       * plane so there is no rectangle to see. Same exposure language as the
-       * photographs, so the swap reads as focus, not as a swap. */
-      const rnd = (x: number, y: number) => {
-        const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-        return v - Math.floor(v);
-      };
-      const vnoise = (x: number, y: number) => {
-        const xi = Math.floor(x);
-        const yi = Math.floor(y);
-        const xf = x - xi;
-        const yf = y - yi;
-        const u = xf * xf * (3 - 2 * xf);
-        const w = yf * yf * (3 - 2 * yf);
-        const a = rnd(xi, yi);
-        const b = rnd(xi + 1, yi);
-        const c = rnd(xi, yi + 1);
-        const d = rnd(xi + 1, yi + 1);
-        return (a + (b - a) * u) * (1 - w) + (c + (d - c) * u) * w;
-      };
+    /* the stand-in, for the second before a frame arrives: a thin seam of lit
+     * road with dust hanging over it, faded out at the edges of the plane so
+     * there is no rectangle to see. Same exposure language as the photographs,
+     * so the swap reads as focus, not as a swap. */
+    const rnd = (x: number, y: number) => {
+      const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    const vnoise = (x: number, y: number) => {
+      const xi = Math.floor(x);
+      const yi = Math.floor(y);
+      const xf = x - xi;
+      const yf = y - yi;
+      const u = xf * xf * (3 - 2 * xf);
+      const w = yf * yf * (3 - 2 * yf);
+      const a = rnd(xi, yi);
+      const b = rnd(xi + 1, yi);
+      const c = rnd(xi, yi + 1);
+      const d = rnd(xi + 1, yi + 1);
+      return (a + (b - a) * u) * (1 - w) + (c + (d - c) * u) * w;
+    };
+    for (const arr of shades) {
       for (let i = 0; i < COUNT; i += 1) {
         const fx = ((i % GW) + 0.5) / GW;
         const fy = ((i / GW) | 0) / GH;
@@ -377,31 +341,41 @@ const Journey = () => {
         const specks = vnoise(fx * 90.0, fy * 90.0) > 0.93 ? 0.09 : 0;
         const vign = Math.min(1, Math.min(fx, 1 - fx) * 7.0) * Math.min(1, Math.min(fy, 1 - fy) * 7.0);
         const v = 0.015 + 0.07 * n * n + 0.13 * haze * (0.3 + 0.7 * n) + 0.1 * seam + specks;
-        shades[i] = Math.min(0.3, v * vign);
-        position[i * 3 + 2] = shades[i] * 140;
+        arr[i] = Math.min(0.3, v * vign);
       }
-      const geo = new THREE.BufferGeometry();
-      const posAttr = new THREE.BufferAttribute(position, 3);
-      const shadeAttr = new THREE.BufferAttribute(shades, 1);
-      geo.setAttribute('position', posAttr);
-      geo.setAttribute('aShade', shadeAttr);
-      const cloud = new THREE.Points(geo, material);
-      cloud.frustumCulled = false;
-      cloud.position.set(0, 0, -STEP * k);
-      scene.add(cloud);
-      landmarks.push({ cloud, shades, shadeAttr, posAttr });
     }
 
-    /* ── the stream: dust and road marks rushing past ──────────────────── */
-    const DUST = 2400;
+    const position = new Float32Array(COUNT * 3);
+    const shadeA = new Float32Array(COUNT);
+    const shadeB = new Float32Array(COUNT);
+    const rand = new Float32Array(COUNT);
+    for (let i = 0; i < COUNT; i += 1) {
+      position[i * 3] = grid[i * 2];
+      position[i * 3 + 1] = grid[i * 2 + 1];
+      position[i * 3 + 2] = 0;
+      rand[i] = Math.random();
+    }
+
+    const geo = new THREE.BufferGeometry();
+    const shadeAttrA = new THREE.BufferAttribute(shadeA, 1);
+    const shadeAttrB = new THREE.BufferAttribute(shadeB, 1);
+    geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geo.setAttribute('aShadeA', shadeAttrA);
+    geo.setAttribute('aShadeB', shadeAttrB);
+    geo.setAttribute('aRand', new THREE.BufferAttribute(rand, 1));
+
+    const cloud = new THREE.Points(geo, material);
+    cloud.frustumCulled = false;
+    frame.add(cloud);
+
+    /* ── ambient dust, hanging in the dark behind the frame ───────────── */
+    const DUST = 1100;
     const dustPos = new Float32Array(DUST * 3);
     const dustSeed = new Float32Array(DUST);
     for (let i = 0; i < DUST; i += 1) {
-      const r = 60 + Math.random() * 840;
-      const a = Math.random() * Math.PI * 2;
-      dustPos[i * 3] = Math.cos(a) * r;
-      dustPos[i * 3 + 1] = Math.sin(a) * r * 0.6;
-      dustPos[i * 3 + 2] = -3600 + Math.random() * 4000;
+      dustPos[i * 3] = (Math.random() - 0.5) * 3000;
+      dustPos[i * 3 + 1] = (Math.random() - 0.5) * 1800;
+      dustPos[i * 3 + 2] = -400 - Math.random() * 1800;
       dustSeed[i] = Math.random();
     }
     const dustGeo = new THREE.BufferGeometry();
@@ -411,7 +385,6 @@ const Journey = () => {
       uniforms: {
         uTime: shared.uTime,
         uPixel: shared.uPixel,
-        uFogDensity: shared.uFogDensity,
       },
       vertexShader: DUST_VERT,
       fragmentShader: DUST_FRAG,
@@ -424,7 +397,7 @@ const Journey = () => {
     dust.frustumCulled = false;
     scene.add(dust);
 
-    /* ── sampling: brightness into depth ──────────────────────────────── */
+    /* ── sampling: brightness into the exposures ──────────────────────── */
     const pixels: ImageData[] = [];
 
     // Each frame is exposed to the same ceiling from its own lit pixels, so
@@ -438,44 +411,56 @@ const Journey = () => {
       for (let i = 0; i < arr.length; i += 1) arr[i] = Math.min(1, arr[i] * gain);
     };
 
+    // which two exposures the plane is holding, and the hand-over between them
+    let pairFrom = 0;
+    let pairTo = 0;
+
+    // write whichever two exposures the plane is holding into the buffers.
+    // Called whenever the pair changes, and again whenever a texture lands,
+    // because the array behind a pair can change without the pair changing.
+    const flushPair = (from: number, to: number) => {
+      shadeA.set(shades[from]);
+      shadeB.set(shades[to]);
+      shadeAttrA.needsUpdate = true;
+      shadeAttrB.needsUpdate = true;
+      pairFrom = from;
+      pairTo = to;
+    };
+    const uploadPair = (from: number, to: number) => {
+      if (from === pairFrom && to === pairTo) return;
+      flushPair(from, to);
+    };
+    flushPair(0, 0);
+
     const sample = () => {
       const aspect = (stage.clientWidth || 1) / Math.max(1, stage.clientHeight || 1);
-      const frameRatio = 16 / 9;
       let uw = 1;
       let vh = 1;
       let u0 = 0;
       let v0 = 0;
-      if (aspect > frameRatio) {
-        vh = frameRatio / aspect;
+      if (aspect > FRAME_RATIO) {
+        vh = FRAME_RATIO / aspect;
         v0 = (1 - vh) / 2;
       } else {
-        uw = aspect / frameRatio;
+        uw = aspect / FRAME_RATIO;
         u0 = (1 - uw) / 2;
       }
       pixels.forEach((img, a) => {
-        const lm = landmarks[a];
-        if (!lm) return;
+        const arr = shades[a];
+        if (!arr) return;
         const { data, width, height } = img;
-        const arr = lm.shades;
-        const pos = lm.posAttr.array as Float32Array;
         for (let y = 0; y < GH; y += 1) {
           const sy = Math.min(height - 1, Math.max(0, Math.floor((v0 + ((y + 0.5) / GH) * vh) * height)));
           for (let x = 0; x < GW; x += 1) {
             const i = y * GW + x;
             const sx = Math.min(width - 1, Math.max(0, Math.floor((u0 + ((x + 0.5) / GW) * uw) * width)));
             const o = (sy * width + sx) * 4;
-            const lum = Math.max(data[o], data[o + 1], data[o + 2]) / 255;
-            arr[i] = lum;
-            // the sculpture: the brighter the pixel, the further it stands
-            // out of the plane, toward the lens
-            pos[i * 3 + 2] = lum * 140;
+            arr[i] = Math.max(data[o], data[o + 1], data[o + 2]) / 255;
           }
         }
         expose(arr);
-        for (let i = 0; i < COUNT; i += 1) pos[i * 3 + 2] = arr[i] * 140;
-        lm.shadeAttr.needsUpdate = true;
-        lm.posAttr.needsUpdate = true;
       });
+      flushPair(pairFrom, pairTo);
     };
 
     const buffer = document.createElement('canvas');
@@ -513,7 +498,6 @@ const Journey = () => {
       return Math.min(1, Math.max(0, -rect.top / span));
     };
 
-    let shown = -1;
     let prev = 0;
     let lastAct = -1;
     let visible = true;
@@ -521,12 +505,15 @@ const Journey = () => {
     let torn = false;
     let stopTicker: (() => void) | null = null;
 
-    // the fly-to-target the route tracker sets
-    let flyTo: number | null = null;
-    let lastMeasured = -1;
-    const flyRef = flyToRef;
-    flyRef.current = (i: number) => {
-      flyTo = Math.min(5, Math.max(0, i));
+    // the route tracker: it scrolls the page, so the chapter it names is the
+    // chapter the scroll is actually on. It cannot drift out of sync.
+    const routeRef = goToRef;
+    routeRef.current = (i: number) => {
+      const rect = track.getBoundingClientRect();
+      const top = rect.top + window.scrollY;
+      const span = Math.max(1, rect.height - window.innerHeight);
+      const target = (Math.min(FRAMES.length - 1, Math.max(0, i)) + 0.35) / FRAMES.length;
+      window.scrollTo({ top: top + target * span, behavior: reduced ? 'auto' : 'smooth' });
     };
 
     const resize = () => {
@@ -539,35 +526,38 @@ const Journey = () => {
       camera.updateProjectionMatrix();
       shared.uPixel.value = dpr;
       shared.uAspect.value = camera.aspect;
-      // the plane each sculpture is built on, sized to fill the lens at the
-      // moment the camera reaches it
-      // sized for the front of the sculpture, not its floor: the brightest
-      // grains stand 140 toward the lens, and the frame must still hold them
-      const planeH = 2 * (STAND - 80) * Math.tan((FOV * Math.PI) / 360);
-      const planeW = planeH * camera.aspect;
-      for (const lm of landmarks) lm.cloud.scale.set(planeW, planeH, 1);
-      // one grain per sample cell at the moment of arrival
-      shared.uSize.value = (stage.clientHeight / GH) * 1.15;
-      if (pixels.length) sample();
+
+      // fit the 16:9 frame inside the viewport, centred, with a margin
+      const visibleH = 2 * DIST * Math.tan((FOV * Math.PI) / 360);
+      const visibleW = visibleH * camera.aspect;
+      const fitH = Math.min(visibleH * FIT, (visibleW * FIT) / FRAME_RATIO);
+      frame.scale.set(fitH * FRAME_RATIO, fitH, 1);
+
+      // one grain is one sample cell, so the stipple stays pinned to the image
+      const planePx = (fitH / visibleH) * h;
+      const cell = planePx / GH;
+      shared.uSize.value = Math.max(1.3, cell * 0.62);
+      const wpp = fitH / Math.max(1, planePx); // world units per CSS pixel
+      shared.uShimmer.value = 0.45 * wpp;
+      shared.uScatter.value = 6 * wpp;
+      shared.uPush.value = 5 * wpp;
     };
 
-    /* ── the pointer: steer, and lean forward ─────────────────────────── */
+    /* ── the pointer: a tilt, and a sparkle, and nothing more ─────────── */
     const ptr = { x: 0, y: 0, tx: 0, ty: 0 };
     const onMove = (e: PointerEvent) => {
       const rect = stage.getBoundingClientRect();
-      const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-      const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-      ptr.tx = x;
-      ptr.ty = -y;
-      shared.uPointer.value.set(x, -y, 1);
+      ptr.tx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      ptr.ty = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+      shared.uPointer.value.set(ptr.tx, ptr.ty, 1);
     };
     const onLeave = () => {
       shared.uPointer.value.z = 0;
       ptr.tx = 0;
       ptr.ty = 0;
     };
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerleave', onLeave);
+    stage.addEventListener('pointermove', onMove, { passive: true });
+    stage.addEventListener('pointerleave', onLeave);
 
     resize();
 
@@ -581,69 +571,50 @@ const Journey = () => {
       .then((mod) => {
         if (torn) return;
         const gsap = mod.gsap ?? mod.default;
-        let boost = 0;
         let droppedDust = false;
+        let mixCur = 0;
+
+        // each chapter owns a stretch of track: mostly a rest, then a short
+        // hand-over. A chapter cannot be skimmed past without passing through.
+        const HOLD = 0.7;
 
         const draw = (time: number) => {
           if (torn || dead) return;
           shared.uTime.value = reduced ? 0 : time;
 
           if (!reduced) {
-            ptr.x += (ptr.tx - ptr.x) * 0.05;
-            ptr.y += (ptr.ty - ptr.y) * 0.05;
+            ptr.x += (ptr.tx - ptr.x) * 0.045;
+            ptr.y += (ptr.ty - ptr.y) * 0.045;
+          } else {
+            ptr.x = 0;
+            ptr.y = 0;
           }
-          shared.uHover.value += ((shared.uPointer.value.z > 0.5 ? 1 : 0) - shared.uHover.value) * 0.08;
+          shared.uHover.value += ((shared.uPointer.value.z > 0.5 ? 1 : 0) - shared.uHover.value) * 0.09;
 
-          const measured = measure() * (FRAMES.length - 1);
           const dt = prev === 0 ? 16 : Math.min(64, Math.max(4, (time - prev) * 1000));
           prev = time;
 
-          // a scroll cancels any fly-to that is still running
-          if (lastMeasured >= 0 && Math.abs(measured - lastMeasured) > 0.004) flyTo = null;
-          lastMeasured = measured;
+          // whichever chapter the page is resting on, and how far into the
+          // hand-over to the next one it has travelled
+          const t = measure() * FRAMES.length;
+          const from = Math.min(FRAMES.length - 1, Math.max(0, Math.floor(t)));
+          const within = Math.min(1, Math.max(0, t - from));
+          const handingOver = from < FRAMES.length - 1 && within > HOLD;
+          const to = handingOver ? from + 1 : from;
+          const target = handingOver ? (within - HOLD) / (1 - HOLD) : 0;
 
-          let base = shown < 0 ? measured : shown;
-          if (flyTo !== null) {
-            base += (flyTo - base) * (1 - Math.exp(-dt / 240));
-            if (Math.abs(flyTo - base) < 0.004) {
-              base = flyTo;
-              flyTo = null;
-            }
-          } else {
-            const eased = (measured - base) * (1 - Math.exp(-dt / 110));
-            const cap = 3.2 * (dt / 1000);
-            base += Math.sign(eased) * Math.min(Math.abs(eased), cap);
+          if (to !== pairTo || from !== pairFrom) {
+            uploadPair(from, to);
+            mixCur = target;
           }
-          shown = Math.min(FRAMES.length - 1, Math.max(0, base));
+          mixCur += (target - mixCur) * (1 - Math.exp(-dt / 90));
+          if (Math.abs(target - mixCur) < 0.002) mixCur = target;
+          shared.uMix.value = mixCur;
 
-          /* ── the flight ───────────────────────────────────────────────
-           * Scroll owns how far along the axis you are. The pointer owns
-           * where you lean and how hard you push: hold it high and the
-           * camera keeps drifting forward into the next landmark.
-           */
-          if (!reduced) {
-            boost += ptr.y * 0.55 * (dt / 1000);
-            boost *= Math.exp(-dt / 2200);
-            boost = Math.min(1.1, Math.max(-0.5, boost));
-          } else {
-            boost = 0;
-          }
+          // the tilt: three degrees at most, and the camera does not move
+          frame.rotation.y = ptr.x * MAX_TILT;
+          frame.rotation.x = -ptr.y * MAX_TILT;
 
-          const p = Math.min(FRAMES.length - 1, Math.max(0, shown + boost));
-          const z = -STEP * p;
-
-          camera.position.set(ptr.x * 250, ptr.y * 150, z + STAND);
-          camera.lookAt(0, 0, z - 40);
-          camera.updateMatrixWorld();
-
-          // a slow current through the grains, so nothing is ever still
-          shared.uDrift.value.set(
-            Math.sin(time * 0.21) * 6,
-            Math.cos(time * 0.17) * 5,
-            Math.sin(time * 0.13) * 4,
-          );
-
-          // off screen: keep the state, skip the draw call
           if (visible) {
             try {
               renderer.render(scene, camera);
@@ -662,14 +633,15 @@ const Journey = () => {
             }
           }
 
-          if (railRef.current) {
-            railRef.current.style.transform = `scaleY(${(shown / (FRAMES.length - 1)).toFixed(4)})`;
+          // the copy names the chapter the plane is resting on
+          const shown = mixCur > 0.5 ? to : from;
+          if (shown !== lastAct) {
+            lastAct = shown;
+            setAct(shown);
           }
-          // the copy names whichever landmark the camera is nearest
-          const idx = Math.round(p);
-          if (idx !== lastAct) {
-            lastAct = idx;
-            setAct(idx);
+          if (railRef.current) {
+            const prog = from + (to > from ? mixCur : 0);
+            railRef.current.style.transform = `scaleY(${(prog / (FRAMES.length - 1)).toFixed(4)})`;
           }
         };
 
@@ -699,10 +671,10 @@ const Journey = () => {
       io.disconnect();
       ro.disconnect();
       window.removeEventListener('resize', resize);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerleave', onLeave);
+      stage.removeEventListener('pointermove', onMove);
+      stage.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('webglcontextlost', onLost);
-      for (const lm of landmarks) lm.cloud.geometry.dispose();
+      geo.dispose();
       material.dispose();
       dustGeo.dispose();
       dustMat.dispose();
@@ -721,8 +693,8 @@ const Journey = () => {
       aria-label="My journey, 2015 to now"
       className="relative w-full bg-[#050505] text-white"
     >
-      {/* 1100vh of scroll, one screen of picture. */}
-      <div ref={trackRef} className="relative h-[1100vh] w-full">
+      {/* six chapters of dwell, one screen of picture. */}
+      <div ref={trackRef} className="relative h-[720vh] w-full">
         <div ref={stageRef} className="sticky top-0 h-[100svh] w-full overflow-hidden bg-[#050505]">
           {/* If WebGL never arrives, this is what the stage is: a lit black
               room with the type on it — never a blank rectangle. */}
@@ -814,9 +786,9 @@ const Journey = () => {
                   <li key={s}>
                     <button
                       type="button"
-                      onClick={() => flyToRef.current?.(i)}
+                      onClick={() => goToRef.current?.(i)}
                       aria-current={i === act ? 'true' : undefined}
-                      aria-label={`Fly to chapter ${i + 1}: ${s}`}
+                      aria-label={`Go to chapter ${i + 1}: ${s}`}
                       className={`group flex items-center gap-2 text-left font-mono text-[8px] tracking-[0.22em] transition-colors duration-500 hover:text-white/80 ${
                         i === act ? 'text-[#C6F10E]' : 'text-white/35'
                       }`}
@@ -834,9 +806,9 @@ const Journey = () => {
             </div>
           </div>
 
-          {/* the hint: the field answers the mouse */}
+          {/* the hint: the frame leans, it does not travel */}
           <p className="absolute bottom-3 left-1/2 z-20 hidden -translate-x-1/2 font-mono text-[8px] tracking-[0.3em] text-white/25 md:block">
-            MOVE TO LOOK · HOVER TO DISTURB
+            SCROLL TO TRAVEL · MOVE TO TILT
           </p>
 
           {/* mobile: the same route, flattened */}
