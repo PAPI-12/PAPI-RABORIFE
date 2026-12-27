@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ACT_SPAN, CAM, buildWorld } from './world';
-import { SHOT_COUNT, loadShot, type ShotGeom } from './dioramas';
 
 /**
  * MY JOURNEY — the dossier, flown.
@@ -174,7 +173,7 @@ const VERT = /* glsl */ `
     // A frame dissolving at its border, so it never reads as a card with an
     // edge: the picture thins into the same dust it is made of.
     float border = max(abs(position.x), abs(position.y)) * 2.0;
-    float rim = mix(1.0, smoothstep(1.0, 0.68, border), uEdge);
+    float rim = mix(1.0, smoothstep(1.0, 0.55, border), uEdge);
 
     vAlpha = far * near * twinkle * uAlphaMul * (1.0 + infl * 1.8) * uFade * aShade * rim;
 
@@ -200,9 +199,6 @@ const FRAG = /* glsl */ `
 `;
 
 const smoothstep01 = (k: number) => k * k * (3 - 2 * k);
-
-/** How far in front of the lens a picked frame is hung. */
-const SHOT_DIST = 26;
 
 const Journey = () => {
   const sectionRef = useRef<HTMLElement>(null);
@@ -339,88 +335,6 @@ const Journey = () => {
     const axis = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
 
-    /* ── the approved frames, as grain ──────────────────────────────────
-     * Each moment's picked frame is baked into a relief point cloud and hung
-     * in the world where the camera stops, facing that stop. Same shader as
-     * everything else, so it twinkles, drifts and answers the pointer like
-     * the rest of the field. You travel toward it, through it, and out.
-     */
-    type Shot = {
-      body: THREE.Points;
-      glow: THREE.Points;
-      mats: THREE.ShaderMaterial[];
-      fade: { value: number };
-    };
-    const shots: Shot[] = [];
-    const ahead = new THREE.Vector3();
-    const right = new THREE.Vector3();
-    const lift = new THREE.Vector3();
-    const hang = (shot: Shot, zoom: number, sway: number, tilt: number) => {
-      ahead.set(0, 0, -1).applyQuaternion(camera.quaternion);
-      right.set(1, 0, 0).applyQuaternion(camera.quaternion);
-      lift.set(0, 1, 0).applyQuaternion(camera.quaternion);
-      const halfH = SHOT_DIST * Math.tan((camera.fov * Math.PI) / 360);
-      const halfW = halfH * camera.aspect;
-      const h = Math.max(halfH * 2, (halfW * 2) / (16 / 9));
-      const w = h * (16 / 9);
-      for (const p of [shot.body, shot.glow]) {
-        p.position
-          .copy(camera.position)
-          .addScaledVector(ahead, SHOT_DIST)
-          .addScaledVector(right, sway * w)
-          .addScaledVector(lift, tilt * h);
-        p.quaternion.copy(camera.quaternion);
-        p.scale.set(w * zoom, h * zoom, w * zoom * 0.1);
-      }
-    };
-
-    const placeShot = (k: number, geom: ShotGeom) => {
-      const c = CAM[k];
-      if (!c) return null;
-      const pos = new THREE.Vector3(...c.pos);
-      const tgt = new THREE.Vector3(...c.tgt);
-      const scale = geom.scaleFor(camera, pos.distanceTo(tgt));
-      const fade = { value: 0 };
-      const bodyMat = makeMaterial(24, 1, 0.98, 3.6, fade, 0);
-      const glowMat = makeMaterial(24, 2.4, 0.24, 3.6, fade, 0);
-      const body = new THREE.Points(geom.geometry, bodyMat);
-      const glow = new THREE.Points(geom.geometry, glowMat);
-      for (const p of [body, glow]) {
-        p.position.copy(tgt);
-        p.lookAt(pos);
-        p.scale.copy(scale);
-        p.frustumCulled = false;
-        p.visible = false;
-        scene.add(p);
-      }
-      return { body, glow, mats: [bodyMat, glowMat], fade };
-    };
-
-    const shotStep = window.innerWidth < 900 ? 2 : 1;
-    Promise.all(Array.from({ length: SHOT_COUNT }, (_, k) => loadShot(k, shotStep)))
-      .then((list) => {
-        if (torn) return;
-        list.forEach((geom, k) => {
-          if (!geom) return;
-          const shot = placeShot(k, geom);
-          if (shot) shots[k] = shot;
-        });
-      })
-      .catch(() => {
-        /* no binaries: the journey still runs on the procedural world */
-      });
-
-    const resizeShots = () => {
-      const w = stage.clientWidth || window.innerWidth;
-      // one grain per sample pixel: the 720-wide bake is drawn at the size it
-      // was sampled for, so the frame is neither blown out nor gappy
-      const size = (w * 1.06 * SHOT_DIST) / 720;
-      for (const shot of shots) {
-        if (!shot) continue;
-        for (const m of shot.mats) m.uniforms.uSize.value = size;
-      }
-    };
-
     const resize = () => {
       const w = stage.clientWidth || window.innerWidth;
       const h = stage.clientHeight || window.innerHeight;
@@ -431,7 +345,6 @@ const Journey = () => {
       camera.updateProjectionMatrix();
       shared.uPixel.value = dpr;
       shared.uAspect.value = camera.aspect;
-      resizeShots();
       const want = grainCount();
       if (world.count < want * 0.7) {
         // Crossing into a bigger screen: rebuild once, at the new size.
@@ -550,40 +463,6 @@ const Journey = () => {
           camera.lookAt(camTgt);
           camera.updateMatrixWorld();
 
-          /* ── the moments ─────────────────────────────────────────────
-           * One picked frame on screen at a time, full bleed, made of the
-           * same grain as everything else — it twinkles, it drifts, it parts
-           * around the pointer. It pushes in as the journey advances and
-           * dissolves at the seam into the frame waiting behind it: the
-           * aerial you fall through, the street at the bottom of it.
-           */
-          let lit = 0;
-          for (let k = 0; k < shots.length; k += 1) {
-            const shot = shots[k];
-            if (!shot) continue;
-            const w = idx - (k - 0.5);
-            let f = 0;
-            if (w > -0.07 && w < 1.07) {
-              const edge = Math.min(Math.min((w + 0.07) / 0.19, (1.07 - w) / 0.19), 1);
-              f = edge * edge * (3 - 2 * edge);
-            }
-            shot.fade.value = f;
-            const on = f > 0.01;
-            shot.body.visible = on;
-            shot.glow.visible = on;
-            if (on) {
-              // every other frame is a plunge: the aerial you fall into,
-              // and the street waiting at the bottom of it
-              const deep = Math.pow(smoothstep01(Math.min(1, Math.max(0, w))), 1.4);
-              const zoom = 1 + (k % 2 === 0 ? 0.5 : 0.09) * deep;
-              hang(shot, zoom, (k % 2 === 0 ? -1 : 1) * (w - 0.5) * 0.035, (w - 0.5) * -0.02);
-            }
-            if (f > lit) lit = f;
-          }
-          // the world is the connective tissue; under a frame it steps back
-          // to a whisper so the picture is never doubled
-          bodyMat.uniforms.uAlphaMul.value = 0.46 * (1 - 0.9 * lit);
-          glowMat.uniforms.uAlphaMul.value = 0.17 * (1 - 0.9 * lit);
           try {
             renderer.render(scene, camera);
           } catch {

@@ -153,32 +153,51 @@ const box = (e: Emit, c: Vec3, w: number, h: number, d: number, n: number, seed:
  */
 const human = (e: Emit, base: Vec3, s: number, n: number, seed: number, lean = 0): void => {
   const [x, y, z] = base;
-  const head = n * 0.09;
-  const torso = n * 0.3;
-  const limbs = n * 0.61;
-  // head
+  const head = Math.round(n * 0.09);
+  const torso = Math.round(n * 0.33);
+  const limbs = n - head - torso;
+  const sh = s * 0.2; // half a shoulder
+  const drift = (t: number) => lean * t * s * 0.18;
+
+  // head and neck
   for (let k = 0; k < head; k += 1) {
     const a = hash(seed + k, 8) * Math.PI * 2;
     const b = Math.acos(hash(seed + k, 9) * 2 - 1);
-    const r = s * 0.16;
+    const r = s * 0.072;
     e(
-      x + Math.sin(b) * Math.cos(a) * r,
-      y + s * 0.88 + Math.cos(b) * r,
+      x + Math.sin(b) * Math.cos(a) * r + drift(0.95),
+      y + s * 0.9 + Math.cos(b) * r,
       z + Math.sin(b) * Math.sin(a) * r,
     );
   }
-  // torso: a tapered capsule
+  seg(e, [x + drift(0.85), y + s * 0.8, z], [x + drift(0.9), y + s * 0.86, z], Math.max(3, Math.round(n * 0.012)), seed + 31, s * 0.008);
+
+  // the trunk: hips to shoulders, widest at the top, elliptical in plan
   for (let k = 0; k < torso; k += 1) {
-    const t = (k + 0.5) / torso;
+    const t = (k + 0.5) / torso; // 0 hips → 1 shoulders
     const a = hash(seed + k, 12) * Math.PI * 2;
-    const r = s * (0.19 - t * 0.05);
-    e(x + Math.cos(a) * r + lean * t * s * 0.3, y + s * (0.42 + t * 0.34), z + Math.sin(a) * r);
+    const w = sh * (0.62 + 0.4 * Math.min(1, t * 1.25));
+    e(
+      x + Math.cos(a) * w * 0.6 + drift(0.45 + t * 0.4),
+      y + s * (0.45 + t * 0.34),
+      z + Math.sin(a) * w,
+    );
   }
-  const limb = Math.max(2, Math.round(limbs / 4));
-  seg(e, [x - s * 0.1, y + s * 0.44, z], [x - s * 0.14, y + s * 0.02, z + s * 0.06], limb, seed + 101, s * 0.012);
-  seg(e, [x + s * 0.1, y + s * 0.44, z], [x + s * 0.16, y + s * 0.02, z - s * 0.05], limb, seed + 211, s * 0.012);
-  seg(e, [x - s * 0.19, y + s * 0.72, z], [x - s * 0.26, y + s * 0.4, z + s * 0.08], limb, seed + 311, s * 0.012);
-  seg(e, [x + s * 0.19, y + s * 0.72, z], [x + s * 0.3, y + s * 0.52, z + s * 0.12], limb, seed + 411, s * 0.012);
+  // the shoulder line, which is what makes a figure read as a figure
+  seg(e, [x - sh, y + s * 0.78, z], [x + sh, y + s * 0.78, z], Math.max(4, Math.round(n * 0.03)), seed + 41, s * 0.006);
+
+  const limb = Math.max(4, Math.round(limbs / 8));
+  // arms: shoulder → elbow → hand, one hanging, one bent to the door
+  seg(e, [x - sh, y + s * 0.77, z], [x - sh * 1.15, y + s * 0.6, z + s * 0.03], limb, seed + 101, s * 0.01);
+  seg(e, [x - sh * 1.15, y + s * 0.6, z + s * 0.03], [x - sh * 1.05, y + s * 0.42, z + s * 0.1], limb, seed + 111, s * 0.01);
+  seg(e, [x + sh, y + s * 0.77, z], [x + sh * 1.2, y + s * 0.66, z + s * 0.12], limb, seed + 211, s * 0.01);
+  seg(e, [x + sh * 1.2, y + s * 0.66, z + s * 0.12], [x + sh * 1.05, y + s * 0.54, z + s * 0.34], limb, seed + 221, s * 0.01);
+  // legs: hip → knee → foot
+  for (const side of [-1, 1]) {
+    const hx = x + side * sh * 0.5;
+    seg(e, [hx, y + s * 0.45, z], [hx + side * s * 0.05, y + s * 0.25, z + s * 0.02], limb, seed + 301 + side, s * 0.01);
+    seg(e, [hx + side * s * 0.05, y + s * 0.25, z + s * 0.02], [hx + side * s * 0.08, y + s * 0.02, z + s * 0.05], limb, seed + 401 + side, s * 0.01);
+  }
 };
 
 /** A cable between two poles, sagging the way a cable does. */
@@ -578,19 +597,20 @@ const van = (e: Emit, c: Vec3, rot: number, s: number, n: number, seed: number, 
   seg(e, W(3.95, 1.94, -0.55), W(3.66, 2.44, -0.62), 8, seed + 256, 0.002);
   // the two passengers you can see through the pulled-back door
   for (const x of [1.5, 2.15]) {
-    ellipse(e, W(x, 1.3, -0.4), 0.1 * s, 0.11 * s, Math.round(n * 0.012), seed + 260 + Math.round(x * 10), 0.004, 'x');
-    seg(e, W(x, 0.98, -0.4), W(x, 1.2, -0.4), Math.round(n * 0.008), seed + 264 + Math.round(x * 10), 0.004);
+    ellipse(e, W(x, 1.3, 0.4), 0.1 * s, 0.11 * s, Math.round(n * 0.012), seed + 260 + Math.round(x * 10), 0.004, 'x');
+    seg(e, W(x, 0.98, 0.4), W(x, 1.2, 0.4), Math.round(n * 0.008), seed + 264 + Math.round(x * 10), 0.004);
   }
   // the sliding door — a panel pulled back, so the opening reads as an opening
   const door = Math.round(n * 0.09);
   const slide = 1.05 + doorOpen * 0.9;
+  const dz = 0.86; // the panel rides the flank the lens is on
   quad(
     [
-      [0.5 + slide, 0.55, -0.86],
-      [2.25 + slide, 0.55, -0.86],
-      [2.25 + slide, 1.9, -0.86],
-      [0.5 + slide, 1.9, -0.86],
-      [0.5 + slide, 0.55, -0.86],
+      [0.5 + slide, 0.55, dz],
+      [2.25 + slide, 0.55, dz],
+      [2.25 + slide, 1.9, dz],
+      [0.5 + slide, 1.9, dz],
+      [0.5 + slide, 0.55, dz],
     ],
     door,
     seed + 901,
@@ -599,17 +619,17 @@ const van = (e: Emit, c: Vec3, rot: number, s: number, n: number, seed: number, 
   // the door's own window and handle, so the panel is not a blank sheet
   quad(
     [
-      [0.66 + slide, 1.38, -0.87],
-      [2.1 + slide, 1.38, -0.87],
-      [2.1 + slide, 1.76, -0.87],
-      [0.66 + slide, 1.76, -0.87],
-      [0.66 + slide, 1.38, -0.87],
+      [0.66 + slide, 1.38, 0.87],
+      [2.1 + slide, 1.38, 0.87],
+      [2.1 + slide, 1.76, 0.87],
+      [0.66 + slide, 1.76, 0.87],
+      [0.66 + slide, 1.38, 0.87],
     ],
     Math.round(n * 0.02),
     seed + 910,
     0.005,
   );
-  seg(e, W(1.35 + slide, 1.1, -0.88), W(1.55 + slide, 1.1, -0.88), 6, seed + 920, 0.003);
+  seg(e, W(1.35 + slide, 1.1, 0.88), W(1.55 + slide, 1.1, 0.88), 6, seed + 920, 0.003);
 };
 
 /**
@@ -634,19 +654,20 @@ const dawnSet = (e: Emit, n: number, seed: number): void => {
 
   // across the road: a long yard wall, two houses, a tank, a tree
   const wallN = Math.round(n * 0.16);
-  seg(e, [6, 0.85, 5.6], [38, 0.85, 5.6], Math.round(wallN * 0.7), seed + 100, 0.04);
-  seg(e, [6, 0.1, 5.6], [38, 0.1, 5.6], Math.round(wallN * 0.3), seed + 130, 0.04);
-  house(e, 25, 8.4, 5.0, 4.2, 2.6, Math.round(n * 0.1), seed + 200);
-  house(e, 32.5, 9.0, 4.4, 3.8, 2.4, Math.round(n * 0.08), seed + 300);
-  tank(e, [20.5, 1.4, 7.4], 0.75, 1.9, Math.round(n * 0.04), seed + 400);
-  tree(e, [37.5, 0, 7.6], 4.6, 1.9, Math.round(n * 0.05), seed + 420);
+  seg(e, [0, 0.9, -7.4], [46, 0.9, -7.4], Math.round(wallN * 0.7), seed + 100, 0.04);
+  seg(e, [0, 0.1, -7.4], [46, 0.1, -7.4], Math.round(wallN * 0.3), seed + 130, 0.04);
+  house(e, 17.5, -10.2, 5.2, 4.2, 2.8, Math.round(n * 0.1), seed + 200);
+  house(e, 24.5, -11.0, 4.6, 3.8, 2.6, Math.round(n * 0.08), seed + 300);
+  tank(e, [31, 1.5, -11.2], 0.95, 2.4, Math.round(n * 0.05), seed + 400);
+  tree(e, [37.5, 0, -11.6], 5.2, 2.0, Math.round(n * 0.05), seed + 420);
 
   // the pole, and the cables leaving it in three directions
-  seg(e, [16.5, 0, 5.2], [16.5, 9.4, 5.2], Math.round(n * 0.02), seed + 500, 0.02);
-  seg(e, [15.8, 8.9, 5.2], [17.2, 8.9, 5.2], Math.round(n * 0.01), seed + 520, 0.02);
-  catenary(e, [16.5, 9.1, 5.2], [48, 8.2, 6.4], 0.7, Math.round(n * 0.035), seed + 540);
-  catenary(e, [16.5, 8.8, 5.0], [-24, 8.0, 4.4], 0.9, Math.round(n * 0.035), seed + 560);
-  catenary(e, [16.5, 8.6, 5.4], [16.5, 7.6, -30], 0.8, Math.round(n * 0.03), seed + 580);
+  seg(e, [20.5, 0, 3.4], [20.5, 10.6, 3.4], Math.round(n * 0.022), seed + 500, 0.02);
+  for (const y of [9.2, 9.9, 10.5]) seg(e, [19.6, y, 3.4], [21.4, y, 3.4], Math.round(n * 0.006), seed + 520 + y * 3, 0.02);
+  catenary(e, [20.4, 10.4, 3.4], [-30, 9.2, 1.0], 1.2, Math.round(n * 0.03), seed + 540);
+  catenary(e, [20.4, 10.0, 3.3], [-30, 8.6, 0.4], 1.4, Math.round(n * 0.03), seed + 560);
+  catenary(e, [20.4, 9.5, 3.5], [-30, 8.0, 1.6], 1.5, Math.round(n * 0.03), seed + 580);
+  catenary(e, [20.4, 9.0, 3.3], [52, 8.4, 3.0], 0.9, Math.round(n * 0.025), seed + 590);
 
   // headlights: two beams of lit air, and the pool they throw
   const beam = Math.round(n * 0.06);
@@ -1401,7 +1422,7 @@ export type Pose = { pos: Vec3; tgt: Vec3 };
  */
 export const CAM: Pose[] = [
   { pos: [-19, 24, 41], tgt: [11, 0, -5] }, // 00 raking aerial over Dobsonville
-  { pos: [4.6, 2.05, 8.0], tgt: [12.2, 1.3, 1.2] }, // 01 street level, the taxi
+  { pos: [4.1, 1.42, 4.5], tgt: [8.9, 1.12, 0.1] }, // 01 street level, the taxi
   { pos: [76, 11, 9], tgt: [112, 3.4, -1] }, // 02 low aerial down the Maboneng street
   { pos: [127.9, 2.15, 17.0], tgt: [139.4, 1.95, 17.0] }, // 03 from the back of the classroom
   { pos: [190, 3.6, 11], tgt: [214, 2.4, 0] }, // 04 Bree rank, tracking north
@@ -1434,7 +1455,7 @@ const SHARE: Array<[string, number]> = [
   ['farRidges', 0.045],
   ['township', 0.225],
   ['taxi', 0.105],
-  ['taxiFigures', 0.016],
+  ['taxiFigures', 0.026],
   ['cbd', 0.13],
   ['umuzi', 0.1],
   ['highway', 0.052],
@@ -1494,8 +1515,8 @@ export const buildWorld = (count: number): World => {
         dawnSet(emit, Math.round(n * 0.38), seed + 4000);
         break;
       case 'taxiFigures':
-        human(emit, [5.4, 0, 3.4], 1.72, Math.round(n * 0.55), (seed += 1000), 0.1);
-        human(emit, [7.1, 0, -3.1], 1.66, Math.round(n * 0.45), (seed += 1000), -0.1);
+        human(emit, [7.05, 0, 1.55], 1.8, Math.round(n * 0.55), (seed += 1000), 0.34);
+        human(emit, [7.95, 0, 1.95], 1.56, Math.round(n * 0.45), (seed += 1000), 0.2);
         break;
       case 'cbd':
         cbd(emit, n, (seed += 1000));
