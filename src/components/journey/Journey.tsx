@@ -108,79 +108,108 @@ const COUNT = GW * GH;
 const FRAMES = [1, 2, 3, 4, 5, 6].map((i) => `/journey/act${i}.jpg`);
 
 const VERT = /* glsl */ `
-  attribute vec2 aGrid;
-  attribute float aS0;
-  attribute float aS1;
-  attribute float aS2;
-  attribute float aS3;
-  attribute float aS4;
-  attribute float aS5;
+  attribute float aShade;
 
-  uniform float uW0;
-  uniform float uW1;
-  uniform float uW2;
-  uniform float uW3;
-  uniform float uW4;
-  uniform float uW5;
   uniform float uTime;
   uniform float uSize;
   uniform float uPixel;
-  uniform float uAspect;
   uniform float uHover;
-  uniform float uDepth;
-  uniform float uScatter;
-  uniform vec2 uPointer;
+  uniform float uAspect;
+  uniform float uFogDensity;
+  uniform vec3 uPointer;   // x, y in clip space, z = whether it is inside
+  uniform vec3 uDrift;
 
   varying float vAlpha;
 
-  void main() {
-    // the frame's own light, in the mix the scroll is asking for
-    float s = aS0 * uW0 + aS1 * uW1 + aS2 * uW2 + aS3 * uW3 + aS4 * uW4 + aS5 * uW5;
-
-    // clip-space position of this grain's cell
-    vec2 p = vec2((aGrid.x - 0.5) * 2.0, (0.5 - aGrid.y) * 2.0);
-
-    // ambient: the whole picture breathes, a couple of pixels at a time
-    float t = uTime * 0.45;
-    p.x += sin(t + aGrid.y * 7.3) * 0.0028;
-    p.y += cos(t * 0.78 + aGrid.x * 6.1) * 0.0028;
-
-    // depth: brightness stands toward the lens, and two grains never agree
-    float noise = fract(sin(aGrid.x * 127.1 + aGrid.y * 311.7) * 43758.5453);
-    float z = s * uDepth + (noise - 0.5) * uDepth * 0.55;
-
-    // a morph throws the grains off their marks, then gathers them again
-    vec2 dir = vec2(
-      fract(sin(aGrid.x * 269.5 + aGrid.y * 183.3) * 43758.5453) - 0.5,
-      fract(sin(aGrid.x * 419.2 + aGrid.y * 371.9) * 43758.5453) - 0.5
+  // a cheap 3D value noise, for the curl that keeps the dust alive
+  float hash3(vec3 p) {
+    return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  }
+  float noise3(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float n000 = hash3(i);
+    float n100 = hash3(i + vec3(1.0, 0.0, 0.0));
+    float n010 = hash3(i + vec3(0.0, 1.0, 0.0));
+    float n110 = hash3(i + vec3(1.0, 1.0, 0.0));
+    float n001 = hash3(i + vec3(0.0, 0.0, 1.0));
+    float n101 = hash3(i + vec3(1.0, 0.0, 1.0));
+    float n011 = hash3(i + vec3(0.0, 1.0, 1.0));
+    float n111 = hash3(i + vec3(1.0, 1.0, 1.0));
+    return mix(
+      mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+      mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+      f.z
     );
-    p += dir * uScatter;
+  }
 
-    // the cursor: pushed aside where it passes, and lifted by the near grains
-    vec2 d = (p - uPointer) * vec2(uAspect, 1.0);
+  void main() {
+    vec3 p = position;
+
+    // a stipple should not sit on a lattice: every grain is nudged off its
+    // cell by a fraction of a cell, so the field reads as dust, not as grid
+    float j1 = hash3(vec3(floor(position.xy * 320.0), 1.0));
+    float j2 = hash3(vec3(floor(position.xy * 320.0), 2.0));
+    p.x += (j1 - 0.5) * 0.0016;
+    p.y += (j2 - 0.5) * 0.0016;
+
+    /* The cloud is sculpted, not printed: every grain already stands out of
+     * the plane by its own brightness, and now the whole sculpture breathes
+     * on a curl field — grains rise and fall like dust in a light beam. */
+    float n = noise3(p * 0.006 + vec3(uTime * 0.05, 0.0, uTime * 0.04));
+    p += vec3(
+      (n - 0.5) * 26.0,
+      (noise3(p * 0.005 + vec3(0.0, uTime * 0.06, 9.2)) - 0.5) * 22.0,
+      (noise3(p * 0.007 + vec3(4.7, 2.1, uTime * 0.05)) - 0.5) * 18.0
+    );
+    // and a slow current through the whole field
+    p += uDrift * aShade;
+
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    float depth = max(1.0, -mv.z);
+
+    /* ── the cursor: a swirl, not a shove ────────────────────────────────
+     * Grains near the pointer are carried around it and lifted toward the
+     * lens, on their own phase, so the cloud twists where it is touched. */
+    vec4 clip = projectionMatrix * mv;
+    vec2 ndc = clip.xy / max(0.0001, clip.w);
+    vec2 d = (ndc - uPointer.xy) * vec2(uAspect, 1.0);
     float dist = length(d);
-    float infl = (1.0 - smoothstep(0.0, 0.5, dist)) * uHover;
-    p += normalize(d + 1e-5) * infl * 0.045;
-    p += vec2(uPointer.x, -uPointer.y) * z * 0.05;
+    float infl = (1.0 - smoothstep(0.0, 0.42, dist)) * uPointer.z * uHover;
+    if (infl > 0.001) {
+      vec2 dir = dist > 0.0001 ? d / dist : vec2(0.0);
+      vec2 tang = vec2(-dir.y, dir.x);
+      float phase = 0.7 + 0.6 * sin(aShade * 31.0 + uTime);
+      mv.xy += (tang * 1.15 + dir * 0.55) * infl * phase * 26.0;
+      mv.z += infl * 40.0;
+      clip = projectionMatrix * mv;
+    }
 
-    gl_Position = vec4(p, 0.0, 1.0);
+    gl_Position = clip;
 
-    float size = uSize * uPixel * (0.42 + s * 1.3) * (1.0 + infl * 1.1);
-    gl_PointSize = clamp(size, 1.0 * uPixel, 4.2 * uPixel);
+    // perspective-true grain size: one grain is a fixed slice of the plane,
+    // so it grows as you travel toward it
+    float size = uSize * uPixel * pow(820.0 / depth, 0.85) * (0.5 + aShade * 1.2) * (1.0 + infl * 1.4);
+    gl_PointSize = clamp(size, 1.0 * uPixel, 5.0 * uPixel);
 
-    // a dark pixel is not drawn at all: the silhouette stays crisp
-    vAlpha = smoothstep(0.06, 0.55, s) * (0.4 + s * 0.62) * (1.0 + infl * 1.6);
+    // exponential square fog, the same curve as THREE.FogExp2
+    float fog = 1.0 - exp(-uFogDensity * uFogDensity * depth * depth);
+    // grains that have come right up to the lens thin out, so travelling
+    // through a sculpture is a pass-through and not a white-out
+    float near = smoothstep(140.0, 520.0, depth);
+    vAlpha = smoothstep(0.05, 0.45, aShade) * (0.42 + aShade * 0.7) * (1.0 - fog) * near * (1.0 + infl * 1.5);
   }
 `;
 
 const FRAG = /* glsl */ `
   varying float vAlpha;
-
   void main() {
     vec2 q = gl_PointCoord - vec2(0.5);
     float r = dot(q, q);
     if (r > 0.25) discard;
     float core = smoothstep(0.25, 0.02, r);
+    if (vAlpha * core < 0.002) discard;
     gl_FragColor = vec4(vec3(0.96, 0.975, 1.0), core * vAlpha);
   }
 `;
@@ -189,15 +218,27 @@ const DUST_VERT = /* glsl */ `
   attribute float aSeed;
   uniform float uTime;
   uniform float uPixel;
+  uniform float uFogDensity;
   varying float vAlpha;
   void main() {
     vec3 p = position;
-    p.y += sin(uTime * 0.12 + aSeed * 12.0) * 0.06;
-    p.x += cos(uTime * 0.09 + aSeed * 21.0) * 0.05;
-    vec4 clip = vec4(p.xy, 0.0, 1.0);
-    gl_Position = clip;
-    gl_PointSize = (0.9 + aSeed * 1.5) * uPixel;
-    vAlpha = 0.1 + aSeed * 0.18;
+
+    // a stipple should not sit on a lattice: every grain is nudged off its
+    // cell by a fraction of a cell, so the field reads as dust, not as grid
+    float j1 = hash3(vec3(floor(position.xy * 320.0), 1.0));
+    float j2 = hash3(vec3(floor(position.xy * 320.0), 2.0));
+    p.x += (j1 - 0.5) * 0.0016;
+    p.y += (j2 - 0.5) * 0.0016;
+    // a lazy drift of its own, on top of the rush the camera gives it
+    p.y += sin(uTime * 0.4 + aSeed * 40.0) * 18.0;
+    p.x += cos(uTime * 0.33 + aSeed * 27.0) * 16.0;
+    p.z += mod(uTime * 120.0 * (0.4 + aSeed), 4200.0);
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    float depth = max(1.0, -mv.z);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = clamp((1.2 + aSeed * 2.0) * uPixel * (420.0 / depth), 1.0 * uPixel, 4.0 * uPixel);
+    float fog = 1.0 - exp(-uFogDensity * uFogDensity * depth * depth);
+    vAlpha = (0.12 + aSeed * 0.3) * (1.0 - fog);
   }
 `;
 
@@ -205,12 +246,11 @@ const DUST_FRAG = /* glsl */ `
   varying float vAlpha;
   void main() {
     vec2 q = gl_PointCoord - vec2(0.5);
-    if (dot(q, q) > 0.25) discard;
-    gl_FragColor = vec4(vec3(0.9, 0.94, 1.0), vAlpha);
+    float r = dot(q, q);
+    if (r > 0.25) discard;
+    gl_FragColor = vec4(vec3(0.92, 0.95, 1.0), smoothstep(0.25, 0.0, r) * vAlpha);
   }
 `;
-
-const smoothstep01 = (k: number) => k * k * (3 - 2 * k);
 
 const Journey = () => {
   const sectionRef = useRef<HTMLElement>(null);
@@ -218,6 +258,7 @@ const Journey = () => {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
+  const flyToRef = useRef<((index: number) => void) | null>(null);
   const [act, setAct] = useState(0);
 
   useEffect(() => {
@@ -245,47 +286,35 @@ const Journey = () => {
       return;
     }
 
+    /* ── one world, six landmarks along it ──────────────────────────────
+     * The six frames are not swapped in front of the lens. They are six
+     * places standing on the same Z-axis, six hundred units apart, and the
+     * camera flies forward through them. What you see between two chapters
+     * is the air between two chapters, and the fog is what tells you it is
+     * far away. The copy is never told what to say: it reads the camera's
+     * own Z and names whichever landmark is nearest.
+     */
+    const STEP = 600;
+    const STAND = 820;
+    const FOG = 0.0013;
+    const FOV = 52;
+
     const scene = new THREE.Scene();
-    // Clip space is the picture frame: an orthographic camera at unit scale
-    // means a grain's grid coordinate is its final screen coordinate.
-    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    scene.fog = new THREE.FogExp2(0x050505, FOG);
+
+    const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 9000);
+    camera.position.set(0, 0, STAND);
 
     const shared = {
       uTime: { value: 0 },
-      uPointer: { value: new THREE.Vector2(2, 2) },
+      uSize: { value: 2.6 },
+      uPixel: { value: Math.min(window.devicePixelRatio || 1, 2) },
       uHover: { value: 0 },
       uAspect: { value: 1 },
-      uPixel: { value: Math.min(window.devicePixelRatio || 1, 2) },
-      uSize: { value: 2.4 },
-      uDepth: { value: 0.05 },
-      uScatter: { value: 0 },
-      uW0: { value: 1 },
-      uW1: { value: 0 },
-      uW2: { value: 0 },
-      uW3: { value: 0 },
-      uW4: { value: 0 },
-      uW5: { value: 0 },
+      uFogDensity: { value: FOG },
+      uPointer: { value: new THREE.Vector3(2, 2, 0) },
+      uDrift: { value: new THREE.Vector3(0, 0, 0) },
     };
-
-    /* ── the grid ─────────────────────────────────────────────────────── */
-    const grid = new Float32Array(COUNT * 2);
-    for (let y = 0; y < GH; y += 1) {
-      for (let x = 0; x < GW; x += 1) {
-        const i = y * GW + x;
-        grid[i * 2] = (x + 0.5) / GW;
-        grid[i * 2 + 1] = (y + 0.5) / GH;
-      }
-    }
-
-    const shades = FRAMES.map(() => new Float32Array(COUNT));
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COUNT * 3), 3));
-    geometry.setAttribute('aGrid', new THREE.BufferAttribute(grid, 2));
-    const shadeAttrs = shades.map((arr, i) => {
-      const attr = new THREE.BufferAttribute(arr, 1);
-      geometry.setAttribute(`aS${i}`, attr);
-      return attr;
-    });
 
     const material = new THREE.ShaderMaterial({
       uniforms: shared,
@@ -297,25 +326,65 @@ const Journey = () => {
       blending: THREE.AdditiveBlending,
     });
 
-    const cloud = new THREE.Points(geometry, material);
-    cloud.frustumCulled = false;
-    scene.add(cloud);
+    /* ── the six sculptures ───────────────────────────────────────────── */
+    const grid = new Float32Array(COUNT * 2);
+    for (let y = 0; y < GH; y += 1) {
+      for (let x = 0; x < GW; x += 1) {
+        const i = y * GW + x;
+        grid[i * 2] = (x + 0.5) / GW - 0.5;
+        grid[i * 2 + 1] = 0.5 - (y + 0.5) / GH;
+      }
+    }
 
-    /* ── the dust that floats in front of the picture ──────────────────── */
-    const DUST = 900;
+    type Landmark = {
+      cloud: THREE.Points;
+      shades: Float32Array;
+      shadeAttr: THREE.BufferAttribute;
+      posAttr: THREE.BufferAttribute;
+    };
+    const landmarks: Landmark[] = [];
+
+    for (let k = 0; k < FRAMES.length; k += 1) {
+      const position = new Float32Array(COUNT * 3);
+      for (let i = 0; i < COUNT; i += 1) {
+        position[i * 3] = grid[i * 2];
+        position[i * 3 + 1] = grid[i * 2 + 1];
+        position[i * 3 + 2] = 0;
+      }
+      const shades = new Float32Array(COUNT);
+      const geo = new THREE.BufferGeometry();
+      const posAttr = new THREE.BufferAttribute(position, 3);
+      const shadeAttr = new THREE.BufferAttribute(shades, 1);
+      geo.setAttribute('position', posAttr);
+      geo.setAttribute('aShade', shadeAttr);
+      const cloud = new THREE.Points(geo, material);
+      cloud.frustumCulled = false;
+      cloud.position.set(0, 0, -STEP * k);
+      scene.add(cloud);
+      landmarks.push({ cloud, shades, shadeAttr, posAttr });
+    }
+
+    /* ── the stream: dust and road marks rushing past ──────────────────── */
+    const DUST = 2400;
     const dustPos = new Float32Array(DUST * 3);
     const dustSeed = new Float32Array(DUST);
     for (let i = 0; i < DUST; i += 1) {
-      dustPos[i * 3] = Math.random() * 2 - 1;
-      dustPos[i * 3 + 1] = Math.random() * 2 - 1;
-      dustPos[i * 3 + 2] = 0;
+      const r = 60 + Math.random() * 840;
+      const a = Math.random() * Math.PI * 2;
+      dustPos[i * 3] = Math.cos(a) * r;
+      dustPos[i * 3 + 1] = Math.sin(a) * r * 0.6;
+      dustPos[i * 3 + 2] = -3600 + Math.random() * 4000;
       dustSeed[i] = Math.random();
     }
     const dustGeo = new THREE.BufferGeometry();
     dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
     dustGeo.setAttribute('aSeed', new THREE.BufferAttribute(dustSeed, 1));
     const dustMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: shared.uTime, uPixel: shared.uPixel },
+      uniforms: {
+        uTime: shared.uTime,
+        uPixel: shared.uPixel,
+        uFogDensity: shared.uFogDensity,
+      },
       vertexShader: DUST_VERT,
       fragmentShader: DUST_FRAG,
       transparent: true,
@@ -327,12 +396,12 @@ const Journey = () => {
     dust.frustumCulled = false;
     scene.add(dust);
 
-    /* ── sampling the frames ───────────────────────────────────────────── */
+    /* ── sampling: brightness into depth ──────────────────────────────── */
     const pixels: ImageData[] = [];
     let loaded = 0;
 
-    // Each frame is exposed to the same ceiling, using its own highlights,
-    // so a dark frame is not lost and a bright one is not blown to paper.
+    // Each frame is exposed to the same ceiling from its own lit pixels, so
+    // a dark studio and a bright skyline read at the same weight.
     const expose = (arr: Float32Array) => {
       const probe: number[] = [];
       for (let i = 0; i < arr.length; i += 3) if (arr[i] > 0.05) probe.push(arr[i]);
@@ -345,7 +414,6 @@ const Journey = () => {
     const sample = () => {
       const aspect = (stage.clientWidth || 1) / Math.max(1, stage.clientHeight || 1);
       const frameRatio = 16 / 9;
-      // cover, never letterbox: the frame always fills the stage
       let uw = 1;
       let vh = 1;
       let u0 = 0;
@@ -358,18 +426,28 @@ const Journey = () => {
         u0 = (1 - uw) / 2;
       }
       pixels.forEach((img, a) => {
+        const lm = landmarks[a];
+        if (!lm) return;
         const { data, width, height } = img;
-        const arr = shades[a];
+        const arr = lm.shades;
+        const pos = lm.posAttr.array as Float32Array;
         for (let y = 0; y < GH; y += 1) {
           const sy = Math.min(height - 1, Math.max(0, Math.floor((v0 + ((y + 0.5) / GH) * vh) * height)));
           for (let x = 0; x < GW; x += 1) {
+            const i = y * GW + x;
             const sx = Math.min(width - 1, Math.max(0, Math.floor((u0 + ((x + 0.5) / GW) * uw) * width)));
             const o = (sy * width + sx) * 4;
-            arr[y * GW + x] = Math.max(data[o], data[o + 1], data[o + 2]) / 255;
+            const lum = Math.max(data[o], data[o + 1], data[o + 2]) / 255;
+            arr[i] = lum;
+            // the sculpture: the brighter the pixel, the further it stands
+            // out of the plane, toward the lens
+            pos[i * 3 + 2] = lum * 140;
           }
         }
         expose(arr);
-        shadeAttrs[a].needsUpdate = true;
+        for (let i = 0; i < COUNT; i += 1) pos[i * 3 + 2] = arr[i] * 140;
+        lm.shadeAttr.needsUpdate = true;
+        lm.posAttr.needsUpdate = true;
       });
     };
 
@@ -410,20 +488,37 @@ const Journey = () => {
     let torn = false;
     let stopTicker: (() => void) | null = null;
 
+    // the fly-to-target the route tracker sets
+    let flyTo: number | null = null;
+    let lastMeasured = -1;
+    const flyRef = flyToRef;
+    flyRef.current = (i: number) => {
+      flyTo = Math.min(5, Math.max(0, i));
+    };
+
     const resize = () => {
       const w = stage.clientWidth || window.innerWidth;
       const h = stage.clientHeight || window.innerHeight;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
+      camera.aspect = w / Math.max(1, h);
+      camera.updateProjectionMatrix();
       shared.uPixel.value = dpr;
-      shared.uAspect.value = w / Math.max(1, h);
-      // one grain per sample cell, at whatever the stage actually is
-      shared.uSize.value = (w / GW) * 1.15;
+      shared.uAspect.value = camera.aspect;
+      // the plane each sculpture is built on, sized to fill the lens at the
+      // moment the camera reaches it
+      // sized for the front of the sculpture, not its floor: the brightest
+      // grains stand 140 toward the lens, and the frame must still hold them
+      const planeH = 2 * (STAND - 90) * Math.tan((FOV * Math.PI) / 360);
+      const planeW = planeH * camera.aspect;
+      for (const lm of landmarks) lm.cloud.scale.set(planeW, planeH, 1);
+      // one grain per sample cell at the moment of arrival
+      shared.uSize.value = (stage.clientHeight / GH) * 1.15;
       if (pixels.length) sample();
     };
 
-    /* ── the pointer: it disturbs the grain and slides the near ones ───── */
+    /* ── the pointer: steer, and lean forward ─────────────────────────── */
     const ptr = { x: 0, y: 0, tx: 0, ty: 0 };
     const onMove = (e: PointerEvent) => {
       const rect = stage.getBoundingClientRect();
@@ -431,11 +526,12 @@ const Journey = () => {
       const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
       ptr.tx = x;
       ptr.ty = -y;
-      shared.uPointer.value.set(x, -y);
-      shared.uHover.value = 1;
+      shared.uPointer.value.set(x, -y, 1);
     };
     const onLeave = () => {
-      shared.uHover.value = 0;
+      shared.uPointer.value.z = 0;
+      ptr.tx = 0;
+      ptr.ty = 0;
     };
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerleave', onLeave);
@@ -452,62 +548,82 @@ const Journey = () => {
       .then((mod) => {
         if (torn) return;
         const gsap = mod.gsap ?? mod.default;
+        let boost = 0;
 
         const draw = (time: number) => {
           if (torn || dead) return;
           shared.uTime.value = reduced ? 0 : time;
 
           if (!reduced) {
-            ptr.x += (ptr.tx - ptr.x) * 0.06;
-            ptr.y += (ptr.ty - ptr.y) * 0.06;
+            ptr.x += (ptr.tx - ptr.x) * 0.05;
+            ptr.y += (ptr.ty - ptr.y) * 0.05;
           }
+          shared.uHover.value += ((shared.uPointer.value.z > 0.5 ? 1 : 0) - shared.uHover.value) * 0.08;
 
-          const raw = measure();
+          const measured = measure() * (FRAMES.length - 1);
           const dt = prev === 0 ? 16 : Math.min(64, Math.max(4, (time - prev) * 1000));
           prev = time;
-          if (shown < 0) shown = raw; // first frame: land, don't travel
 
-          const eased = (raw - shown) * (1 - Math.exp(-dt / 110));
-          const cap = 0.9 * (dt / 1000);
-          shown += Math.sign(eased) * Math.min(Math.abs(eased), cap);
-          shown = Math.min(1, Math.max(0, shown));
+          // a scroll cancels any fly-to that is still running
+          if (lastMeasured >= 0 && Math.abs(measured - lastMeasured) > 0.004) flyTo = null;
+          lastMeasured = measured;
 
-          if (!visible) return;
+          let base = shown < 0 ? measured : shown;
+          if (flyTo !== null) {
+            base += (flyTo - base) * (1 - Math.exp(-dt / 240));
+            if (Math.abs(flyTo - base) < 0.004) {
+              base = flyTo;
+              flyTo = null;
+            }
+          } else {
+            const eased = (measured - base) * (1 - Math.exp(-dt / 110));
+            const cap = 3.2 * (dt / 1000);
+            base += Math.sign(eased) * Math.min(Math.abs(eased), cap);
+          }
+          shown = Math.min(FRAMES.length - 1, Math.max(0, base));
 
-          /* ── the morph ────────────────────────────────────────────────
-           * Six chapters, one frame each. Progress picks the pair and the
-           * mix; the scatter peaks exactly halfway between two frames, so
-           * the picture comes apart as it changes and is whole when it
-           * arrives.
+          /* ── the flight ───────────────────────────────────────────────
+           * Scroll owns how far along the axis you are. The pointer owns
+           * where you lean and how hard you push: hold it high and the
+           * camera keeps drifting forward into the next landmark.
            */
-          const actFloat = Math.min(5.999, Math.max(0, shown * 6));
-          const idx = Math.floor(actFloat);
-          const u = smoothstep01(actFloat - idx);
-          const w = [
-            idx === 0 ? 1 - u : 0,
-            idx === 1 ? 1 - u : 0,
-            idx === 2 ? 1 - u : 0,
-            idx === 3 ? 1 - u : 0,
-            idx === 4 ? 1 - u : 0,
-            idx === 5 ? 1 - u : 0,
-          ];
-          if (idx < 5) w[idx + 1] = u;
-          shared.uW0.value = w[0];
-          shared.uW1.value = w[1];
-          shared.uW2.value = w[2];
-          shared.uW3.value = w[3];
-          shared.uW4.value = w[4];
-          shared.uW5.value = w[5];
-          shared.uScatter.value = reduced ? 0 : Math.sin(Math.PI * u) * 0.028;
-
-          try {
-            renderer.render(scene, camera);
-          } catch {
-            dead = true;
-            return;
+          if (!reduced) {
+            boost += ptr.y * 0.55 * (dt / 1000);
+            boost *= Math.exp(-dt / 2200);
+            boost = Math.min(1.1, Math.max(-0.5, boost));
+          } else {
+            boost = 0;
           }
 
-          if (railRef.current) railRef.current.style.transform = `scaleY(${shown.toFixed(4)})`;
+          const p = Math.min(FRAMES.length - 1, Math.max(0, shown + boost));
+          const z = -STEP * p;
+
+          camera.position.set(ptr.x * 250, ptr.y * 150, z + STAND);
+          camera.lookAt(0, 0, z - 40);
+          camera.updateMatrixWorld();
+
+          // a slow current through the grains, so nothing is ever still
+          shared.uDrift.value.set(
+            Math.sin(time * 0.21) * 6,
+            Math.cos(time * 0.17) * 5,
+            Math.sin(time * 0.13) * 4,
+          );
+
+          // off screen: keep the state, skip the draw call
+          if (visible) {
+            try {
+              renderer.render(scene, camera);
+            } catch {
+              dead = true;
+              return;
+            }
+          }
+
+          if (railRef.current) {
+            railRef.current.style.transform = `scaleY(${(shown / (FRAMES.length - 1)).toFixed(4)})`;
+          }
+          // the copy names whichever landmark the camera is nearest
+          const idx = Math.round(p);
           if (idx !== lastAct) {
             lastAct = idx;
             setAct(idx);
@@ -543,7 +659,7 @@ const Journey = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('webglcontextlost', onLost);
-      geometry.dispose();
+      for (const lm of landmarks) lm.cloud.geometry.dispose();
       material.dispose();
       dustGeo.dispose();
       dustMat.dispose();
@@ -652,11 +768,23 @@ const Journey = () => {
               </div>
               <ul className="flex flex-col justify-between gap-3 font-mono text-[8px] tracking-[0.22em] text-white/35">
                 {STOPS.map((s, i) => (
-                  <li
-                    key={s}
-                    className={`transition-colors duration-500 ${i === act ? 'text-[#C6F10E]' : ''}`}
-                  >
-                    {s}
+                  <li key={s}>
+                    <button
+                      type="button"
+                      onClick={() => flyToRef.current?.(i)}
+                      aria-current={i === act ? 'true' : undefined}
+                      aria-label={`Fly to chapter ${i + 1}: ${s}`}
+                      className={`group flex items-center gap-2 text-left font-mono text-[8px] tracking-[0.22em] transition-colors duration-500 hover:text-white/80 ${
+                        i === act ? 'text-[#C6F10E]' : 'text-white/35'
+                      }`}
+                    >
+                      <span
+                        className={`block h-[1px] w-3 transition-all duration-500 ${
+                          i === act ? 'w-5 bg-[#C6F10E]' : 'bg-white/25 group-hover:bg-white/50'
+                        }`}
+                      />
+                      {s}
+                    </button>
                   </li>
                 ))}
               </ul>
