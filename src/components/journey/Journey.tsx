@@ -5,19 +5,21 @@ import * as THREE from 'three';
  * MY JOURNEY — the dossier, in stipple.
  *
  * Six keyframes, six chapters. Each frame is sampled into a 320 × 180 grid of
- * grains (57,600 of them), and every grain takes its size, its opacity from
- * the brightness of the pixel it stands for, and a shallow 25 units of depth
- * as well — enough relief that a tilt of the head reveals it, not enough to
- * bend the picture.
+ * grains (57,600 of them), and every grain takes its size and its opacity from
+ * the brightness of the pixel it stands for — and 95 units of depth as well,
+ * which is what makes a silhouette turn into a sculpture when you look around
+ * it or travel into it.
  *
- * THE LENS DOES NOT MOVE.
+ * ONE PLANE, ONE CHAPTER AT A TIME.
  *
- * An earlier build flew the camera down a Z-axis tunnel of six stations; the
- * scroll drove it, the cursor could lean it forward, and in the end the
- * picture was always somewhere down the tunnel rather than on the page. So
- * the tunnel is gone. All six frames live on one plane at z = 0, a fixed
- * camera stands square in front of it, and the plane is scaled so the whole
- * image sits inside the viewport. Nothing else can move the lens.
+ * An earlier build flew the camera down a Z-axis tunnel of six stations and
+ * the picture was always somewhere down the tunnel rather than on the page.
+ * That is gone. All six frames live on one plane at z = 0. What replaced the
+ * tunnel is a chapter-sized dolly: each chapter opens with the lens standing
+ * back at 1060, travels in to 760 as you read it — inside the picture, past
+ * the near grains — and then draws out again to 1060 while the frame dissolves
+ * into the next one. So the travel is always inside a chapter, never between
+ * chapters, and the chapter itself can only ever be chosen by scroll.
  *
  * WHAT SCROLL DOES NOW. Scroll picks a chapter, one at a time, and holds it:
  * each chapter owns a stretch of the track, most of it a rest, the last
@@ -38,12 +40,12 @@ import * as THREE from 'three';
  * next without a jump. Between stories, every grain breathes on its own
  * phase — under a third of a pixel — so nothing is ever quite still.
  *
- * WHAT THE MOUSE DOES NOW. Three things. The plane tilts by at most three
- * degrees toward the cursor. Grains under it sparkle and shift by a few
- * pixels. And the lens travels: with the pointer held high the camera leans
- * forward into the dust, with it low the camera pulls back — a dolly along Z
- * of sixty units in and a hundred and forty out, small enough that the
- * plate always stays inside the viewport. None of it can advance a chapter.
+ * WHAT THE MOUSE DOES NOW. It orbits. The whole plane turns toward the cursor
+ * by up to twelve degrees on either axis, with a small camera pan on top, so
+ * the 95 units of relief read as real volume. Grains under the pointer lift
+ * thirty-five units toward the lens and glow, and a second, slower-sprung
+ * pointer trails behind them so a sweep leaves a wake through the dust.
+ * None of it can advance a chapter: the chapter is scroll and buttons only.
  *
  * Progress is measured from the DOM every frame — how far the track's top has
  * travelled above the viewport top, over the track's scrollable height —
@@ -135,11 +137,15 @@ const VERT = /* glsl */ `
   uniform float uScatter;    // how far grains wander during a hand-over
   uniform float uPush;       // how far the cursor nudges a grain
   uniform float uBreath;     // the idle drift, in plane units
+  uniform float uRipple;     // how far the cursor lifts grains toward the lens
+  uniform float uZDrift;     // the slow float in Z, in world units
+  uniform float uDolly;      // DIST / camera z — grains grow as you travel in
   uniform float uActA;       // the chapter being told
   uniform float uProgA;      // its progress, 0 → 1 across its window
   uniform float uActB;       // the chapter arriving
   uniform float uProgB;      // always its own opening pose
   uniform vec3 uPointer;     // x, y in clip space, z = whether it is inside
+  uniform vec3 uTrail;       // the same, one spring behind, for the wake
 
   varying float vAlpha;
 
@@ -235,8 +241,9 @@ const VERT = /* glsl */ `
     float gain = mix(gA, gB, uMix);
     float shade = clamp(mix(aShadeA * gA, aShadeB * gB, uMix), 0.0, 1.0);
 
-    // a shallow relief: bright grains stand a little nearer the lens, which
-    // is what lets the whole frame turn when the plane tilts
+    // sculptural relief: bright grains stand up to 95 units out of the plane,
+    // which is what gives the HiAce, the camera and the skyline real volume
+    // when you orbit them or travel in
     p.z = shade * uRelief;
 
     /* The idle: every grain breathes and shimmers on its own phase, so a
@@ -244,6 +251,9 @@ const VERT = /* glsl */ `
      * a fraction of a pixel — the silhouettes stay razor-sharp. */
     float phase = aRand * 6.2831853;
     p.xy += vec2(sin(uTime * 0.85 + phase), cos(uTime * 0.70 + phase * 1.7)) * uBreath;
+
+    // a slow float in Z, so the sculpture is never perfectly still
+    p.z += sin(uTime * 0.4 + phase) * uZDrift;
 
     // a micro shimmer, a pixel or less
     p.x += sin(uTime * 0.8 + aRand * 62.8) * uShimmer;
@@ -265,9 +275,19 @@ const VERT = /* glsl */ `
     float dist = length(d);
     float infl = (1.0 - smoothstep(0.0, 0.16, dist)) * uPointer.z * uHover;
 
+    /* the wake: the same wash of influence, from a pointer that lags further
+     * behind, so a sweep across the frame leaves a bright trail through the
+     * dust instead of a single bright spot */
+    vec2 dt2 = (ndc - uTrail.xy) * vec2(uAspect, 1.0);
+    float dist2 = length(dt2);
+    float infl2 = (1.0 - smoothstep(0.0, 0.30, dist2)) * uTrail.z * 0.55;
+    infl = max(infl, infl2);
+
     if (infl > 0.001) {
       vec2 dir = dist > 0.0001 ? d / dist : vec2(0.0);
       mv.xy += dir * infl * uPush;
+      // and the ripple: grains near the cursor lift toward the lens in Z
+      mv.z += infl * uRipple;
       clip = projectionMatrix * mv;
     }
 
@@ -275,9 +295,9 @@ const VERT = /* glsl */ `
 
     // one grain is one sample cell, so the stipple stays pinned to the image;
     // grains carrying a story highlight grow a little so the light reads
-    float size = uSize * (0.5 + shade * 0.9) * (1.0 + infl * 0.8)
+    float size = uSize * uDolly * (0.5 + shade * 0.9) * (1.0 + infl * 0.9)
                * (1.0 + 0.22 * max(0.0, gain - 1.0));
-    gl_PointSize = clamp(size, 1.0, 3.4) * uPixel;
+    gl_PointSize = clamp(size, 1.0, 4.4) * uPixel;
 
     // additive light: two exposures crossing must not double to white
     float dip = 1.0 - 0.30 * (4.0 * uMix * (1.0 - uMix));
@@ -343,16 +363,20 @@ const DUST_VERT = /* glsl */ `
   attribute float aSeed;
   uniform float uTime;
   uniform float uPixel;
+  uniform float uStream;   // how hard the air is moving this chapter
   varying float vAlpha;
   void main() {
     vec3 p = position;
     // ambient dust: it hangs in the dark behind the frame and barely moves
     p.y += sin(uTime * 0.15 + aSeed * 43.0) * 14.0;
     p.x += cos(uTime * 0.11 + aSeed * 29.0) * 11.0;
+    /* and in the road chapters it runs toward the lens, so the air outside
+     * the frame is travelling too — the headlights have something to catch */
+    p.z += uStream * mod(uTime * 120.0 * (0.4 + aSeed), 1800.0);
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = clamp(1.1 + aSeed * 1.3, 1.0, 2.4) * uPixel;
-    vAlpha = 0.05 + aSeed * 0.13;
+    gl_PointSize = clamp(1.1 + aSeed * 1.3, 1.0, 2.6) * uPixel;
+    vAlpha = (0.05 + aSeed * 0.13) * (1.0 + uStream * 0.9);
   }
 `;
 
@@ -407,16 +431,25 @@ const Journey = () => {
      * always the chapter you can see. Nothing can be lost on the way. */
     const FOV = 42;
     const DIST = 1000;
-    const RELIEF = 25;
+    /* Sculptural relief. At 95 units the bright grains of a frame stand roughly
+     * a seventh of the picture's height out of the plane, so orbiting or
+     * travelling in gives a real silhouette volume rather than a print. */
+    const RELIEF = 95;
     const FIT = 0.9; // the frame may occupy nine tenths of the viewport
     const FRAME_RATIO = 16 / 9;
-    const MAX_TILT = (3 * Math.PI) / 180;
-    /* The lens travels. Up on the pointer and the camera leans into the frame;
-     * down and it pulls back. Both budgets are small enough that the plate
-     * never leaves the viewport: at full lean it fills 95% of the frame, and
-     * at full pull-back it sits at 79%. It is a dolly, never a chapter. */
-    const DOLLY_FWD = 60;
-    const DOLLY_BACK = 140;
+    /* The orbit: the whole plane turns toward the cursor by up to twelve
+     * degrees on either axis, with a little camera pan on top. */
+    const MAX_ORBIT = (12 * Math.PI) / 180;
+    const PAN_X = 26;
+    const PAN_Y = 18;
+    /* The chapter dolly: every chapter opens with the camera standing back at
+     * 1060 and travels in to 760 as you read it, then draws back to 1060 while
+     * the frame dissolves into the next one. The pointer adds a small extra
+     * lean on top, never more than 60 either way. */
+    const DOLLY_START = 1060;
+    const DOLLY_IN = 760;
+    const LEAN_FWD = 60;
+    const LEAN_BACK = 90;
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 4000);
@@ -439,11 +472,15 @@ const Journey = () => {
       uScatter: { value: 4 },
       uPush: { value: 4 },
       uBreath: { value: 0.0005 },
+      uRipple: { value: 35 },
+      uZDrift: { value: 3 },
+      uDolly: { value: 1 },
       uActA: { value: 0 },
       uProgA: { value: 0 },
       uActB: { value: 0 },
       uProgB: { value: 0 },
       uPointer: { value: new THREE.Vector3(2, 2, 0) },
+      uTrail: { value: new THREE.Vector3(2, 2, 0) },
     };
 
     const material = new THREE.ShaderMaterial({
@@ -745,6 +782,10 @@ const Journey = () => {
        * shimmer of 0.45 world units was 0.45 of the frame. */
       const localPerPx = 1 / Math.max(1, planePx);
       shared.uBreath.value = 0.30 * localPerPx;
+      // Z is unscaled by the frame, so depth budgets stay in world units:
+      // 35 units of ripple toward the lens, 3 units of float
+      shared.uRipple.value = 35;
+      shared.uZDrift.value = 3;
       shared.uShimmer.value = 0.45 * localPerPx;
       shared.uScatter.value = 6 * localPerPx;
       shared.uPush.value = 5 * localPerPx;
@@ -782,7 +823,9 @@ const Journey = () => {
         let droppedRibbons = false;
         let mixCur = 0;
         let ribbonAmt = 0;
-        let camZ = DIST;
+        let camZ = DOLLY_START;
+        let stream = 0;
+        const trail = { x: 0, y: 0 };
 
         // each chapter owns a stretch of track: mostly a rest, then a short
         // hand-over. A chapter cannot be skimmed past without passing through.
@@ -830,15 +873,23 @@ const Journey = () => {
           if (Math.abs(target - mixCur) < 0.002) mixCur = target;
           shared.uMix.value = mixCur;
 
-          /* ── the dolly ────────────────────────────────────────────────
-           * Up on the pointer: the lens moves forward, into the dust. Down:
-           * it pulls back. The camera only ever slides along Z — it never
-           * changes chapter, and the frame stays inside the viewport at both
-           * ends of the travel. */
-          const lean = ptr.y >= 0 ? -ptr.y * DOLLY_FWD : -ptr.y * DOLLY_BACK;
-          const camTarget = DIST + lean;
-          camZ += (camTarget - camZ) * (1 - Math.exp(-dt / 150));
+          /* ── the chapter dolly ────────────────────────────────────────
+           * A chapter opens with the lens standing back at 1060 and travels
+           * in to 760 as you read it — into the dust, past the near grains.
+           * Then, while the frame is dissolving into the next one, it draws
+           * back out to 1060 to meet it. The pointer leans a further sixty
+           * units either way on top, so you can push in a little yourself. */
+          const phase = within <= HOLD ? within / HOLD : 1 - (within - HOLD) / (1 - HOLD);
+          const eased = phase * phase * (3 - 2 * phase);
+          const chapterZ = DOLLY_START + (DOLLY_IN - DOLLY_START) * eased;
+          const lean = ptr.y >= 0 ? -ptr.y * LEAN_FWD : -ptr.y * LEAN_BACK;
+          const camTarget = Math.min(1180, Math.max(700, chapterZ + lean));
+          camZ += (camTarget - camZ) * (1 - Math.exp(-dt / 180));
           camera.position.z = camZ;
+          // a slow cinematic drift on top of the travel, and the pan
+          camera.position.x = ptr.x * PAN_X + Math.sin(time * 0.11) * 6;
+          camera.position.y = ptr.y * PAN_Y + Math.cos(time * 0.09) * 4;
+          shared.uDolly.value = DIST / camZ;
 
           // the ribbons belong to act 05 and to nothing else
           const onRibbons = from === 4 || to === 4;
@@ -847,9 +898,24 @@ const Journey = () => {
           ribUniforms.uRibbon.value = ribbonAmt;
           ribUniforms.uProg.value = from === 4 ? within : 0;
 
-          // the tilt: three degrees at most, and the camera does not move
-          frame.rotation.y = ptr.x * MAX_TILT;
-          frame.rotation.x = -ptr.y * MAX_TILT;
+          /* ── the orbit ───────────────────────────────────────────────
+           * Twelve degrees on either axis, damped — the plane turns toward
+           * the cursor so the relief reads as volume. The camera only ever
+           * pans a few units; it never changes chapter. */
+          frame.rotation.y = ptr.x * MAX_ORBIT;
+          frame.rotation.x = -ptr.y * MAX_ORBIT;
+
+          /* the wake: a second pointer, sprung further behind, so a sweep
+           * leaves a bright trail through the dust */
+          trail.x += (ptr.tx - trail.x) * (1 - Math.exp(-dt / 260));
+          trail.y += (ptr.ty - trail.y) * (1 - Math.exp(-dt / 260));
+          shared.uTrail.value.set(trail.x, trail.y, shared.uPointer.value.z);
+
+          /* the air: the road chapters run the dust toward the lens, the
+           * studio chapters let it hang in the beam */
+          const streamTarget = from === 0 || from === 2 ? 1 : from === 1 || from === 3 ? 0.22 : 0.08;
+          stream += (streamTarget - stream) * (1 - Math.exp(-dt / 320));
+          dustMat.uniforms.uStream.value = reduced ? 0 : stream;
 
           if (visible) {
             try {
@@ -1053,7 +1119,7 @@ const Journey = () => {
 
           {/* the hint: the frame leans, it does not travel */}
           <p className="absolute bottom-3 left-1/2 z-20 hidden -translate-x-1/2 font-mono text-[8px] tracking-[0.3em] text-white/25 md:block">
-            MOVE UP TO LEAN IN · DOWN TO LEAN BACK
+            MOVE TO ORBIT · UP LEANS IN · DOWN LEANS BACK
           </p>
 
           {/* mobile: the same route, flattened */}

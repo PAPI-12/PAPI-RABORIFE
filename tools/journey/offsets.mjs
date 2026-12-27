@@ -34,21 +34,27 @@ const budgetsFor = (w, h) => {
   };
 };
 
-// the dolly's framing budget: the plate has to stay inside the viewport at
-// both ends of the lens travel, or leaning in would crop the picture
-const DOLLY_FWD = 60;
-const DOLLY_BACK = 140;
+/* The chapter dolly's framing budget. A chapter opens with the lens at 1060,
+ * where the plate must still fit inside the viewport (or its edges would show
+ * as a rectangle on the page), and travels in to 760, where it must overflow
+ * (that overflow is the whole point: you are inside the picture by then). */
+const DOLLY_START = 1060;
+const DOLLY_IN = 760;
 const framing = (z) => FIT * (DIST / z);
-const closest = framing(DIST - DOLLY_FWD);
-const furthest = framing(DIST + DOLLY_BACK);
+const atStart = framing(DOLLY_START);
+const atIn = framing(DOLLY_IN);
 let bad = 0;
-if (closest > 1) {
-  console.error(`the plate fills ${(closest * 100).toFixed(0)}% when leaning in — it would crop`);
+if (atStart > 1) {
+  console.error(`the plate fills ${(atStart * 100).toFixed(0)}% at chapter start — its edges would show`);
+  bad += 1;
+}
+if (atIn < 1.05) {
+  console.error(`the plate only fills ${(atIn * 100).toFixed(0)}% at the end of the dolly — you never get inside it`);
   bad += 1;
 }
 console.log(
-  `dolly ${DOLLY_FWD} in / ${DOLLY_BACK} out · plate fills ${(closest * 100).toFixed(0)}% leaning in, ` +
-  `${(furthest * 100).toFixed(0)}% pulled back`,
+  `dolly ${DOLLY_START} → ${DOLLY_IN} · plate fills ${(atStart * 100).toFixed(0)}% at the opening, ` +
+  `${(atIn * 100).toFixed(0)}% once you are inside`,
 );
 const sizes = [
   [1440, 900], [1280, 720], [1920, 1080], [2560, 1440], [390, 844], [768, 1024],
