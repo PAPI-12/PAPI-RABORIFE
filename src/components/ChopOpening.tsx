@@ -78,6 +78,9 @@ const RUN_END = 0.62;
 /* ── Dial geometry, in dial-local units ─────────────────────────────────── */
 
 const RING_R = 146;
+/** Wide enough to bridge the cuts in the glyphs, in logo units. */
+const SEAM_SEAL = 13;
+
 /** The letter sits inside the engraved scale with room to breathe. */
 const DIAL_LETTER = 0.85;
 const BEZEL_OUT = 140;
@@ -1864,19 +1867,21 @@ const drawVault = (
       c.save();
       if (i === P && k === 1) c.translate(BOLT * (1 - inOut(span(t, T.bolt))), 0);
       c.fill(path);
-      // while the word is whole, each piece is outlined in its own colour,
-      // which closes the cut it will later be chopped along
+      // While the word is whole, each piece is outlined in its own colour: the
+      // outline spans the cut, so the letter reads as one solid shape. The
+      // blades take the outline away and the cut is there.
       if (seal > 0.01) {
-        c.lineWidth = seal * 2.6;
+        c.lineWidth = seal * SEAM_SEAL;
         c.lineJoin = 'round';
+        c.lineCap = 'round';
         c.strokeStyle = c.fillStyle;
         c.stroke(path);
       }
       c.restore();
     });
     // The cut across the O. It heals as the O turns lime.
-    if (i === O && lime < 1) {
-      const h = CHOP_SEAM.h * (1 - lime);
+    if (i === O && lime < 1 && chop > 0.001) {
+      const h = CHOP_SEAM.h * (1 - lime) * chop;
       c.globalAlpha = 1;
       c.fillStyle = '#000000';
       c.fillRect(-100, -h / 2, 200, h);

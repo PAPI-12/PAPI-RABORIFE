@@ -231,6 +231,38 @@ const slap = (ac: AudioContext, out: AudioNode, freq: number, q: number, shape: 
   src.stop(t0 + shape[0] + shape[1] + 0.02);
 };
 
+/**
+ * A click with a body that rings in it.
+ *
+ * Noise through a narrow band is a tick; noise through a narrow band that is
+ * allowed to ring for sixty milliseconds is a piece of steel. The Q decides
+ * how much of it is pitch and how much is just the blow, and every dial sound
+ * in this file is built out of three of these at once, because nothing that
+ * matters is one lump of metal.
+ */
+const clack = (
+  ac: AudioContext, out: AudioNode,
+  freq: number, q: number, decay: number, gain: number, delay = 0,
+): void => {
+  const t0 = ac.currentTime + delay;
+  const src = ac.createBufferSource();
+  src.buffer = ac.createBuffer(1, 2048, ac.sampleRate);
+  src.buffer.copyToChannel(noise.take(2048), 0);
+  const band = ac.createBiquadFilter();
+  band.type = 'bandpass';
+  band.frequency.value = freq;
+  band.Q.value = q;
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.linearRampToValueAtTime(gain, t0 + 0.0016);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
+  src.connect(band);
+  band.connect(g);
+  g.connect(out);
+  src.start(t0);
+  src.stop(t0 + decay + 0.03);
+};
+
 /** A low body impact — the mass behind something heavy landing. */
 const thump = (ac: AudioContext, out: AudioNode, freq: number, shape: Shape, gain: number) => {
   const t0 = ac.currentTime;
@@ -449,33 +481,17 @@ export function createVaultSound(): VaultSound {
       resume();
       const { ctx, out } = l;
       const v = clamp(vel, 0, 1);
-      // A vault wheel does not ring. A ball drops into a notch and stops: one
-      // hard, short, unpitched arrest, with the weight of the wheel behind it
-      // and the steel it is bolted to underneath. Nothing here is a note.
-      const grains = v > 0.5 ? 2 : 1;
-      const gap = 0.0054 - v * 0.0016;
-      sub(ctx, out, 94 + v * 28, 48, [0.002, 0.07], 0.055 + v * 0.02);
-      for (let n = 0; n < grains; n += 1) {
-        const at = ctx.currentTime + n * gap;
-        const lvl = 0.085 * (1 - n * 0.42);
-        const src = ctx.createBufferSource();
-        src.buffer = ctx.createBuffer(1, 1024, ctx.sampleRate);
-        src.buffer.copyToChannel(noise.take(1024), 0);
-        const band = ctx.createBiquadFilter();
-        band.type = 'bandpass';
-        band.frequency.value = 1250 + v * 650;
-        band.Q.value = 1.7;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.linearRampToValueAtTime(lvl, at + 0.0009);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.019);
-        src.connect(band);
-        band.connect(g);
-        g.connect(out);
-        src.start(at);
-        src.stop(at + 0.04);
-      }
-      slap(ctx, out, 240 + v * 90, 1.1, [0.001, 0.045], 0.05);
+      // A bank vault's wheel is a ball bearing dropping into a notch cut in a
+      // steel disc. You hear the blow first, then the steel it hit — three
+      // resonances, each dying at its own rate — and the wheel's mass arrives
+      // under all of it. The detune is there so no two notches are the same
+      // notch, which is the difference between a mechanism and a sample.
+      const jitter = 0.975 + Math.random() * 0.05;
+      slap(ctx, out, 2900 + v * 1100, 0.8, [0.0008, 0.013], 0.11);
+      clack(ctx, out, (742 + v * 150) * jitter, 17, 0.085, 0.17);
+      clack(ctx, out, (1268 + v * 240) * jitter, 13, 0.055, 0.11);
+      clack(ctx, out, (2160 + v * 320) * jitter, 9, 0.032, 0.055);
+      sub(ctx, out, 96 + v * 26, 54, [0.002, 0.1], 0.11 + v * 0.03);
     },
 
     land(i: number) {
@@ -483,13 +499,17 @@ export function createVaultSound(): VaultSound {
       if (!l) return;
       resume();
       const { ctx, out } = l;
-      // The heavier the letter, the lower and longer the landing. It is a stop
-      // being hit: short, low, and made of noise rather than of anything with
-      // a pitch in it.
+      // The heavier the letter, the lower and longer the stop. It is the whole
+      // wheel arriving, not one ball: a harder blow, resonances an octave down
+      // and ringing twice as long, and the mass underneath all of it.
       const weight = [1.15, 1, 0.92, 0.86][clamp(i, 0, 3)];
-      slap(ctx, out, 320 / weight, 0.9, [0.002, 0.055], 0.17);
-      thump(ctx, out, 300 / weight, [0.003, 0.15], 0.24);
-      sub(ctx, out, 88 / weight, 42, [0.003, 0.2], 0.16);
+      const jitter = 0.98 + Math.random() * 0.04;
+      slap(ctx, out, 2400 / weight, 0.8, [0.001, 0.02], 0.13);
+      clack(ctx, out, (548 / weight) * jitter, 15, 0.22, 0.24);
+      clack(ctx, out, (893 / weight) * jitter, 11, 0.13, 0.15);
+      clack(ctx, out, (1502 / weight) * jitter, 8, 0.07, 0.07);
+      thump(ctx, out, 340 / weight, [0.003, 0.19], 0.3);
+      sub(ctx, out, 82 / weight, 40, [0.003, 0.26], 0.2);
     },
 
     bolt() {
