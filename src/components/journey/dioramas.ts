@@ -20,8 +20,17 @@ const RATIO = 16 / 9;
 export type Shot = {
   points: THREE.Points;
   fade: { value: number };
-  /** Reposition and resize the panel to fill the lens from a given pose. */
-  fit: (pos: THREE.Vector3, tgt: THREE.Vector3, camera: THREE.PerspectiveCamera) => void;
+  /**
+   * Hang the frame square in front of the lens. It is not pinned in the world:
+   * it rides the camera, so a frame is always full-bleed while it is on, and
+   * the push-in is a real change of scale rather than a change of distance.
+   */
+  cover: (
+    camera: THREE.PerspectiveCamera,
+    zoom: number,
+    driftX: number,
+    driftY: number,
+  ) => void;
 };
 
 const VERT = /* glsl */ `
@@ -85,7 +94,7 @@ const parse = (buf: ArrayBuffer, step: number): Baked => {
 };
 
 /**
- * Fetch one baked frame and hand back a point object whose `fit` keeps it
+ * Fetch one baked frame and hand back a point object whose `cover` keeps it
  * filling the lens. Resolves to null if the asset is missing, so a deploy
  * without the binaries still runs.
  */
@@ -117,23 +126,30 @@ export const loadShot = async (
     points.frustumCulled = false;
     points.visible = false;
 
-    const fit: Shot['fit'] = (pos, tgt, camera) => {
-      const d = pos.distanceTo(tgt);
-      const halfH = 2 * d * Math.tan((camera.fov * Math.PI) / 360);
+    const ahead = new THREE.Vector3();
+    const right = new THREE.Vector3();
+    const lift = new THREE.Vector3();
+    const cover: Shot['cover'] = (camera, zoom, driftX, driftY) => {
+      const D = 26;
+      ahead.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      right.set(1, 0, 0).applyQuaternion(camera.quaternion);
+      lift.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      const halfH = D * Math.tan((camera.fov * Math.PI) / 360);
       const halfW = halfH * camera.aspect;
-      // cover, never letterbox: the frame is cropped at the edges of the lens
-      let height = halfH;
-      let width = halfH * RATIO;
-      if (halfW / halfH > RATIO) {
-        width = halfW;
-        height = halfW / RATIO;
-      }
-      points.position.copy(tgt);
-      points.lookAt(pos);
-      points.scale.set(width, height, Math.max(height, 1) * 0.06);
+      // cover, never letterbox: 16:9 always fills the lens
+      const h = Math.max(halfH * 2, (halfW * 2) / RATIO);
+      const w = h * RATIO;
+      points.position
+        .copy(camera.position)
+        .addScaledVector(ahead, D)
+        .addScaledVector(right, driftX * w)
+        .addScaledVector(lift, driftY * h);
+      points.quaternion.copy(camera.quaternion);
+      points.scale.set(w * zoom, h * zoom, h * zoom * 0.06);
+      points.updateMatrixWorld();
     };
 
-    return { points, fade, fit };
+    return { points, fade, cover };
   } catch {
     return null;
   }

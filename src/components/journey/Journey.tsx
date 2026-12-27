@@ -322,13 +322,6 @@ const Journey = () => {
      * for them.
      */
     const shots: Shot[] = [];
-    const fitShots = () => {
-      for (let k = 0; k < shots.length; k += 1) {
-        const c = CAM[k];
-        if (!c) continue;
-        shots[k].fit(new THREE.Vector3(...c.pos), new THREE.Vector3(...c.tgt), camera);
-      }
-    };
     const shotStep = window.innerWidth < 900 ? 2 : 1;
     Promise.all(Array.from({ length: SHOT_COUNT }, (_, k) => loadShot(k, shared.uPixel, shotStep)))
       .then((list) => {
@@ -336,9 +329,9 @@ const Journey = () => {
         list.forEach((shot, k) => {
           if (!shot) return;
           shots[k] = shot;
+          shot.points.renderOrder = 2;
           scene.add(shot.points);
         });
-        fitShots();
       })
       .catch(() => {
         /* no binaries: the journey still runs on the procedural world */
@@ -354,7 +347,6 @@ const Journey = () => {
       camera.updateProjectionMatrix();
       shared.uPixel.value = dpr;
       shared.uAspect.value = camera.aspect;
-      fitShots();
       const want = grainCount();
       if (world.count < want * 0.7) {
         // Crossing into a bigger screen: rebuild once, at the new size.
@@ -468,28 +460,45 @@ const Journey = () => {
 
           if (!reduced) camPos.y += Math.sin(time * 0.3) * 0.16;
 
-          // ── the moments ────────────────────────────────────────────
-          // A frame is fully on where its camera stops and gone by the time
-          // the camera is most of a waypoint away; the room dims under it so
-          // the picture reads, then comes back up in the gaps.
+          camera.position.copy(camPos);
+          camera.lookAt(camTgt);
+          camera.updateMatrixWorld();
+
+          /* ── the moments ─────────────────────────────────────────────
+           * This is a journey, not a collage: one frame is on screen at a
+           * time, full bleed. It pushes in as the camera travels, and at the
+           * seam it dissolves — inside the frame we have just pushed into,
+           * to the whole of the next one. Nothing is ever stacked on
+           * anything, and the world steps back to a whisper underneath.
+           */
           let lit = 0;
           for (let k = 0; k < shots.length; k += 1) {
             const shot = shots[k];
             if (!shot) continue;
-            const d = idx - k;
-            const rise = smoothstep01(Math.min(1, Math.max(0, (d + 0.65) / 0.47)));
-            const fall = 1 - smoothstep01(Math.min(1, Math.max(0, (d - 0.3) / 0.5)));
-            const f = rise * fall;
+            const w = idx - (k - 0.5); // 0 → 1 across this frame's window
+            // windows overlap by a hair, so the seam is a dissolve between
+            // two frames and never a blink of empty world
+            let f = 0;
+            if (w > -0.07 && w < 1.07) {
+              const edge = Math.min(Math.min((w + 0.07) / 0.19, (1.07 - w) / 0.19), 1);
+              f = edge * edge * (3 - 2 * edge);
+            }
             shot.fade.value = f;
             shot.points.visible = f > 0.01;
+            if (f > 0.001) {
+              // every other frame is a plunge — the aerial you fall into,
+              // and the street waiting at the bottom of it
+              const depth = 1 + 1.1 * Math.pow(smoothstep01(Math.min(1, Math.max(0, w))), 1.5);
+              const push = k % 2 === 0 ? depth : 1 + (depth - 1) * 0.16;
+              const sway = (k % 2 === 0 ? -1 : 1) * (w - 0.5) * 0.03;
+              shot.cover(camera, push, sway, (w - 0.5) * -0.018);
+            }
             if (f > lit) lit = f;
           }
-          bodyMat.uniforms.uAlphaMul.value = 0.46 * (1 - 0.5 * lit);
-          glowMat.uniforms.uAlphaMul.value = 0.17 * (1 - 0.35 * lit);
-
-          camera.position.copy(camPos);
-          camera.lookAt(camTgt);
-
+          // the procedural world is the connective tissue; under a frame it
+          // all but disappears, so the picture is never doubled
+          bodyMat.uniforms.uAlphaMul.value = 0.46 * (1 - 0.985 * lit);
+          glowMat.uniforms.uAlphaMul.value = 0.17 * (1 - 0.985 * lit);
           try {
             renderer.render(scene, camera);
           } catch {
