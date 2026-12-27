@@ -105,7 +105,7 @@ const GH = 180;
 const COUNT = GW * GH;
 
 /** The frames, in chapter order. */
-const FRAMES = [1, 2, 3, 4, 5, 6].map((i) => `/journey/act${i}.jpg`);
+const FRAMES = [1, 2, 3, 4, 5, 6].map((i) => `/journey/act${i}`);
 
 const VERT = /* glsl */ `
   attribute float aShade;
@@ -190,14 +190,14 @@ const VERT = /* glsl */ `
 
     // perspective-true grain size: one grain is a fixed slice of the plane,
     // so it grows as you travel toward it
-    float size = uSize * uPixel * pow(820.0 / depth, 0.85) * (0.5 + aShade * 1.2) * (1.0 + infl * 1.4);
+    float size = uSize * uPixel * pow(420.0 / depth, 0.85) * (0.5 + aShade * 1.2) * (1.0 + infl * 1.4);
     gl_PointSize = clamp(size, 1.0 * uPixel, 5.0 * uPixel);
 
     // exponential square fog, the same curve as THREE.FogExp2
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * depth * depth);
     // grains that have come right up to the lens thin out, so travelling
     // through a sculpture is a pass-through and not a white-out
-    float near = smoothstep(140.0, 520.0, depth);
+    float near = smoothstep(70.0, 260.0, depth);
     vAlpha = smoothstep(0.05, 0.45, aShade) * (0.42 + aShade * 0.7) * (1.0 - fog) * near * (1.0 + infl * 1.5);
   }
 `;
@@ -223,12 +223,6 @@ const DUST_VERT = /* glsl */ `
   void main() {
     vec3 p = position;
 
-    // a stipple should not sit on a lattice: every grain is nudged off its
-    // cell by a fraction of a cell, so the field reads as dust, not as grid
-    float j1 = hash3(vec3(floor(position.xy * 320.0), 1.0));
-    float j2 = hash3(vec3(floor(position.xy * 320.0), 2.0));
-    p.x += (j1 - 0.5) * 0.0016;
-    p.y += (j2 - 0.5) * 0.0016;
     // a lazy drift of its own, on top of the rush the camera gives it
     p.y += sin(uTime * 0.4 + aSeed * 40.0) * 18.0;
     p.x += cos(uTime * 0.33 + aSeed * 27.0) * 16.0;
@@ -295,15 +289,16 @@ const Journey = () => {
      * own Z and names whichever landmark is nearest.
      */
     const STEP = 600;
-    const STAND = 820;
-    const FOG = 0.0013;
-    const FOV = 52;
+    const STAND = 420;
+    const FOG = 0.00085;
+    const FOV = 55;
 
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(0x050505, FOG);
 
-    const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 9000);
+    const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 10000);
     camera.position.set(0, 0, STAND);
+    camera.lookAt(0, 0, 0);
 
     const shared = {
       uTime: { value: 0 },
@@ -352,6 +347,39 @@ const Journey = () => {
         position[i * 3 + 2] = 0;
       }
       const shades = new Float32Array(COUNT);
+      /* the stand-in, for the second before a frame arrives: a thin seam of
+       * lit road with dust hanging over it, faded out at the edges of the
+       * plane so there is no rectangle to see. Same exposure language as the
+       * photographs, so the swap reads as focus, not as a swap. */
+      const rnd = (x: number, y: number) => {
+        const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+        return v - Math.floor(v);
+      };
+      const vnoise = (x: number, y: number) => {
+        const xi = Math.floor(x);
+        const yi = Math.floor(y);
+        const xf = x - xi;
+        const yf = y - yi;
+        const u = xf * xf * (3 - 2 * xf);
+        const w = yf * yf * (3 - 2 * yf);
+        const a = rnd(xi, yi);
+        const b = rnd(xi + 1, yi);
+        const c = rnd(xi, yi + 1);
+        const d = rnd(xi + 1, yi + 1);
+        return (a + (b - a) * u) * (1 - w) + (c + (d - c) * u) * w;
+      };
+      for (let i = 0; i < COUNT; i += 1) {
+        const fx = ((i % GW) + 0.5) / GW;
+        const fy = ((i / GW) | 0) / GH;
+        const n = 0.3 * vnoise(fx * 5.0, fy * 5.0) + 0.7 * vnoise(fx * 26.0, fy * 26.0);
+        const haze = Math.exp(-Math.pow((fy - 0.72) * 9.0, 2.0));
+        const seam = Math.exp(-Math.pow((fy - 0.72) * 70.0, 2.0));
+        const specks = vnoise(fx * 90.0, fy * 90.0) > 0.93 ? 0.09 : 0;
+        const vign = Math.min(1, Math.min(fx, 1 - fx) * 7.0) * Math.min(1, Math.min(fy, 1 - fy) * 7.0);
+        const v = 0.015 + 0.07 * n * n + 0.13 * haze * (0.3 + 0.7 * n) + 0.1 * seam + specks;
+        shades[i] = Math.min(0.3, v * vign);
+        position[i * 3 + 2] = shades[i] * 140;
+      }
       const geo = new THREE.BufferGeometry();
       const posAttr = new THREE.BufferAttribute(position, 3);
       const shadeAttr = new THREE.BufferAttribute(shades, 1);
@@ -398,7 +426,6 @@ const Journey = () => {
 
     /* ── sampling: brightness into depth ──────────────────────────────── */
     const pixels: ImageData[] = [];
-    let loaded = 0;
 
     // Each frame is exposed to the same ceiling from its own lit pixels, so
     // a dark studio and a bright skyline read at the same weight.
@@ -456,7 +483,8 @@ const Journey = () => {
     buffer.height = 405;
     const bctx = buffer.getContext('2d', { willReadFrequently: true });
 
-    FRAMES.forEach((src, a) => {
+    FRAMES.forEach((base, a) => {
+      const candidates = [`${base}.jpg`, `${base}.png`, `${base}.webp`, `${base}.jpeg`];
       const img = new Image();
       img.decoding = 'async';
       img.onload = () => {
@@ -466,10 +494,15 @@ const Journey = () => {
         bctx.imageSmoothingQuality = 'high';
         bctx.drawImage(img, 0, 0, buffer.width, buffer.height);
         pixels[a] = bctx.getImageData(0, 0, buffer.width, buffer.height);
-        loaded += 1;
-        if (loaded === FRAMES.length || a === 0) sample();
+        sample();
       };
-      img.src = src;
+      img.onerror = () => {
+        // next extension; the stand-in stays in place meanwhile
+        const next = candidates.shift();
+        if (next) img.src = next;
+        else console.warn(`[journey] no texture for act${a + 1}; keeping the procedural field`);
+      };
+      img.src = candidates.shift() as string;
     });
 
     /* ── the scroll: measured from the DOM, never cached ───────────────── */
@@ -510,7 +543,7 @@ const Journey = () => {
       // moment the camera reaches it
       // sized for the front of the sculpture, not its floor: the brightest
       // grains stand 140 toward the lens, and the frame must still hold them
-      const planeH = 2 * (STAND - 90) * Math.tan((FOV * Math.PI) / 360);
+      const planeH = 2 * (STAND - 80) * Math.tan((FOV * Math.PI) / 360);
       const planeW = planeH * camera.aspect;
       for (const lm of landmarks) lm.cloud.scale.set(planeW, planeH, 1);
       // one grain per sample cell at the moment of arrival
@@ -549,6 +582,7 @@ const Journey = () => {
         if (torn) return;
         const gsap = mod.gsap ?? mod.default;
         let boost = 0;
+        let droppedDust = false;
 
         const draw = (time: number) => {
           if (torn || dead) return;
@@ -613,9 +647,18 @@ const Journey = () => {
           if (visible) {
             try {
               renderer.render(scene, camera);
-            } catch {
-              dead = true;
-              return;
+            } catch (err) {
+              // A single failed program (a bad uniform, a driver quirk) must
+              // not take the whole journey down. Shed the optional layer
+              // first; only give up if the world itself refuses to draw.
+              if (!droppedDust) {
+                droppedDust = true;
+                scene.remove(dust);
+                console.warn('[journey] dust layer dropped:', err);
+              } else {
+                dead = true;
+                return;
+              }
             }
           }
 
