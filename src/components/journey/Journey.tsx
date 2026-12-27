@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { getSmoothScroller } from '../../lib/smoothScroll';
 import { ACT_SPAN, CAM, buildWorld } from './world';
 
 /**
@@ -11,9 +10,28 @@ import { ACT_SPAN, CAM, buildWorld } from './world';
  * as one continuous place: Dobsonville, Maboneng and the Umuzi studio, the
  * Bree rank and the highway to Sandton, the Fuel studio and the ridge, the
  * hubs and the car, the 360 sphere and the horizon. The camera flies through
- * it on GSAP ScrollTrigger. It never cuts — the six acts are just where the
- * copy changes — which is the point: a career is not eight slides, it is one
- * long commute.
+ * it as you scroll, on GSAP's ticker. It never cuts — the six acts are just
+ * where the copy changes — which is the point: a career is not eight slides,
+ * it is one long commute.
+ *
+ * HOW THE SCROLL WORKS, and why it is measured rather than delegated.
+ *
+ * The first version handed progress to a ScrollTrigger scrub. ScrollTrigger
+ * caches the start and end of its trigger when it is created, so anything
+ * that changed the page height afterwards — a hero image landing, a webfont
+ * reflowing the copy, the sticky stage resizing on a mobile URL bar — left it
+ * scrubbing against stale geometry. The visible symptom was exactly the one
+ * reported: the section played once and then let you scroll straight past it,
+ * skipping chapters, and it never came back.
+ *
+ * So progress is now measured, every frame, from the DOM: how far the track's
+ * top has travelled above the viewport top, over the track's scrollable
+ * height. Nothing is cached, nothing needs refreshing, resizing re-measures
+ * for free, and scrolling back up runs the journey backwards because it is
+ * the same measurement. The smoothing that a scrub used to give is done here
+ * as an exponential ease on the measured value — time-based, so it behaves
+ * identically at 30fps and 144fps, and it can never overshoot into a
+ * different chapter. GSAP is still what drives the frame loop.
  *
  * Three things this revision is built around:
  *
@@ -335,40 +353,26 @@ const Journey = () => {
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerleave', onLeave, { passive: true });
 
-    /* ── scroll: ScrollTrigger scrubs a single number ──────────────────── */
-    /* eslint-disable @typescript-eslint/no-explicit-any */
-    let st: any = null;
-    let stUpdate: (() => void) | null = null;
-    const progress = { p: 0 };
+    /* ── scroll: measured every frame, eased, never cached ─────────────── */
     let stopTicker: (() => void) | null = null;
-    let lenis: ReturnType<typeof getSmoothScroller> = null;
     let visible = true;
     let torn = false;
     let lastAct = -1;
+    let shown = 0;
+
+    const measure = (): number => {
+      const rect = track.getBoundingClientRect();
+      const span = track.offsetHeight - window.innerHeight;
+      if (span <= 0) return 0;
+      return Math.min(1, Math.max(0, -rect.top / span));
+    };
 
     import('gsap')
-      .then(async (mod) => {
+      .then((mod) => {
         if (torn) return;
         const gsap = mod.gsap ?? mod.default;
-        const stMod = await import('gsap/ScrollTrigger');
-        const ScrollTrigger = stMod.ScrollTrigger;
-        gsap.registerPlugin(ScrollTrigger);
-        stUpdate = () => ScrollTrigger.update();
-
-        st = ScrollTrigger.create({
-          trigger: track,
-          start: 'top top',
-          end: 'bottom bottom',
-          // The scrub is the easing: the camera keeps travelling for a beat
-          // after the wheel stops, which is what inertia should feel like.
-          scrub: reduced ? true : 0.55,
-          onUpdate: (self: { progress: number }) => {
-            progress.p = self.progress;
-          },
-        });
-
-        lenis = getSmoothScroller();
-        lenis?.on('scroll', stUpdate);
+        // The ticker is only a clock; it pauses on a hidden tab for free.
+        let prev = 0;
 
         const draw = (time: number) => {
           if (torn || dead) return;
@@ -382,9 +386,28 @@ const Journey = () => {
             look.y += (ptr.y - look.y) * 0.07;
           }
 
+          // The measurement is the truth. The ease only softens the read:
+          // ~110ms of travel, time-based, so a trackpad flick and a scrollbar
+          // drag both settle the same way and no boundary can be skipped.
+          const raw = measure();
+          const dt = prev === 0 ? 16 : Math.min(64, Math.max(4, (time - prev) * 1000));
+          prev = time;
+          if (shown === 0 && Math.abs(raw) > 0) shown = raw; // first frame: land, don't travel
+
+          // Eased, then rate-limited. The ease is the scrub the site used to
+          // get from ScrollTrigger; the cap is the promise that no chapter can
+          // be skipped — however hard the wheel or the scrollbar is thrown,
+          // the journey cannot advance faster than about one full pass per
+          // second, so every act is on screen for at least ~180ms on its way
+          // past, and usually far longer.
+          const eased = (raw - shown) * (1 - Math.exp(-dt / 110));
+          const cap = 0.9 * (dt / 1000);
+          shown += Math.sign(eased) * Math.min(Math.abs(eased), cap);
+          shown = Math.min(1, Math.max(0, shown));
+
           if (!visible) return;
 
-          const actFloat = Math.min(5.999, Math.max(0, progress.p * ACTS.length));
+          const actFloat = Math.min(5.999, Math.max(0, shown * ACTS.length));
           const idxAct = Math.floor(actFloat);
           const u = smoothstep01(actFloat - idxAct);
           const [from, to] = ACT_SPAN[idxAct];
@@ -419,11 +442,13 @@ const Journey = () => {
           try {
             renderer.render(scene, camera);
           } catch {
+            // A lost context throws here. Stop drawing rather than throwing
+            // sixty times a second; the restore handler below revives it.
             dead = true;
             return;
           }
 
-          if (railRef.current) railRef.current.style.transform = `scaleY(${progress.p.toFixed(4)})`;
+          if (railRef.current) railRef.current.style.transform = `scaleY(${shown.toFixed(4)})`;
           if (idxAct !== lastAct) {
             lastAct = idxAct;
             setAct(idxAct);
@@ -432,13 +457,11 @@ const Journey = () => {
 
         gsap.ticker.add(draw);
         stopTicker = () => gsap.ticker.remove(draw);
-        ScrollTrigger.refresh();
       })
       .catch(() => {
         // gsap could not load (a blocked chunk, an odd network). The copy is
-        // already on screen; without the scrub the field simply holds first
-        // position, which is still a readable picture.
-        torn = true;
+        // already on screen and the field holds its first frame, which is
+        // still a readable picture rather than a hole in the page.
       });
 
     /* ── only draw what is on screen ───────────────────────────────────── */
@@ -454,8 +477,6 @@ const Journey = () => {
     return () => {
       torn = true;
       stopTicker?.();
-      st?.kill();
-      if (lenis && stUpdate) lenis.off('scroll', stUpdate);
       io.disconnect();
       ro.disconnect();
       window.removeEventListener('resize', resize);
