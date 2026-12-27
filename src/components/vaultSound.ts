@@ -243,11 +243,12 @@ const slap = (ac: AudioContext, out: AudioNode, freq: number, q: number, shape: 
 const clack = (
   ac: AudioContext, out: AudioNode,
   freq: number, q: number, decay: number, gain: number, delay = 0,
+  samples = 4096,
 ): void => {
   const t0 = ac.currentTime + delay;
   const src = ac.createBufferSource();
-  src.buffer = ac.createBuffer(1, 2048, ac.sampleRate);
-  src.buffer.copyToChannel(noise.take(2048), 0);
+  src.buffer = ac.createBuffer(1, samples, ac.sampleRate);
+  src.buffer.copyToChannel(noise.take(samples), 0);
   const band = ac.createBiquadFilter();
   band.type = 'bandpass';
   band.frequency.value = freq;
@@ -379,6 +380,8 @@ export function createVaultSound(): VaultSound {
   let grains: Voice | null = null;
   let body: Voice | null = null;
   let mediaEl: HTMLMediaElement | null = null;
+  /** Notches gone by, so the drive cam's gate can be one of them. */
+  let notches = 0;
   let mediaGain: GainNode | null = null;
   let enabled = false;
   let disposed = false;
@@ -404,8 +407,10 @@ export function createVaultSound(): VaultSound {
     try {
       const room = ac.createConvolver();
       room.buffer = roomIR(ac, 2.6);
+      // Tighter than a hall: the door is a metre away, and a mechanism that
+      // swims in reverb reads as a pad rather than as a mechanism.
       const send = ac.createGain();
-      send.gain.value = 0.5;
+      send.gain.value = 0.34;
       const wet = ac.createGain();
       wet.gain.value = 0.5;
       master.connect(send);
@@ -481,17 +486,47 @@ export function createVaultSound(): VaultSound {
       resume();
       const { ctx, out } = l;
       const v = clamp(vel, 0, 1);
-      // A bank vault's wheel is a ball bearing dropping into a notch cut in a
-      // steel disc. You hear the blow first, then the steel it hit — three
-      // resonances, each dying at its own rate — and the wheel's mass arrives
-      // under all of it. The detune is there so no two notches are the same
-      // notch, which is the difference between a mechanism and a sample.
-      const jitter = 0.975 + Math.random() * 0.05;
-      slap(ctx, out, 2900 + v * 1100, 0.8, [0.0008, 0.013], 0.11);
-      clack(ctx, out, (742 + v * 150) * jitter, 17, 0.085, 0.17);
-      clack(ctx, out, (1268 + v * 240) * jitter, 13, 0.055, 0.11);
-      clack(ctx, out, (2160 + v * 320) * jitter, 9, 0.032, 0.055);
-      sub(ctx, out, 96 + v * 26, 54, [0.002, 0.1], 0.11 + v * 0.03);
+      // A bank vault's wheel is a ball bearing falling into a notch cut in a
+      // steel disc, and it happens twice: the ball strikes the wall of the
+      // notch, and a few milliseconds later the spring takes it up. Everything
+      // after that is the metal answering, and the metal has a *pitch* — a
+      // band of noise through a filter is a knock, a decaying sine is the note
+      // the knock leaves in the disc. Real modes are not harmonic, they do not
+      // die together, and they fall slightly flat as the energy leaves them,
+      // so no two notches are quite the same notch.
+      const j = 0.982 + Math.random() * 0.036;
+      const late = 0.007 + Math.random() * 0.008;
+
+      // The blow: the bearing meeting the wall of the notch, heard through
+      // four inches of door. Two bands of noise — the body of it, and the air
+      // off the edge — both over in about ten milliseconds.
+      slap(ctx, out, 1600 + v * 320, 0.9, [0.0006, 0.012], 0.07);
+      slap(ctx, out, 2300, 0.9, [0.0005, 0.011], 0.19);
+      slap(ctx, out, 3600, 0.7, [0.0005, 0.01], 0.17);
+      slap(ctx, out, 5600, 0.5, [0.0004, 0.008], 0.09);
+      // Then the disc answers, and the disc has a note. A band of noise is a
+      // knock and nothing more; what makes it steel is that the knock leaves
+      // a pitch behind, three of them, none harmonic and none dying at the
+      // same rate. (Anything narrower than a Q of about 20 in a filter is
+      // inaudible under a noise burst — the resonance has to be a tone.)
+      tone(ctx, out, (566 + v * 74) * j, [0.0014, 0.09], 0.068, 'sine', 0.982);
+      tone(ctx, out, (1032 + v * 140) * j, [0.0012, 0.062], 0.043, 'sine', 0.974);
+      tone(ctx, out, (1673 + v * 230) * j, [0.0009, 0.04], 0.038, 'sine', 0.966);
+      // And the door behind the dial, one low mode, slow: the part of the
+      // sound that is the room's weight rather than the notch's.
+      tone(ctx, out, (214 + v * 18) * j, [0.002, 0.11], 0.042, 'sine', 0.99);
+      // The spring taking up, late and small. Take this away and the ticks
+      // line up like a metronome; leave it in and they are a mechanism.
+      clack(ctx, out, (1640 + v * 260) * j, 7, 0.022, 0.026, late, 2048);
+      // The mass, only once the wheel is genuinely moving.
+      if (v > 0.42) sub(ctx, out, 84 + v * 16, 46, [0.002, 0.08], (v - 0.42) * 0.16);
+      // Once a revolution the drive cam's gate goes by: one notch deeper than
+      // the rest, under the hand and under the sound.
+      notches += 1;
+      if (notches % 16 === 0) {
+        tone(ctx, out, 186 * j, [0.002, 0.15], 0.09, 'sine', 0.99);
+        clack(ctx, out, 388 * j, 9, 0.07, 0.05);
+      }
     },
 
     land(i: number) {
@@ -503,13 +538,20 @@ export function createVaultSound(): VaultSound {
       // wheel arriving, not one ball: a harder blow, resonances an octave down
       // and ringing twice as long, and the mass underneath all of it.
       const weight = [1.15, 1, 0.92, 0.86][clamp(i, 0, 3)];
-      const jitter = 0.98 + Math.random() * 0.04;
-      slap(ctx, out, 2400 / weight, 0.8, [0.001, 0.02], 0.13);
-      clack(ctx, out, (548 / weight) * jitter, 15, 0.22, 0.24);
-      clack(ctx, out, (893 / weight) * jitter, 11, 0.13, 0.15);
-      clack(ctx, out, (1502 / weight) * jitter, 8, 0.07, 0.07);
-      thump(ctx, out, 340 / weight, [0.003, 0.19], 0.3);
-      sub(ctx, out, 82 / weight, 40, [0.003, 0.26], 0.2);
+      const j = 0.984 + Math.random() * 0.03;
+      // The same event as a tick, with the whole wheel behind it: the blow is
+      // harder, the modes are an octave down, and they ring for three times as
+      // long, because this is not one bearing — it is the disc coming to rest.
+      slap(ctx, out, 980 / weight, 1.1, [0.001, 0.021], 0.14);
+      slap(ctx, out, 2600, 0.8, [0.0008, 0.014], 0.3);
+      slap(ctx, out, 5200, 0.5, [0.0006, 0.008], 0.16);
+      tone(ctx, out, (392 / weight) * j, [0.002, 0.21], 0.16, 'sine', 0.972);
+      tone(ctx, out, (646 / weight) * j, [0.0016, 0.15], 0.11, 'sine', 0.965);
+      tone(ctx, out, (1104 / weight) * j, [0.0012, 0.08], 0.075, 'sine', 0.956);
+      tone(ctx, out, (1830 / weight) * j, [0.001, 0.05], 0.035, 'sine', 0.95);
+      tone(ctx, out, (148 / weight) * j, [0.003, 0.3], 0.075, 'sine', 0.99);
+      thump(ctx, out, 320 / weight, [0.003, 0.17], 0.18);
+      sub(ctx, out, 80 / weight, 38, [0.003, 0.26], 0.11);
     },
 
     bolt() {
