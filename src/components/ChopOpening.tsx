@@ -338,7 +338,7 @@ const V_GATE = 0;
  *  resize, nothing letterboxed, when the photograph takes over. */
 const V_MATCH = 1;
 /** The last of the shot hands itself to the hero underneath. */
-const V_FADE = 700;
+const V_FADE = 300;
 /** The shot is done, and so is the opening. */
 const V_END = V_HOLD + V_GATE;
 
@@ -934,13 +934,54 @@ const swellAt = (x: number, now: number) =>
  * The water, as filmed.
  *
  * It arrives from the floor up — a real surface climbing the frame, a lip of
- * light on it — and takes the mark with it. The shot is drawn edge to edge at
- * the scale at which his figure is exactly the size it is in the hero
- * section's photograph (measured against the still: 1.16 of cover), so the
- * frame is never a smaller picture inside a bigger one, and there is nothing
- * to resize when the still takes over. Played in reverse, its last frame is
- * the hero's own frame.
+ * light on it — and takes the mark with it. The shot is drawn whole, at the
+ * scale at which his figure is exactly the size it is in the hero section's
+ * photograph, and behind it stands the same frame out of focus, carrying the
+ * edges of a window that is a different shape from the film. So the picture is
+ * never cropped and never a smaller picture inside a bigger one, and when the
+ * shot hands over to the still there is nothing to resize. Played in reverse,
+ * its last frame is the hero's own frame.
  */
+/**
+ * The shot, out of focus, filling the whole frame.
+ *
+ * A window that is not 16:9 leaves bands either side of the fitted shot, and
+ * filling them with the still would put a frozen picture on screen for as long
+ * as the water runs. So they are filled with the same frame, diffused: the
+ * film is drawn into a thumbnail and thrown back up over the frame, which is a
+ * blur without a filter and without a per-frame convolution.
+ */
+const blurBuf: { cv: HTMLCanvasElement | null } = { cv: null };
+
+const drawBlurFill = (
+  c: CanvasRenderingContext2D, clip: CanvasImageSource,
+  W: number, H: number, spread: number,
+): boolean => {
+  if (typeof document === 'undefined') return false;
+  const { w, h } = sourceSize(clip);
+  if (!w || !h) return false;
+  if (!blurBuf.cv) {
+    const cv = document.createElement('canvas');
+    cv.width = 26;
+    cv.height = 15;
+    blurBuf.cv = cv;
+  }
+  const cv = blurBuf.cv;
+  const bc = cv.getContext('2d');
+  if (!bc) return false;
+  bc.setTransform(1, 0, 0, 1, 0, 0);
+  bc.clearRect(0, 0, cv.width, cv.height);
+  const bs = Math.max(cv.width / w, cv.height / h);
+  bc.drawImage(clip, (cv.width - w * bs) / 2, (cv.height - h * bs) / 2, w * bs, h * bs);
+  // 110 %, like the blurred plate a browser would make of it, so the bands
+  // never show the edge of the buffer itself.
+  const cs = Math.max(W / w, H / h) * 1.1 * spread;
+  const bw = w * cs;
+  const bh = h * cs;
+  c.drawImage(cv, (W - bw) / 2, (H - bh) / 2, bw, bh);
+  return true;
+};
+
 const drawFootage = (
   c: CanvasRenderingContext2D, clip: CanvasImageSource | null,
   W: number, H: number, now: number, ms: number,
@@ -965,7 +1006,16 @@ const drawFootage = (
   // the shot keeps its full height and the still carries the edges.
   const posY = W >= 768 ? 0.46 : 0.42;
   const ps = Math.max(W / HERO_W, H / HERO_H);
-  const sc = ps * V_MATCH * push;
+  const ph0 = HERO_H * ps;
+  const shift0 = (H - ph0) * (posY - 0.5);
+  // If the frame is only a hair from the shot's shape — a 16:9 window, where
+  // the drift and the registration leave a sliver of a band — the shot is
+  // grown by that hair and the frame is the shot, edge to edge. Any more than
+  // a hair and the shot keeps its own scale and the blurred frame carries the
+  // rest, because growing it is what makes a close-up.
+  let sc = ps * V_MATCH * push;
+  const fill = Math.max(W / w, (H + Math.abs(shift0)) / h);
+  if (fill / sc <= 1.06) sc = fill;
   const dw = w * sc;
   const dh = h * sc;
   const dx = (W - dw) / 2;
@@ -996,10 +1046,15 @@ const drawFootage = (
     c.clip();
   }
 
-  // The still, standing behind the shot and continuing it wherever the window
-  // is a different shape from the film. Only once the tank is full: above the
-  // waterline the room is still black, and the hero is not revealed early.
-  if (rise > 0.995 && heroPlateReady()) {
+  // Behind the shot: the shot, diffused. The bands either side of a window
+  // that is not 16:9 are filled with a blurred, moving copy of the same frame
+  // rather than with the still, so during playback there is no frozen picture
+  // anywhere on screen and the join reads as a change of focus, not of time.
+  const blurred = rise > 0.995 && drawBlurFill(c, clip, W, H, 1);
+
+  // Only if the blur is impossible (no document, no buffer) does the still
+  // stand in — it is still the same room, at the same scale.
+  if (!blurred && rise > 0.995 && heroPlateReady()) {
     const pw = HERO_W * ps;
     c.drawImage(heroPlate.img as HTMLImageElement, (W - pw) / 2, (H - ph) * posY, pw, ph);
   }
@@ -1007,36 +1062,46 @@ const drawFootage = (
   // The shot itself: whole, centred, at the still's own scale.
   c.drawImage(clip, dx, dy, dw, dh);
 
-  // Its edges are masked into the still — a soft band at the top and the foot
-  // always, and a wider one where the window leaves a margin — so there is a
-  // place where the film ends but no line where it ends.
-  if (rise > 0.995 && heroPlateReady()) {
+  // Its edges are masked — a soft band at the top and the foot always, and a
+  // wider one where the window leaves a margin — so there is a place where the
+  // film ends but no line where it ends.
+  if (rise > 0.995) {
     c.save();
     c.globalCompositeOperation = 'destination-out';
-    // Long, because the film and the still were graded a little differently
-    // and a short blend shows the join as a change of exposure rather than as
-    // a change of anything else.
-    const soft = Math.max(28, Math.min(52, H * 0.05));
+    const soft = Math.max(28, Math.min(58, H * 0.055));
     const fade = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number) => {
       const g = c.createLinearGradient(x0, y0, x1, y1);
       g.addColorStop(0, 'rgba(0,0,0,1)');
-      g.addColorStop(0.45, 'rgba(0,0,0,0.72)');
+      g.addColorStop(0.45, 'rgba(0,0,0,0.7)');
       g.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g;
       c.fillRect(rx, ry, rw, rh);
     };
-    const vt = Math.min(bandTop + soft, bandBottom + soft, dh * 0.3);
-    fade(0, dy, 0, dy + vt, 0, dy, W, vt);
-    fade(0, dy + dh, 0, dy + dh - vt, 0, dy + dh - vt, W, vt);
+    // Only where the window leaves a real margin. A sliver of a band is
+    // already the same frame out of focus behind the shot and needs no blend —
+    // feathering a sliver is what puts a smudge along the edge of a frame that
+    // is otherwise the shot itself, edge to edge.
+    const vt = Math.min(soft, dh * 0.3);
+    if (bandTop > 16) {
+      const tp = Math.min(vt + bandTop, dh * 0.3);
+      fade(0, dy, 0, dy + tp, 0, dy, W, tp);
+    }
+    if (bandBottom > 16) {
+      const vb = Math.min(vt + bandBottom, dh * 0.3);
+      fade(0, dy + dh, 0, dy + dh - vb, 0, dy + dh - vb, W, vb);
+    }
     const hs = Math.min(soft, dw * 0.28);
-    if (bandLeft > 1) fade(dx, 0, dx + hs, 0, dx, dy, hs, dh);
-    if (bandRight > 1) fade(dx + dw, 0, dx + dw - hs, 0, dx + dw - hs, dy, hs, dh);
-    // What the mask cut away is put back from behind, not left open: the still
-    // is laid under the feathered edge so the blend is a blend between two
-    // pictures and never a hole in one of them.
+    if (bandLeft > 16) fade(dx, 0, dx + hs, 0, dx, dy, hs, dh);
+    if (bandRight > 16) fade(dx + dw, 0, dx + dw - hs, 0, dx + dw - hs, dy, hs, dh);
+    // What the mask cut away is put back from behind — the same frame out of
+    // focus — so the feathered edge is a blend between two pictures and never
+    // a hole in one of them.
     c.globalCompositeOperation = 'destination-over';
-    const pw2 = HERO_W * ps;
-    c.drawImage(heroPlate.img as HTMLImageElement, (W - pw2) / 2, (H - ph) * posY, pw2, ph);
+    if (blurred) drawBlurFill(c, clip, W, H, 1.02);
+    else if (heroPlateReady()) {
+      const pw2 = HERO_W * ps;
+      c.drawImage(heroPlate.img as HTMLImageElement, (W - pw2) / 2, (H - ph) * posY, pw2, ph);
+    }
     c.restore();
   }
   c.restore();
