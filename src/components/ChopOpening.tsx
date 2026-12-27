@@ -66,6 +66,7 @@ const T = {
   bolt: [80, 520],
   join: [430, 1250],
   lime: [1000, 1420],
+  chop: [1230, 1620],
   tagline: [1300, 1680],
   devour: [1700, 4600],
   water: [4600, 12800],
@@ -77,9 +78,6 @@ const RUN_END = 0.62;
 /* ── Dial geometry, in dial-local units ─────────────────────────────────── */
 
 const RING_R = 146;
-/** How much the panel is tilted away from the eye: 1 is dead on. */
-const DIAL_TILT = 0.84;
-
 /** The letter sits inside the engraved scale with room to breathe. */
 const DIAL_LETTER = 0.85;
 const BEZEL_OUT = 140;
@@ -372,8 +370,11 @@ const V_RATE = 1.5;
 const V_LEN = 10000 / V_RATE;
 /** The shot has run out: the frame is the hero's own frame, and it holds. */
 const V_HOLD = V_PLAY + V_LEN;
-/** The C comes back to open the vault, now that the water is out of it. */
+/** The tail: the shot pulling back to the hero's own scale and dissolving. */
 const V_GATE = 1200;
+/** The scale at which the shot's figure is exactly the size of the hero's —
+ *  measured, not guessed: the clip is a tighter shot than the photograph. */
+const V_MATCH = 0.755;
 /** The last of the shot hands itself to the hero underneath. */
 const V_FADE = 700;
 /** The shot is done, and so is the opening. */
@@ -953,11 +954,18 @@ const drawFootage = (
 
   const rise = inOut(band(ms, 0, V_RISE));
   const push = 1 + 0.045 * band(ms, V_RISE, V_END);
-  const sc = Math.max(W / w, H / h) * push;
+  // The shot fills the room while the water is in it. When the water is out,
+  // it pulls back to the scale at which his figure is the size it is in the
+  // hero section's photograph — so the last thing you see of the footage is
+  // the same man at the same size as the still underneath it, and the change
+  // from one to the other is a dissolve, not a jump in scale.
+  const settle = inOut(band(ms, V_HOLD + 60, V_END - 90));
+  const fit = mix(1, V_MATCH, settle);
+  const sc = Math.max(W / w, H / h) * push * fit;
   const dw = w * sc;
   const dh = h * sc;
-  const dx = (W - dw) / 2;
-  const dy = (H - dh) / 2;
+  const dx = (W - dw) / 2 + W * 0.012 * settle;
+  const dy = (H - dh) / 2 + H * 0.018 * settle;
   const alpha = 1 - band(ms, V_END - V_FADE, V_END);
 
   if (alpha > 0.004) {
@@ -978,6 +986,30 @@ const drawFootage = (
     }
     c.drawImage(clip, dx, dy, dw, dh);
     c.restore();
+
+    // ...and once it is pulling back, its edges are feathered away so the
+    // photograph behind is what its own edges land on.
+    if (settle > 0) {
+      c.save();
+      c.globalCompositeOperation = 'destination-out';
+      const fw = dw * mix(0.02, 0.22, settle);
+      const fh = dh * mix(0.02, 0.22, settle);
+      const side = (
+        x0: number, y0: number, x1: number, y1: number,
+        rx: number, ry: number, rw: number, rh: number,
+      ) => {
+        const g = c.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, 'rgba(0,0,0,1)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = g;
+        c.fillRect(rx, ry, rw, rh);
+      };
+      side(dx, 0, dx + fw, 0, dx, dy, fw, dh);
+      side(dx + dw, 0, dx + dw - fw, 0, dx + dw - fw, dy, fw, dh);
+      side(0, dy, 0, dy + fh, dx, dy, dw, fh);
+      side(0, dy + dh, 0, dy + dh - fh, dx, dy + dh - fh, dw, fh);
+      c.restore();
+    }
 
     // the lip of it, where the room meets the water
     if (rise < 1) {
@@ -1001,53 +1033,6 @@ const drawFootage = (
   return rise;
 };
 
-
-/**
- * The gate. The vault was always the C, and it opens last: the water has run
- * out, the frame is the hero's own frame, and now the glyph that ate the site
- * comes back to open it — it stands on its mouth, splits along its own seam,
- * and the two halves pull the door apart as handles before letting go.
- */
-const drawGate = (
-  c: CanvasRenderingContext2D, shapes: Shapes,
-  cx: number, cy: number, R: number, scale: number, ms: number,
-) => {
-  const t = ms - (V_HOLD - 150);
-  if (t <= 0) return;
-  const appear = inOut(band(t, 0, 260));
-  const turn = inOut(band(t, 60, 460));
-  const split = inOut(band(t, 400, 1000));
-  const gone = 1 - band(t, 1000, V_GATE);
-  const alpha = appear * gone;
-  if (alpha <= 0.01) return;
-  const rot = Math.PI + turn * (Math.PI / 2);
-  const apart = split * R * 1.45;
-  const swing = split * 0.72;
-  for (let i = 0; i < 2; i += 1) {
-    const dir = i === 0 ? 1 : -1;
-    c.save();
-    c.translate(cx + dir * apart, cy - dir * apart * 0.08);
-    c.rotate(rot + dir * swing);
-    c.scale(scale, scale);
-    c.globalAlpha = alpha;
-    // it has to sit on a photograph, so it carries its own shadow
-    c.shadowColor = 'rgba(0,0,0,0.42)';
-    c.shadowBlur = 26 / scale;
-    c.shadowOffsetY = 6 / scale;
-    const g = c.createLinearGradient(-101, -101, 101, 101);
-    g.addColorStop(0, i === 0 ? '#eefbb8' : css(CHOP_LIME));
-    g.addColorStop(0.5, css(CHOP_LIME));
-    g.addColorStop(1, i === 0 ? '#8fb015' : '#6c8a10');
-    c.fillStyle = g;
-    c.fill(shapes.parts[0][i]);
-    c.shadowColor = 'transparent';
-    c.shadowBlur = 0;
-    c.lineWidth = 2.2 / scale;
-    c.strokeStyle = 'rgba(255,255,255,0.55)';
-    c.stroke(shapes.parts[0][i]);
-    c.restore();
-  }
-};
 
 const drawWater = (
   c: CanvasRenderingContext2D, shapes: Shapes,
@@ -1102,18 +1087,32 @@ const drawWater = (
     if (rise < 1) {
       c.fillStyle = '#000';
       c.fillRect(0, 0, W, H);
+      const eaten = band(rise, 0.3, 0.95);
       drawC(
         c, shapes, cx, cy, scale, Math.PI, css(CHOP_LIME), MOUTH_LOGO,
-        1 - band(rise, 0.72, 1),
+        1 - band(rise, 0.82, 1),
       );
+      // And it goes to pieces as the water takes it. The holes are the room
+      // showing through the mark, so nothing has to be masked: black on black.
+      if (eaten > 0) {
+        const rr = R * 1.08;
+        c.fillStyle = '#000';
+        for (let i = 0; i < 190; i += 1) {
+          const a = ((i * 2.399963) % TAU);
+          const rad = Math.sqrt((i % 97) / 97) * rr;
+          const px = cx + Math.cos(a + i * 0.37) * rad;
+          const py = cy + Math.sin(a * 1.13 + i * 0.21) * rad * 1.05;
+          const grow = Math.min(1, Math.max(0, eaten * 1.6 - ((i % 97) / 97) * 0.75));
+          if (grow <= 0) continue;
+          const size = R * 0.12 * grow * (0.6 + ((i * 37) % 11) / 11);
+          c.beginPath();
+          c.arc(px, py + grow * R * 0.12, size, 0, TAU);
+          c.fill();
+        }
+      }
     }
     // and the tank coming up over it until there is nothing but the shot
-    const cover = drawFootage(c, clip, W, H, now, ms);
-    if (cover > 0) {
-      // ...and when it has run out, the C opens what is left of the vault.
-      drawGate(c, shapes, cx, cy, R, scale * 0.9, ms);
-      return;
-    }
+    drawFootage(c, clip, W, H, now, ms);
     return;
   }
 
@@ -1673,6 +1672,7 @@ const drawDevour = (
 
 /* ── The vault ─────────────────────────────────────────────────────────── */
 
+
 /** One vault frame. `t` is the time since the last letter landed (0 until then). */
 const drawVault = (
   c: CanvasRenderingContext2D, shapes: Shapes, v: Vault, L: Layout,
@@ -1690,6 +1690,9 @@ const drawVault = (
   const joinX = inOut(span(t, [T.join[0], mix(T.join[0], T.join[1], 0.7)]));
   const joinY = inOut(span(t, [mix(T.join[0], T.join[1], 0.4), T.join[1]]));
   const lime = inOut(span(t, T.lime));
+  // The blades. Nothing is cut until the word is whole and standing: then the
+  // logo is chopped, and the cuts it has always had open up in it.
+  const chop = inOut(span(t, T.chop));
 
   const base = mix(L.dial, L.logo, join);
   const at = (i: number): [number, number] => [
@@ -1716,46 +1719,66 @@ const drawVault = (
     // The dials recede into the word as it assembles.
     const face = chrome * (1 - Math.min(1, span(t, T.join) * 2.5));
 
-    // A dial is a drum bolted through a panel, seen from a little above — not
-    // a printed disc. So it is built the way a turned part is: the side of the
-    // drum first, knurled, with the light falling away down it; then the plate
-    // itself laid on top in perspective, which is what turns every circle on it
-    // into an ellipse.
+    // A dial is a turned steel drum, not a printed disc, and it is round: the
+    // depth comes from the metal, not from squashing the circle into an
+    // ellipse. So: a shadow where the drum meets the panel, a knurled rim whose
+    // every groove is lit from the top left and dark on the far side, a
+    // bevelled edge, a plate sunk into it — and then the grained face itself.
     if (face > 0.01) {
-      const h = BEZEL_OUT * (1 - DIAL_TILT) + 10;
-      const wallH = BEZEL_OUT * DIAL_TILT;
       c.globalAlpha = face;
-      const wall = c.createLinearGradient(0, 0, 0, h + wallH);
-      wall.addColorStop(0, '#242422');
-      wall.addColorStop(0.45, '#131312');
-      wall.addColorStop(1, '#050505');
-      c.fillStyle = wall;
+      // sat on the panel
+      c.save();
+      c.shadowColor = 'rgba(0,0,0,0.85)';
+      c.shadowBlur = 26;
+      c.shadowOffsetY = 10;
+      c.fillStyle = '#070707';
       c.beginPath();
-      c.ellipse(0, h, BEZEL_OUT, wallH, 0, 0, Math.PI);
+      c.arc(0, 0, BEZEL_OUT + 7, 0, TAU);
       c.fill();
-      c.fillRect(-BEZEL_OUT, 0, BEZEL_OUT * 2, h);
-      // the knurl, cut into the wall: each groove is a hairline of shadow and a
-      // hairline of light, and it is the detail that says machined steel
-      for (let k = -18; k <= 18; k += 1) {
-        const a = (k / 18) * Math.PI;
-        const kx = Math.cos(a) * BEZEL_OUT;
-        c.globalAlpha = face * 0.5 * Math.cos(a * 0.5);
-        c.fillStyle = k % 2 ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.05)';
-        c.fillRect(kx - 1.2, Math.sin(a) * wallH * 0.25, 2.4, h + wallH * 0.5);
+      c.restore();
+
+      // the knurled rim: grooves cut round the outside of the drum
+      const rimOut = BEZEL_OUT + 6;
+      const rimIn = BEZEL_OUT - 4;
+      for (let k = 0; k < 180; k += 1) {
+        const a = (k / 180) * TAU;
+        // light comes from the top left: a groove is bright on the side facing
+        // it and black on the side away, and that is the whole illusion
+        const lit = Math.cos(a + Math.PI * 0.75);
+        const g = (lit + 1) / 2;
+        c.strokeStyle = `rgba(${Math.round(150 + 90 * g)},${Math.round(148 + 88 * g)},${Math.round(140 + 84 * g)},${0.1 + 0.5 * g})`;
+        c.lineWidth = 1.6;
+        c.beginPath();
+        c.moveTo(Math.cos(a) * rimIn, Math.sin(a) * rimIn);
+        c.lineTo(Math.cos(a) * rimOut, Math.sin(a) * rimOut);
+        c.stroke();
       }
-      c.globalAlpha = face;
-      // the mouth of the bore the plate sits in
-      c.fillStyle = '#000';
+      // the bevel: the machined chamfer between the rim and the plate
+      const bevel = c.createLinearGradient(-BEZEL_OUT, -BEZEL_OUT, BEZEL_OUT, BEZEL_OUT);
+      bevel.addColorStop(0, 'rgba(255,255,255,0.5)');
+      bevel.addColorStop(0.35, 'rgba(255,255,255,0.06)');
+      bevel.addColorStop(0.62, 'rgba(0,0,0,0.45)');
+      bevel.addColorStop(1, 'rgba(255,255,255,0.14)');
+      c.strokeStyle = bevel;
+      c.lineWidth = 5;
       c.beginPath();
-      c.ellipse(0, 0, BEZEL_OUT + 1.5, (BEZEL_OUT + 1.5) * DIAL_TILT, 0, 0, TAU);
+      c.arc(0, 0, BEZEL_IN + 1.5, 0, TAU);
+      c.stroke();
+      // the plate sunk into it, with the shadow the rim casts down into it
+      const sunk = c.createLinearGradient(0, -FACE_R, 0, FACE_R);
+      sunk.addColorStop(0, 'rgba(0,0,0,0.55)');
+      sunk.addColorStop(0.22, 'rgba(0,0,0,0)');
+      sunk.addColorStop(0.82, 'rgba(0,0,0,0)');
+      sunk.addColorStop(1, 'rgba(255,255,255,0.05)');
+      c.fillStyle = sunk;
+      c.beginPath();
+      c.arc(0, 0, FACE_R, 0, TAU);
       c.fill();
     }
 
-    c.scale(1, DIAL_TILT);
     if (face > 0.01) {
       drawDialFace(c, d, face, active, locked, now);
-      // Glass over the plate: a rake of light across it, and a hot spot where
-      // the panel's lamp catches the bezel.
+      // Glass over the plate, and the panel lamp hot on the rim.
       const sheen = c.createLinearGradient(-FACE_R, -FACE_R, FACE_R * 0.5, FACE_R);
       sheen.addColorStop(0, `rgba(255,255,255,${0.075 * face})`);
       sheen.addColorStop(0.42, 'rgba(255,255,255,0.014)');
@@ -1764,12 +1787,12 @@ const drawVault = (
       c.beginPath();
       c.arc(0, 0, FACE_R, 0, TAU);
       c.fill();
-      const hot = c.createRadialGradient(-FACE_R * 0.42, -FACE_R * 0.58, 2, -FACE_R * 0.42, -FACE_R * 0.58, FACE_R * 0.75);
-      hot.addColorStop(0, `rgba(255,255,255,${0.07 * face})`);
+      const hot = c.createRadialGradient(-FACE_R * 0.45, -FACE_R * 0.6, 2, -FACE_R * 0.45, -FACE_R * 0.6, FACE_R * 0.8);
+      hot.addColorStop(0, `rgba(255,255,255,${0.08 * face})`);
       hot.addColorStop(1, 'rgba(255,255,255,0)');
       c.fillStyle = hot;
       c.beginPath();
-      c.arc(0, 0, FACE_R, 0, TAU);
+      c.arc(0, 0, FACE_R + 2, 0, TAU);
       c.fill();
     }
 
@@ -1836,10 +1859,19 @@ const drawVault = (
     c.globalAlpha = enter * mix(1, mix(0.28, 1, d.lit), Math.min(1, span(t, T.join) * 2.5));
     const body = i === O ? CHOP_BONE.map((b, k) => mix(b, CHOP_LIME[k], lime)) : CHOP_BONE;
     c.fillStyle = css(body);
+    const seal = 1 - chop;
     shapes.parts[i].forEach((path, k) => {
       c.save();
       if (i === P && k === 1) c.translate(BOLT * (1 - inOut(span(t, T.bolt))), 0);
       c.fill(path);
+      // while the word is whole, each piece is outlined in its own colour,
+      // which closes the cut it will later be chopped along
+      if (seal > 0.01) {
+        c.lineWidth = seal * 2.6;
+        c.lineJoin = 'round';
+        c.strokeStyle = c.fillStyle;
+        c.stroke(path);
+      }
       c.restore();
     });
     // The cut across the O. It heals as the O turns lime.
@@ -2063,8 +2095,6 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
     let waterSoundAt = 0;
     /** The clip is wired into the audio graph once, and never twice. */
     let mediaOn = false;
-    /** The hero is only told to settle once. */
-    let settled = false;
     let layout: Layout | null = null;
 
     const cues: Array<[number, 'bolt' | 'unlock']> = [
@@ -2220,13 +2250,6 @@ const ChopOpening: React.FC<{ onReveal: () => void; onDone: () => void }> = ({ o
             }
             footageOn.current = true;
           }
-        }
-        // The frame the shot starts dissolving into the hero: the stage lands
-        // at the footage's framing and settles out to the photograph's own, so
-        // the two never fight over where his face is.
-        if (!settled && ms > V_END - V_FADE) {
-          settled = true;
-          document.getElementById('hero-stage')?.classList.add('hero-settle');
         }
         drawWater(c, shapes, W, H, dpr, now, ms, pointer.current, footageOn.current ? clip : null);
         // The water sounds like water because it is the water: the clip's own
