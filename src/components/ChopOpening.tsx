@@ -612,7 +612,7 @@ const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPo
   for (let i = 0; i < COLS; i += 1) {
     const x = ((i + 0.5) / COLS) * W;
     // The bathtub: the middle of the frame is pulled down into the vortex.
-    const pull = Math.exp(-(((x - cx) / (W * 0.085)) ** 2)) * H * 0.6 * funnelAmt * (1 - drainK * 0.35);
+    const pull = Math.exp(-(((x - cx) / (W * 0.15)) ** 2)) * H * 0.42 * funnelAmt * (1 - drainK * 0.3);
     m.want[i] = target + pull;
     wmean += m.want[i];
   }
@@ -695,13 +695,20 @@ const step = (m: Sim, W: number, H: number, ms: number, dt: number, ptr: WaterPo
     const col = Math.min(COLS - 1, Math.max(0, Math.floor((m.b[o] / W) * COLS)));
     if (ms > W_LIQUID && m.b[o + 1] > m.h[col]) {
       m.hv[col] += Math.min(900, m.b[o + 3] * 0.17);
-      // …and it is thrown again from behind the waterline, so the surface is
-      // never dry of things falling into it.
-      m.b[o] = 10 + m.rnd() * (W - 20);
-      m.b[o + 1] = m.h[col] - 60 - m.rnd() * H * 0.34 * (1 - drainK);
-      m.b[o + 2] = (m.rnd() - 0.5) * 180 + (cx - m.b[o]) * 0.5 * drainK;
-      m.b[o + 3] = 160 + m.rnd() * 320;
-      m.b[o + 4] = 2.2 + Math.pow(m.rnd(), 2) * 11;
+      if (drainK < 0.3) {
+        // …and it is thrown again from behind the waterline, so the surface is
+        // never dry of things falling into it.
+        m.b[o] = 10 + m.rnd() * (W - 20);
+        m.b[o + 1] = m.h[col] - 60 - m.rnd() * H * 0.34;
+        m.b[o + 2] = (m.rnd() - 0.5) * 180;
+        m.b[o + 3] = 160 + m.rnd() * 320;
+        m.b[o + 4] = 2.2 + Math.pow(m.rnd(), 2) * 11;
+      } else {
+        // Once it is going down the plug, a drop that lands stays down there.
+        m.b[o + 1] = -1e4;
+        m.b[o + 2] = 0;
+        m.b[o + 3] = 0;
+      }
     }
     if (m.b[o + 1] > H + 40) {
       if (ms < W_SURGE + 280) { m.b[o + 1] = m.h[col] - 40; m.b[o + 3] = -120; }
@@ -981,15 +988,17 @@ const drawWater = (
     // The waterline itself: a lit meniscus with foam on its crests.
     c.beginPath();
     spline(c, surf, COLS + 2, false);
-    c.strokeStyle = 'rgba(255,255,255,0.9)';
-    c.lineWidth = 2.6;
+    c.lineJoin = 'round';
+    c.strokeStyle = 'rgba(255,255,255,0.16)';
+    c.lineWidth = 9;
     c.stroke();
-    c.strokeStyle = 'rgba(20,20,19,0.35)';
-    c.lineWidth = 1.2;
+    c.strokeStyle = 'rgba(255,255,255,0.62)';
+    c.lineWidth = 1.8;
+    c.stroke();
     c.save();
-    c.translate(0, 3.5);
-    c.beginPath();
-    spline(c, surf, COLS + 2, false);
+    c.translate(0, 3);
+    c.strokeStyle = 'rgba(20,20,19,0.2)';
+    c.lineWidth = 1;
     c.stroke();
     c.restore();
 
@@ -1002,8 +1011,17 @@ const drawWater = (
     c.restore();
   }
 
+  // The hero comes up under the sheet, not in place of it: for a beat the
+  // water is at its densest, and then it lets the picture up through itself.
+  // Without that the plate going out reads as a cut, however good the water is.
+  const murk = band(ms, W_SURGE - 220, W_SURGE + 80) * (1 - band(ms, W_SURGE + 80, W_SURGE + 620));
+  if (murk > 0) {
+    c.fillStyle = `rgba(12,12,11,${0.3 * murk})`;
+    c.fillRect(0, 0, W, H);
+  }
+
   /* ── droplets, and the spray the cursor throws ──────────────────────── */
-  const dropAlpha = band(ms, W_LIQUID, W_LIQUID + 120) * (1 - band(ms, W_DRAIN - 420, W_DRAIN));
+  const dropAlpha = 0.88 * band(ms, W_LIQUID, W_LIQUID + 120) * (1 - band(ms, W_DRAIN - 420, W_DRAIN));
   for (let i = 0; i < BLOBS; i += 1) {
     const o = i * 5;
     const x = m.b[o];
