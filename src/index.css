@@ -271,14 +271,12 @@ html.lenis body {
    the headline sitting in the clear space to its left. */
 .hero-photo {
   /* The original photograph, as shot. No runtime filter, ever: the blur and
-     the droplets live in the pane above it, never on the picture itself. */
+     the droplets live in the pane above it, never on the picture itself.
+     No framing offset either: the plate is centred in the window at every
+     width, and it is the film that is cut to the photograph, never the
+     photograph that is nudged to meet the film. */
   filter: none;
-  object-position: 50% 42%;
-}
-@media (min-width: 768px) {
-  .hero-photo {
-    object-position: 50% 46%;
-  }
+  object-position: 50% 50%;
 }
 /* The rain pane's plate. It exists only to be decoded — the canvas draws it,
    so it must never be visible or take a hit. */
