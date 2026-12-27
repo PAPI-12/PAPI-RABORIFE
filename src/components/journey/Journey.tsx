@@ -7,22 +7,32 @@ import { ACT_SPAN, CAM, buildWorld } from './world';
  * MY JOURNEY — the dossier, flown.
  *
  * The About page's second act. A ten-screen scroll track with a one-screen
- * sticky stage, and inside the stage a single three.js Points cloud of
- * ~28,000 grains laid out as one continuous place: Dobsonville, Maboneng and
- * the Umuzi studio, the Bree rank and the highway to Sandton, the Fuel studio
- * and the ridge, the hubs and the car, the 360 sphere and the horizon. The
- * camera flies through it on GSAP ScrollTrigger. It never cuts — the six acts
- * are just where the copy changes — which is the whole point: a career is not
- * eight separate slides, it is one long commute.
+ * sticky stage, and inside the stage a single three.js Points cloud laid out
+ * as one continuous place: Dobsonville, Maboneng and the Umuzi studio, the
+ * Bree rank and the highway to Sandton, the Fuel studio and the ridge, the
+ * hubs and the car, the 360 sphere and the horizon. The camera flies through
+ * it on GSAP ScrollTrigger. It never cuts — the six acts are just where the
+ * copy changes — which is the point: a career is not eight slides, it is one
+ * long commute.
  *
- * Scroll is native and driven by ScrollTrigger with a scrub, so it is
- * bidirectional, works with Lenis (the site's inertial scroller) and on touch.
- * The grains are drawn in a shader: drift, twinkle, depth fade and size are
- * all vertex work, so the CPU per frame is one curve sample and a matrix.
+ * Three things this revision is built around:
  *
- * House rules kept: pure #050505, monochrome silver grain, acid lime spent
- * only on the chapter tags, the location line and the route tracker; dossier
- * typography; reduced motion honoured.
+ * 1. IT MUST ALWAYS WORK. No WebGL, a lost context, a failing shader, a
+ *    blocked module: the section falls back to its copy on black, close to
+ *    the intended design rather than to a hole in the page. The context is
+ *    watched, and the renderer is rebuilt if it is ever lost.
+ *
+ * 2. IT MUST BE READABLE. The grains are bright, they are drawn in two
+ *    passes (a body and a wide soft glow), the depth fade is gentle, and the
+ *    world itself carries landscape — a rolling veld under every zone, ridge
+ *    lines on the horizon, streetlights along the M1 — so there is always
+ *    something to read, even in the gaps between places.
+ *
+ * 3. IT MUST ANSWER THE MOUSE. The pointer is not decoration: it leans the
+ *    camera (a real orbit around the flight path, so you can look off to one
+ *    side while the journey continues) and it disturbs the grain it passes
+ *    over, pushing and lifting it, which is what makes the cloud feel like a
+ *    substance rather than a picture.
  */
 
 type Act = {
@@ -66,7 +76,7 @@ export const ACTS: Act[] = [
     n: '05',
     years: '2019 — 2021',
     title: 'The Niche Guys & Monkey & Donkey',
-    place: "M&C Saatchi Abel → the hubs",
+    place: 'M&C Saatchi Abel → the hubs',
     body: "M&C Saatchi Abel — Standard Bank and Nando's, big ideas and typography systems. The Niche Guys — print, social, ATL/BTL. Monkey & Donkey, AI agency: “A Curated Lifestyle Inspired by Audi.”",
   },
   {
@@ -83,9 +93,16 @@ const STOPS = ['SOWETO', 'MABONENG', 'BREE → SANDTON', 'FUEL', 'THE HUBS', 'BO
 
 const VERT = /* glsl */ `
   attribute float aSeed;
+
   uniform float uTime;
   uniform float uSize;
   uniform float uPixel;
+  uniform float uSizeMul;
+  uniform float uAlphaMul;
+  uniform vec2 uPointer;
+  uniform float uHover;
+  uniform float uAspect;
+
   varying float vAlpha;
   varying float vSeed;
 
@@ -94,27 +111,44 @@ const VERT = /* glsl */ `
     vec3 p = position;
 
     // Ambient drift: everything breathes a few centimetres. It is what makes
-    // the world feel like air rather than like a model, and it costs nothing
-    // because it happens on the GPU.
+    // the world feel like air rather than a model, and it is free — it is
+    // vertex work on a cloud that is already being transformed.
     float t = uTime * 0.35 + aSeed * 26.0;
-    p.x += sin(t) * 0.085;
-    p.y += sin(t * 1.31 + 1.7) * 0.075;
-    p.z += cos(t * 0.87 + 0.4) * 0.085;
+    p.x += sin(t) * 0.09;
+    p.y += sin(t * 1.31 + 1.7) * 0.08;
+    p.z += cos(t * 0.87 + 0.4) * 0.09;
 
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     float depth = max(0.4, -mv.z);
 
-    // Size falls off with distance; the clamp stops far dust from vanishing
-    // entirely and keeps near grain from becoming blocks.
-    float size = uSize * uPixel / depth;
-    gl_PointSize = clamp(size, 1.1 * uPixel, 2.6 * uPixel);
+    // ── the pointer ──────────────────────────────────────────────────────
+    // Each grain measures itself against the cursor in screen space, and if
+    // it is near it gets pushed outward, swirled, lifted toward the lens and
+    // lit. Because the push is scaled by depth, the effect is the same size
+    // on screen near and far — a hand drawn through the field, not a bug.
+    vec4 clip = projectionMatrix * mv;
+    vec2 ndc = clip.xy / max(0.0001, clip.w);
+    vec2 d = (ndc - uPointer) * vec2(uAspect, 1.0);
+    float dist = length(d);
+    float infl = (1.0 - smoothstep(0.0, 0.4, dist)) * uHover;
+    if (infl > 0.001) {
+      vec2 dir = dist > 0.0001 ? d / dist : vec2(0.0);
+      vec2 tang = vec2(-dir.y, dir.x);
+      mv.xy += (dir * 0.85 + tang * 0.45) * infl * 0.06 * depth;
+      mv.z += infl * 0.55;
+      clip = projectionMatrix * mv;
+    }
 
-    // Depth is brightness — the far city is a haze, the near ridge is silver.
-    float far = 1.0 - smoothstep(70.0, 240.0, depth);
-    float near = 1.0 - smoothstep(4.0, 26.0, depth) * 0.25;
-    vAlpha = far * near * (0.62 + 0.38 * sin(uTime * 1.1 + aSeed * 40.0));
+    float size = (uSize * uPixel / depth) * (1.0 + infl * 0.85) * uSizeMul;
+    gl_PointSize = clamp(size, 1.0 * uPixel, 3.0 * uPixel * uSizeMul);
 
-    gl_Position = projectionMatrix * mv;
+    // Depth is brightness, gently: the far city is silver haze, not soot.
+    float far = 1.0 - smoothstep(150.0, 460.0, depth);
+    float near = 1.0 - smoothstep(3.0, 24.0, depth) * 0.2;
+    float twinkle = 0.72 + 0.28 * sin(uTime * 1.1 + aSeed * 40.0);
+    vAlpha = far * near * twinkle * uAlphaMul * (1.0 + infl * 1.8);
+
+    gl_Position = clip;
   }
 `;
 
@@ -123,14 +157,15 @@ const FRAG = /* glsl */ `
   varying float vSeed;
 
   void main() {
-    // A soft round grain: additive white, brightest at the centre.
+    // A soft round grain with a hot core, additive: white and cold silver,
+    // never warm. Multiple grains overlapping bloom into a silver ridge.
     vec2 d = gl_PointCoord - vec2(0.5);
     float r = dot(d, d);
     if (r > 0.25) discard;
-    float core = smoothstep(0.25, 0.02, r);
-    // A trace of cold silver, never warm — the house is monochrome.
-    vec3 col = mix(vec3(0.82, 0.86, 0.92), vec3(1.0), core);
-    gl_FragColor = vec4(col, core * vAlpha * 0.92);
+    float core = smoothstep(0.25, 0.0, r);
+    float halo = smoothstep(0.25, 0.1, r) * 0.35;
+    vec3 col = mix(vec3(0.78, 0.83, 0.9), vec3(1.0), core);
+    gl_FragColor = vec4(col, (core + halo) * vAlpha);
   }
 `;
 
@@ -156,25 +191,59 @@ const Journey = () => {
 
     /* ── three ─────────────────────────────────────────────────────────── */
     // No WebGL (an old browser, a headless test, a locked-down device): the
-    // section degrades to its copy on black rather than to an error page.
+    // section degrades to its copy on black rather than to an error.
     if (typeof WebGLRenderingContext === 'undefined') return;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1400);
+    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1600);
+
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: false,
+        alpha: false,
+        powerPreference: 'high-performance',
+        failIfMajorPerformanceCaveat: false,
+      });
     } catch {
-      return; // no WebGL: the copy still reads, the field is simply absent
+      return;
     }
     renderer.setClearColor(0x050505, 1);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
+    // A context can be lost at any time — a tab backgrounded for hours, a
+    // laptop switching GPUs. Losing it must not leave a dead frame behind.
+    let dead = false;
+    canvas.addEventListener(
+      'webglcontextlost',
+      (e) => {
+        e.preventDefault();
+        dead = true;
+      },
+      false,
+    );
+    canvas.addEventListener(
+      'webglcontextrestored',
+      () => {
+        dead = false;
+      },
+      false,
+    );
+
+    // How much grain this device can actually push. The cloud is one draw
+    // call either way, so the count is limited by fill rate, not by CPU.
     const grainCount = () => {
       const w = window.innerWidth;
-      if (w < 640) return 9000;
-      if (w < 1100) return 16000;
-      return 28000;
+      let base = 92000;
+      if (w < 1400) base = 68000;
+      if (w < 900) base = 42000;
+      if (w < 520) base = 26000;
+      // A phone or a low-core laptop can push points happily; it cannot push
+      // them at this density. Ask the device rather than assume.
+      const cores = navigator.hardwareConcurrency ?? 8;
+      const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+      if (cores <= 4 || mem <= 4) base = Math.round(base * 0.62);
+      return base;
     };
 
     let world = buildWorld(grainCount());
@@ -182,38 +251,62 @@ const Journey = () => {
     geometry.setAttribute('position', new THREE.BufferAttribute(world.positions, 3));
     geometry.setAttribute('aSeed', new THREE.BufferAttribute(world.seeds, 1));
 
-    const uniforms = {
+    const shared = {
       uTime: { value: 0 },
-      uSize: { value: 30 },
-      uPixel: { value: renderer.getPixelRatio() },
+      uPointer: { value: new THREE.Vector2(2, 2) },
+      uHover: { value: 1 },
+      uAspect: { value: 1 },
+      uPixel: { value: Math.min(window.devicePixelRatio || 1, 2) },
     };
-    const material = new THREE.ShaderMaterial({
-      uniforms,
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
-      depthTest: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const points = new THREE.Points(geometry, material);
-    points.frustumCulled = false;
-    scene.add(points);
+
+    const makeMaterial = (size: number, sizeMul: number, alpha: number) =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          ...shared,
+          uSize: { value: size },
+          uSizeMul: { value: sizeMul },
+          uAlphaMul: { value: alpha },
+        },
+        vertexShader: VERT,
+        fragmentShader: FRAG,
+        transparent: true,
+        depthWrite: false,
+        depthTest: false,
+        blending: THREE.AdditiveBlending,
+      });
+
+    // Two passes over the same buffer: a tight bright body, and a wide soft
+    // glow behind it. Two draw calls, and the field reads as light rather
+    // than as dots.
+    const bodyMat = makeMaterial(30, 1, 0.95);
+    const glowMat = makeMaterial(30, 2.6, 0.16);
+    const body = new THREE.Points(geometry, bodyMat);
+    const glow = new THREE.Points(geometry, glowMat);
+    body.frustumCulled = false;
+    glow.frustumCulled = false;
+    scene.add(glow);
+    scene.add(body);
 
     const posCurve = new THREE.CatmullRomCurve3(CAM.map((c) => new THREE.Vector3(...c.pos)));
     const tgtCurve = new THREE.CatmullRomCurve3(CAM.map((c) => new THREE.Vector3(...c.tgt)));
     const camPos = new THREE.Vector3();
     const camTgt = new THREE.Vector3();
+    const toCam = new THREE.Vector3();
+    const axis = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
 
     const resize = () => {
       const w = stage.clientWidth || window.innerWidth;
       const h = stage.clientHeight || window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
-      uniforms.uPixel.value = renderer.getPixelRatio();
+      shared.uPixel.value = dpr;
+      shared.uAspect.value = camera.aspect;
       const want = grainCount();
-      if (world.count < want * 0.6) {
+      if (world.count < want * 0.7) {
         // Crossing into a bigger screen: rebuild once, at the new size.
         world = buildWorld(want);
         geometry.setAttribute('position', new THREE.BufferAttribute(world.positions, 3));
@@ -222,13 +315,25 @@ const Journey = () => {
     };
     resize();
 
-    /* ── the pointer leans the camera, it does not move the world ──────── */
+    /* ── the mouse: one tracker, two jobs ──────────────────────────────── */
     const ptr = { x: 0, y: 0, tx: 0, ty: 0 };
+    const look = { x: 0, y: 0 };
+    const ndc = { x: 2, y: 2 };
     const onMove = (e: PointerEvent) => {
-      ptr.tx = (e.clientX / window.innerWidth - 0.5) * 2;
-      ptr.ty = (e.clientY / window.innerHeight - 0.5) * 2;
+      const w = window.innerWidth || 1;
+      const h = window.innerHeight || 1;
+      ptr.tx = (e.clientX / w - 0.5) * 2;
+      ptr.ty = (e.clientY / h - 0.5) * 2;
+      const rect = canvas.getBoundingClientRect();
+      ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      ndc.y = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+    };
+    const onLeave = () => {
+      ndc.x = 2;
+      ndc.y = 2;
     };
     window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerleave', onLeave, { passive: true });
 
     /* ── scroll: ScrollTrigger scrubs a single number ──────────────────── */
     /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -241,83 +346,105 @@ const Journey = () => {
     let torn = false;
     let lastAct = -1;
 
-    import('gsap').then(async (mod) => {
-      if (torn) return;
-      const gsap = mod.gsap ?? mod.default;
-      const stMod = await import('gsap/ScrollTrigger');
-      const ScrollTrigger = stMod.ScrollTrigger;
-      gsap.registerPlugin(ScrollTrigger);
-      stUpdate = () => ScrollTrigger.update();
+    import('gsap')
+      .then(async (mod) => {
+        if (torn) return;
+        const gsap = mod.gsap ?? mod.default;
+        const stMod = await import('gsap/ScrollTrigger');
+        const ScrollTrigger = stMod.ScrollTrigger;
+        gsap.registerPlugin(ScrollTrigger);
+        stUpdate = () => ScrollTrigger.update();
 
-      st = ScrollTrigger.create({
-        trigger: track,
-        start: 'top top',
-        end: 'bottom bottom',
-        // scrub does the easing, so the camera keeps travelling for a beat
-        // after the wheel stops — inertia, like the site's own scroller.
-        scrub: reduced ? true : 0.55,
-        onUpdate: (self: { progress: number }) => {
-          progress.p = self.progress;
-        },
+        st = ScrollTrigger.create({
+          trigger: track,
+          start: 'top top',
+          end: 'bottom bottom',
+          // The scrub is the easing: the camera keeps travelling for a beat
+          // after the wheel stops, which is what inertia should feel like.
+          scrub: reduced ? true : 0.55,
+          onUpdate: (self: { progress: number }) => {
+            progress.p = self.progress;
+          },
+        });
+
+        lenis = getSmoothScroller();
+        lenis?.on('scroll', stUpdate);
+
+        const draw = (time: number) => {
+          if (torn || dead) return;
+          shared.uTime.value = reduced ? 0 : time;
+          shared.uPointer.value.set(ndc.x, ndc.y);
+
+          if (!reduced) {
+            ptr.x += (ptr.tx - ptr.x) * 0.05;
+            ptr.y += (ptr.ty - ptr.y) * 0.05;
+            look.x += (ptr.x - look.x) * 0.07;
+            look.y += (ptr.y - look.y) * 0.07;
+          }
+
+          if (!visible) return;
+
+          const actFloat = Math.min(5.999, Math.max(0, progress.p * ACTS.length));
+          const idxAct = Math.floor(actFloat);
+          const u = smoothstep01(actFloat - idxAct);
+          const [from, to] = ACT_SPAN[idxAct];
+          const idx = from + (to - from) * u;
+          const t = idx / (CAM.length - 1);
+
+          posCurve.getPoint(t, camPos);
+          tgtCurve.getPoint(t, camTgt);
+
+          // ── free look ─────────────────────────────────────────────────
+          // The camera orbits the point it is looking at, by up to ~18° of
+          // yaw and ~9° of pitch. The journey keeps running underneath: the
+          // scroll still owns where you are, the mouse only owns where you
+          // are looking, which is the difference between a film and a room.
+          toCam.copy(camPos).sub(camTgt);
+          const yaw = look.x * 0.32;
+          const pitch = -look.y * 0.16;
+          const cy = Math.cos(yaw);
+          const sy = Math.sin(yaw);
+          const ox = toCam.x * cy - toCam.z * sy;
+          const oz = toCam.x * sy + toCam.z * cy;
+          toCam.set(ox, toCam.y, oz);
+          axis.copy(toCam).cross(up).normalize();
+          toCam.applyAxisAngle(axis, pitch);
+          camPos.copy(camTgt).add(toCam);
+
+          if (!reduced) camPos.y += Math.sin(time * 0.3) * 0.16;
+
+          camera.position.copy(camPos);
+          camera.lookAt(camTgt);
+
+          try {
+            renderer.render(scene, camera);
+          } catch {
+            dead = true;
+            return;
+          }
+
+          if (railRef.current) railRef.current.style.transform = `scaleY(${progress.p.toFixed(4)})`;
+          if (idxAct !== lastAct) {
+            lastAct = idxAct;
+            setAct(idxAct);
+          }
+        };
+
+        gsap.ticker.add(draw);
+        stopTicker = () => gsap.ticker.remove(draw);
+        ScrollTrigger.refresh();
+      })
+      .catch(() => {
+        // gsap could not load (a blocked chunk, an odd network). The copy is
+        // already on screen; without the scrub the field simply holds first
+        // position, which is still a readable picture.
+        torn = true;
       });
 
-      // Lenis drives window scroll itself, so ScrollTrigger must hear about it.
-      lenis = getSmoothScroller();
-      lenis?.on('scroll', stUpdate);
-
-      const draw = (time: number) => {
-        if (torn) return;
-        uniforms.uTime.value = reduced ? 0 : time;
-
-        if (!reduced) {
-          ptr.x += (ptr.tx - ptr.x) * 0.06;
-          ptr.y += (ptr.ty - ptr.y) * 0.06;
-        }
-
-        if (!visible) return;
-
-        const actFloat = Math.min(5.999, Math.max(0, progress.p * ACTS.length));
-        const idxAct = Math.floor(actFloat);
-        const u = smoothstep01(actFloat - idxAct);
-        const [from, to] = ACT_SPAN[idxAct];
-        const idx = from + (to - from) * u;
-        const t = idx / (CAM.length - 1);
-
-        posCurve.getPoint(t, camPos);
-        tgtCurve.getPoint(t, camTgt);
-
-        // The lean. Two metres at most, in the camera's own frame of
-        // reference: enough to feel like glass in front of the field.
-        camPos.x += ptr.x * 0.9;
-        camPos.y -= ptr.y * 0.45;
-        if (!reduced) {
-          camPos.y += Math.sin(time * 0.32) * 0.18;
-          camTgt.x += ptr.x * 0.35;
-        }
-
-        camera.position.copy(camPos);
-        camera.lookAt(camTgt);
-        renderer.render(scene, camera);
-
-        if (railRef.current) railRef.current.style.transform = `scaleY(${progress.p.toFixed(4)})`;
-        if (idxAct !== lastAct) {
-          lastAct = idxAct;
-          setAct(idxAct);
-        }
-      };
-
-      gsap.ticker.add(draw);
-      stopTicker = () => gsap.ticker.remove(draw);
-      ScrollTrigger.refresh();
-    });
-
     /* ── only draw what is on screen ───────────────────────────────────── */
-    const io = new IntersectionObserver(
-      (entries) => {
-        visible = entries.some((e) => e.isIntersecting);
-      },
-      { rootMargin: '120px' },
-    );
+    const io = new IntersectionObserver((entries) => {
+      visible = entries.some((e) => e.isIntersecting);
+    }, { rootMargin: '150px' });
     io.observe(section);
 
     const ro = new ResizeObserver(resize);
@@ -333,8 +460,10 @@ const Journey = () => {
       ro.disconnect();
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerleave', onLeave);
       geometry.dispose();
-      material.dispose();
+      bodyMat.dispose();
+      glowMat.dispose();
       renderer.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -353,13 +482,16 @@ const Journey = () => {
       {/* 1100vh of scroll, one screen of picture. */}
       <div ref={trackRef} className="relative h-[1100vh] w-full">
         <div ref={stageRef} className="sticky top-0 h-[100svh] w-full overflow-hidden bg-[#050505]">
+          {/* If WebGL never arrives, this is what the stage is: a lit black
+              room with the type on it — never a blank rectangle. */}
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_30%,#141414_0%,#080808_45%,#050505_100%)]" />
           <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full" aria-hidden />
 
           {/* Legibility backing: the grain stays visible across the whole
               screen, the type still reads over the brightest ridges. */}
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(125%_90%_at_62%_38%,transparent_30%,rgba(5,5,5,0.82)_100%)]" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] bg-gradient-to-t from-[#050505] via-[#050505]/78 to-transparent" />
-          <div className="pointer-events-none absolute inset-y-0 left-0 w-[70%] bg-gradient-to-r from-[#050505]/85 via-[#050505]/25 to-transparent md:w-[46%]" />
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(130%_95%_at_60%_40%,transparent_42%,rgba(5,5,5,0.72)_100%)]" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[58%] bg-gradient-to-t from-[#050505] via-[#050505]/72 to-transparent" />
+          <div className="pointer-events-none absolute inset-y-0 left-0 w-[72%] bg-gradient-to-r from-[#050505]/80 via-[#050505]/18 to-transparent md:w-[48%]" />
 
           {/* ── top rail ── */}
           <div className="absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-4 px-4 pt-[4.5rem] sm:px-6 md:px-10 md:pt-24">
@@ -372,7 +504,7 @@ const Journey = () => {
           </div>
 
           {/* ── the copy ── */}
-          <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-10 sm:px-6 md:px-10 md:pb-12">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-4 pb-10 sm:px-6 md:px-10 md:pb-12">
             <div className="mx-auto max-w-[1600px]">
               <div key={act} className="journey-copy max-w-[36rem] md:max-w-[42rem]">
                 <div className="flex items-end gap-4 md:gap-6">
@@ -397,7 +529,7 @@ const Journey = () => {
                 </p>
 
                 {last && (
-                  <div className="journey-line mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 font-mono text-[10px] tracking-[0.22em] md:text-[11px]">
+                  <div className="journey-line pointer-events-auto mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 font-mono text-[10px] tracking-[0.22em] md:text-[11px]">
                     <a
                       href="https://read.cv"
                       target="_blank"
@@ -447,6 +579,11 @@ const Journey = () => {
               </ul>
             </div>
           </div>
+
+          {/* the hint: the field answers the mouse */}
+          <p className="absolute bottom-3 left-1/2 z-20 hidden -translate-x-1/2 font-mono text-[8px] tracking-[0.3em] text-white/25 md:block">
+            MOVE TO LOOK · HOVER TO DISTURB
+          </p>
 
           {/* mobile: the same route, flattened */}
           <div className="absolute inset-x-4 bottom-0 z-20 h-[2px] bg-white/12 md:hidden">

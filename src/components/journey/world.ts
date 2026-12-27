@@ -215,9 +215,17 @@ const township = (e: Emit, n: number, seed: number): void => {
       const share = Math.max(4, Math.round(per));
       plate(e, cx, cz, w, d, 0, Math.round(share * 0.55), seed + i * 37, 0.05);
       // the roof, sparse — the aerial view is mostly gaps
-      const cap = Math.round(share * 0.45);
+      const cap = Math.round(share * 0.4);
       for (let k = 0; k < cap; k += 1) {
         e(cx + (hash(i * 31 + k, 25) - 0.5) * w, 0.7 + hash(i * 31 + k, 26) * 1.5, cz + (hash(i * 31 + k, 27) - 0.5) * d);
+      }
+      // a yard wall and a tree in the gap beside the house — the texture that
+      // makes an aerial a neighbourhood and not a diagram
+      const yard = Math.round(share * 0.15);
+      for (let k = 0; k < yard; k += 1) {
+        const a = hash(i * 41 + k, 28) * Math.PI * 2;
+        const r = 1.6 + hash(i * 41 + k, 29) * 1.1;
+        e(cx + Math.cos(a) * r, 0.15 + hash(i * 41 + k, 30) * 1.1, cz + Math.sin(a) * r * 0.9);
       }
     }
   }
@@ -311,7 +319,7 @@ const cbd = (e: Emit, n: number, seed: number): void => {
       box(e, [cx, 0, cz], w, h, d, share, seed + i * 53, 0.04);
       // facade grain on the tall ones, so they are not just cages
       if (tall > 0.68) {
-        const cap = Math.round(share * 0.5);
+        const cap = Math.round(share * 0.9);
         for (let k = 0; k < cap; k += 1) {
           const face = hash(i * 97 + k, 46) > 0.5 ? 1 : -1;
           e(
@@ -747,6 +755,96 @@ const horizon = (e: Emit, c: Vec3, n: number, seed: number): void => {
   }
 };
 
+/* ── the ground ──────────────────────────────────────────────────────────── */
+
+/** x-ranges that are built on — under these the veld goes flat. */
+const URBAN: Array<[number, number]> = [
+  [-24, 30],
+  [88, 146],
+  [190, 296],
+  [340, 372],
+  [376, 412],
+  [446, 512],
+  [552, 620],
+  [632, 706],
+];
+
+/** 0 inside a built zone, ramping to 1 over fourteen units outside it. */
+const wildness = (x: number): number => {
+  for (const [a, b] of URBAN) {
+    const pad = 16;
+    if (x > a - pad && x < b + pad) {
+      const d = x < a ? a - x : x > b ? x - b : 0;
+      return Math.min(1, d / pad);
+    }
+  }
+  return 1;
+};
+
+/**
+ * The veld. A continuous rolling ground under the whole route — this is the
+ * landscape the journey was missing. It flattens to a plate wherever
+ * something is built on it, so the township and the city still sit on level
+ * ground, and it rolls between and beyond them.
+ */
+const terrain = (e: Emit, n: number, seed: number): void => {
+  for (let k = 0; k < n; k += 1) {
+    const x = -50 + hash(seed + k, 201) * 780;
+    const z = (hash(seed + k, 202) - 0.5) * 320;
+    const wild = wildness(x);
+    if (wild < 0.02) continue;
+    const hill =
+      Math.sin(x * 0.018 + 0.6) * 3.4 +
+      Math.sin(z * 0.045 + 1.2) * 2.2 +
+      Math.sin(x * 0.061 + z * 0.021) * 0.95 +
+      Math.sin(z * 0.14 + 2.0) * 0.4;
+    // thin with distance from the route: the far field is haze, not carpet
+    if (hash(seed + k, 203) > 1.05 - Math.min(1, Math.abs(z) / 170) * 0.5) continue;
+    e(x, 0.02 + wild * hill, z);
+  }
+};
+
+/** Ridge lines on the horizon, all the way round, so the world has an edge. */
+const farRidges = (e: Emit, n: number, seed: number): void => {
+  const layers: Array<[number, number, number]> = [
+    [-215, 30, 0],
+    [-150, 18, 1],
+    [155, 20, 2],
+    [220, 34, 3],
+  ];
+  const per = n / layers.length;
+  layers.forEach(([z, h, i]) => {
+    for (let k = 0; k < per; k += 1) {
+      const x = -70 + (k / per) * 840;
+      const crest =
+        0.4 +
+        Math.abs(Math.sin(x * 0.011 + i * 1.7)) * h * (0.55 + 0.45 * Math.sin(x * 0.028 + i * 2.3)) +
+        Math.sin(x * 0.09 + i) * 0.6;
+      const d = hash(seed + k, 212) * 4;
+      e(x, crest - d, z + jit(seed + k, 213, 3.5));
+    }
+  });
+};
+
+/** Streetlights along the M1: poles, arms, and the pool of light they throw. */
+const streetlights = (e: Emit, n: number, seed: number): void => {
+  const lamps = 6;
+  const per = n / lamps;
+  for (let i = 0; i < lamps; i += 1) {
+    const x = 198 + i * 10.5;
+    const z = i % 2 ? 4.6 : -4.6;
+    const h = 6.2 + (i % 3) * 0.5;
+    seg(e, [x, 0, z], [x, h, z], Math.round(per * 0.5), seed + i * 31, 0.01);
+    seg(e, [x, h, z], [x - Math.sign(z) * 1.3, h - 0.25, z], Math.round(per * 0.18), seed + i * 37, 0.01);
+    const glow = Math.round(per * 0.32);
+    for (let k = 0; k < glow; k += 1) {
+      const a = hash(seed + i * 7 + k, 221) * Math.PI * 2;
+      const r = Math.pow(hash(seed + i * 7 + k, 222), 0.6) * 2.6;
+      e(x + Math.cos(a) * r, 0.04, z - Math.sign(z) * 1.6 + Math.sin(a) * r * 0.5);
+    }
+  }
+};
+
 /* ── the camera ──────────────────────────────────────────────────────────── */
 
 export type Pose = { pos: Vec3; tgt: Vec3 };
@@ -789,24 +887,27 @@ export const ACT_SPAN: Array<[number, number]> = [
 
 /** Share of the cloud each structure gets. Sums to ~1; normalised below. */
 const SHARE: Array<[string, number]> = [
-  ['township', 0.08],
-  ['taxi', 0.032],
-  ['taxiFigures', 0.016],
-  ['cbd', 0.09],
-  ['umuzi', 0.092],
-  ['highway', 0.04],
-  ['sandton', 0.072],
-  ['fuel', 0.078],
-  ['waveform', 0.022],
+  ['terrain', 0.13],
+  ['farRidges', 0.055],
+  ['township', 0.075],
+  ['taxi', 0.026],
+  ['taxiFigures', 0.013],
+  ['cbd', 0.08],
+  ['umuzi', 0.072],
+  ['highway', 0.036],
+  ['streetlights', 0.014],
+  ['sandton', 0.07],
+  ['fuel', 0.06],
+  ['waveform', 0.018],
   ['ridge', 0.05],
-  ['hubs', 0.085],
-  ['audi', 0.032],
+  ['hubs', 0.068],
+  ['audi', 0.026],
   ['trails', 0.014],
-  ['sphere', 0.07],
-  ['wireframes', 0.05],
-  ['corridor', 0.028],
-  ['horizon', 0.052],
-  ['dust', 0.175],
+  ['sphere', 0.055],
+  ['wireframes', 0.04],
+  ['corridor', 0.02],
+  ['horizon', 0.05],
+  ['dust', 0.1],
 ];
 
 export type World = {
@@ -832,6 +933,15 @@ export const buildWorld = (count: number): World => {
   for (const [name, share] of SHARE) {
     const n = Math.max(24, Math.round((count * share) / total));
     switch (name) {
+      case 'terrain':
+        terrain(emit, n, (seed += 1000));
+        break;
+      case 'farRidges':
+        farRidges(emit, n, (seed += 1000));
+        break;
+      case 'streetlights':
+        streetlights(emit, n, (seed += 1000));
+        break;
       case 'township':
         township(emit, n, (seed += 1000));
         break;
